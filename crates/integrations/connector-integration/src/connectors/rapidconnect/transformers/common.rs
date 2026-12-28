@@ -662,7 +662,7 @@ impl PaymentSource {
         usage: Option<StoredCredentialUse>,
     ) -> Result<Self, Report<IntegrationError>> {
         match (self, usage) {
-            (Self::Wallet(wallet), Some(StoredCredentialUse::CustomerInitiatedSubsequent(_))) => {
+            (Self::Wallet(wallet), Some(StoredCredentialUse::CustomerInitiatedSubsequent)) => {
                 wallet.into_subsequent_source()
             }
             (source, _) => Ok(source),
@@ -678,7 +678,7 @@ impl PaymentSource {
         match (self, usage, saved_channel) {
             (
                 Self::Wallet(wallet),
-                Some(StoredCredentialUse::CustomerInitiatedSubsequent(_)),
+                Some(StoredCredentialUse::CustomerInitiatedSubsequent),
                 None,
             ) => Self::Card(wallet.into_card()),
             (source, _, channel) => source.with_channel(channel.unwrap_or_default()),
@@ -1026,14 +1026,6 @@ impl AuthorizationKind {
     }
 }
 
-/// A setup's schedule is its plan's; Resubmission is no plan, so that setup is Unscheduled.
-impl From<Option<MitCategory>> for CardOnFileSchedule {
-    fn from(category: Option<MitCategory>) -> Self {
-        MerchantInitiatedPlan::try_from(category)
-            .map_or(Self::Unscheduled, MerchantInitiatedPlan::schedule)
-    }
-}
-
 /// The merchant-initiated plan behind mit_category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::connectors::rapidconnect) enum MerchantInitiatedPlan {
@@ -1097,36 +1089,47 @@ impl MerchantInitiatedPlan {
             (Self::Installment, _) => Some(BillPaymentIndicator::Installment),
         }
     }
+
+    /// The plan a setup intends; Resubmission is no plan, so that setup is Unscheduled.
+    pub(super) fn intended(category: Option<MitCategory>) -> Self {
+        Self::try_from(category).unwrap_or(Self::Unscheduled)
+    }
+
+    /// UMF 11.1.1: Discover (with Diners and JCB) and Amex flag a recurring first payment; Visa must not; Mastercard as cert 100568130010 (D85).
+    fn initial_bill_payment(self, card_type: CardType) -> Option<BillPaymentIndicator> {
+        match (self, card_type) {
+            (
+                Self::Recurring | Self::Subscription,
+                CardType::Amex | CardType::Discover | CardType::Diners | CardType::Jcb,
+            ) => Some(BillPaymentIndicator::Recurring),
+            (Self::Recurring | Self::Subscription, CardType::Visa | CardType::MasterCard)
+            | (Self::Unscheduled | Self::Installment, _) => None,
+        }
+    }
 }
 
 /// How a payment uses a stored credential.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum StoredCredentialUse {
-    /// The customer is present and the card is stored for later.
-    CustomerInitiatedSetup(CardOnFileSchedule),
+    /// The customer is present and the card is stored for later, for the plan the merchant intends.
+    CustomerInitiatedSetup(MerchantInitiatedPlan),
     /// The customer is present and pays with a card stored earlier, also when storing it again for later.
-    CustomerInitiatedSubsequent(CardOnFileSchedule),
+    CustomerInitiatedSubsequent,
     /// The merchant charges the stored card without the customer.
     MerchantInitiated(MerchantInitiatedPlan),
 }
 
 impl StoredCredentialUse {
-    /// A stored credential is a subsequent use even when stored again (as RAFT); the setup's mit_category sets the schedule.
+    /// A stored credential is a subsequent use even when stored again (as RAFT); a setup keeps its intended plan.
     pub(super) fn customer_initiated(
         is_stored_credential: Option<bool>,
         setup: bool,
         mit_category: Option<MitCategory>,
     ) -> Option<Self> {
         match (is_stored_credential, setup) {
-            (Some(true), true) => Some(Self::CustomerInitiatedSubsequent(
-                CardOnFileSchedule::from(mit_category),
-            )),
-            // Cert COF Subsequent CIT cases send Unscheduled.
-            (Some(true), false) => Some(Self::CustomerInitiatedSubsequent(
-                CardOnFileSchedule::Unscheduled,
-            )),
+            (Some(true), _) => Some(Self::CustomerInitiatedSubsequent),
             (Some(false) | None, true) => Some(Self::CustomerInitiatedSetup(
-                CardOnFileSchedule::from(mit_category),
+                MerchantInitiatedPlan::intended(mit_category),
             )),
             (Some(false) | None, false) => None,
         }
@@ -1137,16 +1140,18 @@ impl StoredCredentialUse {
     pub(super) fn stored_credential(self) -> StoredCredential {
         match self {
             Self::CustomerInitiatedSetup(_) => StoredCredential::Initial,
-            Self::CustomerInitiatedSubsequent(_) | Self::MerchantInitiated(_) => {
+            Self::CustomerInitiatedSubsequent | Self::MerchantInitiated(_) => {
                 StoredCredential::Subsequent
             }
         }
     }
 
+    /// D85: a CIT is paid at checkout, not on the plan's schedule (UMF 11.1.1 lines 9153-9155, cert first payments).
     pub(super) fn schedule(self) -> CardOnFileSchedule {
         match self {
-            Self::CustomerInitiatedSetup(schedule)
-            | Self::CustomerInitiatedSubsequent(schedule) => schedule,
+            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent => {
+                CardOnFileSchedule::Unscheduled
+            }
             Self::MerchantInitiated(plan) => plan.schedule(),
         }
     }
@@ -1154,7 +1159,7 @@ impl StoredCredentialUse {
     /// UMF 3.1.37: TranInit goes with the stored-credential fields.
     pub(super) fn transaction_initiation(self) -> TransactionInitiation {
         match self {
-            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent(_) => {
+            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent => {
                 TransactionInitiation::Customer
             }
             Self::MerchantInitiated(_) => TransactionInitiation::Merchant,
@@ -1164,7 +1169,7 @@ impl StoredCredentialUse {
     pub(super) fn mastercard_framework(self) -> CitMitFramework {
         match self {
             // UMF 15.1.17: C101 is every customer-initiated card-on-file transaction.
-            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent(_) => {
+            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent => {
                 CitMitFramework::CustomerInitiatedCredentialOnFile
             }
             Self::MerchantInitiated(plan) => plan.mastercard_framework(),
@@ -1173,14 +1178,15 @@ impl StoredCredentialUse {
 
     pub(super) fn bill_payment(self, card_type: CardType) -> Option<BillPaymentIndicator> {
         match self {
-            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent(_) => None,
+            Self::CustomerInitiatedSetup(plan) => plan.initial_bill_payment(card_type),
+            Self::CustomerInitiatedSubsequent => None,
             Self::MerchantInitiated(plan) => plan.bill_payment(card_type),
         }
     }
 
     pub(super) fn merchant_initiated_plan(self) -> Option<MerchantInitiatedPlan> {
         match self {
-            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent(_) => None,
+            Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent => None,
             Self::MerchantInitiated(plan) => Some(plan),
         }
     }
@@ -1346,11 +1352,35 @@ impl BrandGroupInput<'_> {
         self.stored_credential.map(StoredCredentialUse::schedule)
     }
 
-    /// BillPayment market data goes with every bill payment indicator (Visa and Mastercard).
+    /// UMF 13.1.2: Visa with every bill payment; 15.1.2: Mastercard with Recurring only; neither on a Verification.
     pub(super) fn market_data(&self) -> Option<MarketSpecificData> {
-        self.stored_credential
-            .and_then(|usage| usage.bill_payment(self.card_type))
-            .map(|_| MarketSpecificData::BillPayment)
+        let indicator = self
+            .stored_credential
+            .and_then(|usage| usage.bill_payment(self.card_type));
+        match (self.authorization_kind, self.card_type, indicator) {
+            (AuthorizationKind::Verification, _, _) => None,
+            (
+                AuthorizationKind::Authorization | AuthorizationKind::Sale,
+                CardType::Visa,
+                Some(_),
+            )
+            | (
+                AuthorizationKind::Authorization | AuthorizationKind::Sale,
+                CardType::MasterCard,
+                Some(BillPaymentIndicator::Recurring),
+            ) => Some(MarketSpecificData::BillPayment),
+            (
+                AuthorizationKind::Authorization | AuthorizationKind::Sale,
+                CardType::MasterCard,
+                Some(BillPaymentIndicator::Single | BillPaymentIndicator::Installment) | None,
+            )
+            | (AuthorizationKind::Authorization | AuthorizationKind::Sale, CardType::Visa, None)
+            | (
+                AuthorizationKind::Authorization | AuthorizationKind::Sale,
+                CardType::Amex | CardType::Discover | CardType::Diners | CardType::Jcb,
+                _,
+            ) => None,
+        }
     }
 
     pub(super) fn returned(&self) -> Option<&ReturnedValues> {
@@ -1535,6 +1565,34 @@ impl MerchantRecordOverrides {
             && group.state.is_none()
             && group.postal_code.is_none();
         Ok((!is_empty).then_some(group))
+    }
+}
+
+/// UMF 11.1.1 lines 9130-9132: the first payment of a Recurring series must carry the billing address.
+pub(super) fn recurring_setup_address(
+    stored_credential: Option<StoredCredentialUse>,
+    card_type: CardType,
+    customer_info: Option<CustomerInfoGroup>,
+) -> Result<Option<CustomerInfoGroup>, Report<IntegrationError>> {
+    let recurring_setup = matches!(
+        stored_credential,
+        Some(StoredCredentialUse::CustomerInitiatedSetup(_))
+    ) && matches!(
+        stored_credential.and_then(|usage| usage.bill_payment(card_type)),
+        Some(BillPaymentIndicator::Recurring)
+    );
+    match (recurring_setup, customer_info) {
+        (true, None) => Err(error_stack::report!(IntegrationError::MissingRequiredField {
+            field_name: "billing_address.line1 and billing_address.zip",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "rapidconnect needs the billing street and postal code on the first payment of a recurring series"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        })),
+        (_, customer_info) => Ok(customer_info),
     }
 }
 

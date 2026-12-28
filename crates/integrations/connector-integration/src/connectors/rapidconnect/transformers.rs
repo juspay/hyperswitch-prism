@@ -208,7 +208,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     network_transaction_id: None,
                     original: None,
                 }),
-                customer_info: customer_info_group(&router_data.resource_common_data)?,
+                customer_info: recurring_setup_address(
+                    stored_credential,
+                    source.card_type(),
+                    customer_info_group(&router_data.resource_common_data)?,
+                )?,
                 original_authorization: None,
             },
         };
