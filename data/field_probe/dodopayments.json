@@ -117,8 +117,8 @@
         "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
       },
       "Crypto": {
-        "status": "error",
-        "error": "Invalid data format: session_token. dodopayments: session_token must be the JSON {payment_id, client_secret, publishable_key} returned by ServerSessionAuthenticationToken"
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
       },
       "Dana": {
         "status": "error",

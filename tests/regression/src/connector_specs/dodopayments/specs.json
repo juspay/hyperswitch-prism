@@ -21,8 +21,7 @@
     "przelewy24",
     "klarna",
     "afterpay_clearpay",
-    "sepa_bank_transfer",
-    "crypto"
+    "sepa_bank_transfer"
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
