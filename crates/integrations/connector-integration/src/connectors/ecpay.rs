@@ -7,7 +7,7 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::CurrencyUnit;
+use common_enums::{AttemptStatus, CurrencyUnit};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors::CustomResult,
@@ -24,7 +24,7 @@ use domain_types::{
     },
     errors::{ConnectorError, IntegrationError, WebhookError},
     payment_method_data::PaymentMethodDataTypes,
-    router_data::{ConnectorSpecificConfig, ErrorResponse},
+    router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
@@ -118,13 +118,17 @@ macros::create_all_prerequisites!(
 
         /// QueryTradeInfo and DoAction answer with a `name=value&…` body, not JSON. It is
         /// re-encoded as a JSON object of strings so the response types deserialize with
-        /// serde; the values are kept exactly as ECPay signed them.
+        /// serde; the values are kept exactly as ECPay signed them. PSync also gets the JSON
+        /// of QueryTrade/V2, which is passed on as it is.
         pub fn preprocess_response_bytes<F, FCD, Req, Res>(
             &self,
             _req: &RouterDataV2<F, FCD, Req, Res>,
             bytes: bytes::Bytes,
             status_code: u16,
         ) -> CustomResult<bytes::Bytes, ConnectorError> {
+            if bytes.trim_ascii_start().starts_with(b"{") {
+                return Ok(bytes);
+            }
             serde_json::to_vec(&ecpay::EcpayFields::from_api_response(&bytes))
                 .map(bytes::Bytes::from)
                 .change_context(crate::utils::response_deserialization_fail(
@@ -210,6 +214,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     }
 }
 
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Ecpay<T> {
+    /// The error of a Capture or Void call. Over the rate limit ECPay does not act on the
+    /// call, so the payment is still authorized and the call can be made again later.
+    fn build_authorized_payment_error(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        connector_config: &ConnectorSpecificConfig,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let mut error = self.build_error_response(res, event_builder, connector_config)?;
+        if error.status_code == RATE_LIMITED_STATUS {
+            error.attempt_status = Some(FlowStatus::Payment(AttemptStatus::Authorized));
+        }
+        Ok(error)
+    }
+}
+
 // =============================================================================
 // AUTHORIZE — local: the signed checkout form is returned as a redirect; nothing is sent
 // to ECPay (the shopper's browser submits it).
@@ -235,7 +256,7 @@ macros::macro_connector_local_flow_implementation!(
 );
 
 // =============================================================================
-// PSYNC — QueryTradeInfo
+// PSYNC — QueryTradeInfo, then QueryTrade/V2 (JSON) once the order is known to be paid
 // =============================================================================
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -276,8 +297,12 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
+            let path = match ecpay::EcpayPSyncQuery::for_payment(&req.request) {
+                ecpay::EcpayPSyncQuery::TradeInfo => QUERY_TRADE_INFO_PATH,
+                ecpay::EcpayPSyncQuery::CreditDetail(_) => QUERY_CREDIT_DETAIL_PATH,
+            };
             Ok(format!(
-                "{}{QUERY_TRADE_INFO_PATH}",
+                "{}{path}",
                 self.base_url(&req.resource_common_data.connectors)
             ))
         }
@@ -294,7 +319,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Ecpay,
     curl_request: FormUrlEncoded(EcpayCaptureRequest),
     curl_response: EcpayCaptureResponse,
@@ -323,6 +348,15 @@ macros::macro_connector_implementation!(
                 self.base_url(&req.resource_common_data.connectors)
             ))
         }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.build_authorized_payment_error(res, event_builder, connector_config)
+        }
     }
 );
 
@@ -332,7 +366,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 macros::macro_connector_implementation!(
-    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector_default_implementations: [get_content_type],
     connector: Ecpay,
     curl_request: FormUrlEncoded(EcpayVoidRequest),
     curl_response: EcpayVoidResponse,
@@ -360,6 +394,15 @@ macros::macro_connector_implementation!(
                 "{}{DO_ACTION_PATH}",
                 self.base_url(&req.resource_common_data.connectors)
             ))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.build_authorized_payment_error(res, event_builder, connector_config)
         }
     }
 );

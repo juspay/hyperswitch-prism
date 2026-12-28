@@ -11,7 +11,7 @@ use super::*;
 pub struct EcpayAuthType {
     pub merchant_id: Secret<String>,
     pub signing_keys: EcpaySigningKeys,
-    /// Only the card transaction detail query (QueryTrade/V2, used by RSync) takes it.
+    /// Only the card transaction detail query (QueryTrade/V2, used by PSync and RSync) takes it.
     pub credit_check_code: Secret<String>,
 }
 
@@ -123,45 +123,39 @@ fn form_pairs<S: Serialize>(
 /// The status a paid ECPay order is reported as, by PSync and by the webhook alike.
 ///
 /// On a card, "paid" means *authorized*: the capture (ECPay: "close") happens
-/// afterwards, either by the merchant account's daily auto-close — on by default, at 23:59
-/// per the help center (https://support.ecpay.com.tw/7238/), at 20:15 per the API docs and
-/// ECPay support (https://developers.ecpay.com.tw/?p=9073) — or by a DoAction `C`. ECPay offers
-/// no per-order capture flag on AIO and no API to read the auto-close setting.
-///
-/// Only automatic capture is supported, so a paid order is `Charged`: the merchant must
-/// keep auto-close on. If Hyperswitch adds a capture step after a redirect authorization,
-/// both constants become the authorization variants (`Authorized`,
-/// `PaymentIntentAuthorizationSuccess`) and the Capture flow closes the order; they change
-/// together.
-pub(crate) const PAID_ATTEMPT_STATUS: AttemptStatus = AttemptStatus::Charged;
-pub(crate) const PAID_EVENT_TYPE: EventType = EventType::PaymentIntentSuccess;
+/// afterwards, by a Capture call (DoAction `C`) or by ECPay itself: the merchant account's
+/// daily auto-close is on by default — at 23:59 per the help center
+/// (https://support.ecpay.com.tw/7238/), at 20:15 per the API docs and ECPay support
+/// (https://developers.ecpay.com.tw/?p=9073) — and UnionPay orders are always closed by ECPay
+/// (https://developers.ecpay.com.tw/?p=2885).
+pub(crate) const PAID_ATTEMPT_STATUS: AttemptStatus = AttemptStatus::Authorized;
+pub(crate) const PAID_EVENT_TYPE: EventType = EventType::PaymentIntentAuthorizationSuccess;
 
-/// Rejects capture methods ECPay AIO cannot honour.
+/// Rejects every capture method except `Manual`.
 ///
-/// The capture of a paid order is decided by the merchant's ECPay account setting, not by
-/// the request, so a manual-capture payment could be closed by ECPay's auto-close without
-/// Hyperswitch asking. `Automatic`, `SequentialAutomatic` and an absent capture
-/// method are the auto-capture set used repo-wide (same as `connectors/payhound`).
+/// The checkout form has no capture field, so no order can ask ECPay to capture it once
+/// paid. An absent capture method means automatic repo-wide and is rejected too.
 pub(crate) fn ensure_supported_capture_method(
     capture_method: Option<common_enums::CaptureMethod>,
 ) -> Result<(), error_stack::Report<IntegrationError>> {
     match capture_method {
+        Some(common_enums::CaptureMethod::Manual) => Ok(()),
         Some(common_enums::CaptureMethod::Automatic)
         | Some(common_enums::CaptureMethod::SequentialAutomatic)
-        | None => Ok(()),
-        Some(common_enums::CaptureMethod::Manual)
         | Some(common_enums::CaptureMethod::ManualMultiple)
-        | Some(common_enums::CaptureMethod::Scheduled) => {
+        | Some(common_enums::CaptureMethod::Scheduled)
+        | None => {
+            let method = capture_method.unwrap_or_default();
             Err(report!(IntegrationError::CaptureMethodNotSupported {
                 context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "ecpay: whether a paid order is captured is set in the merchant's ECPay \
-                         account (daily auto-close), not per payment; only automatic capture \
-                         is supported"
-                            .to_string(),
+                    additional_context: Some(format!(
+                        "ECPay supports manual capture only; {method} is unsupported, because \
+                         its checkout form cannot ask for a capture"
+                    )),
+                    suggested_action: Some(
+                        "Set capture_method = manual and issue the Capture explicitly".to_string(),
                     ),
                     doc_url: Some(DO_ACTION_DOC_URL.to_string()),
-                    ..Default::default()
                 },
             }))
         }
@@ -227,7 +221,7 @@ impl EcpayFields {
 // CONNECTOR METADATA
 // =============================================================================
 
-/// What Capture, Void and Refund need from the order once ECPay has it.
+/// What Capture, Void, Refund and later payment syncs need from the order once it is paid.
 ///
 /// PSync stores it in `connector_metadata`; Hyperswitch sends it back as
 /// `connector_feature_data` on later flows. It only exists once the order is paid: `gwsr`
@@ -327,8 +321,8 @@ pub enum EcpayEncryptType {
     Sha256,
 }
 
-/// `NeedExtraPaidInfo=Y` makes ECPay return `gwsr`, without which QueryTrade/V2 (RSync)
-/// cannot be called (https://developers.ecpay.com.tw/?p=5675).
+/// `NeedExtraPaidInfo=Y` makes ECPay return `gwsr`, without which QueryTrade/V2 (PSync of a
+/// paid order, RSync) cannot be called (https://developers.ecpay.com.tw/?p=5675).
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum EcpayNeedExtraPaidInfo {
     #[serde(rename = "Y")]

@@ -6471,7 +6471,7 @@ message EcpayConfig {
   // ECPay `HashIV`. Appended to the CheckMacValue preimage; never sent on the wire.
   SecretString hash_iv = 3;
   // ECPay `CreditCheckCode`, required only by the card transaction detail
-  // query (CreditDetail/QueryTrade/V2) used for refund sync. Found on
+  // query (CreditDetail/QueryTrade/V2) used for payment and refund sync. Found on
   // the credit card authorization page of the vendor back office.
   SecretString credit_check_code = 4;
   optional string base_url = 50;

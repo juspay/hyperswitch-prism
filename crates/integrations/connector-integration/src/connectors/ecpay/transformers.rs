@@ -8,7 +8,8 @@
 //! | Flow | ECPay API | Notes |
 //! |---|---|---|
 //! | Authorize | `POST /Cashier/AioCheckOut/V5` | Built locally and returned as a redirect form |
-//! | PSync | `POST /Cashier/QueryTradeInfo/V5` | `name=value&…` body, signed |
+//! | PSync, until the order is paid | `POST /Cashier/QueryTradeInfo/V5` | `name=value&…` body, signed |
+//! | PSync of a paid order | `POST /CreditDetail/QueryTrade/V2` | JSON body, unsigned |
 //! | Capture / Void / Refund | `POST /CreditDetail/DoAction` (`C` / `N` / `R`) | `name=value&…` body, unsigned |
 //! | RSync | `POST /CreditDetail/QueryTrade/V2` | JSON body, unsigned |
 //! | Webhook | payment-result notification (ReturnURL) | form body, signed |
@@ -17,11 +18,16 @@
 //! ([`generate_check_mac_value`]); there is no HTTP auth header.
 //!
 //! Identifiers: ECPay knows a payment by the merchant's `MerchantTradeNo` (sent at Authorize,
-//! used as the connector transaction id in every flow) and assigns its own `TradeNo` and card
-//! authorization serial `gwsr` when the order reaches it. Capture, Void and Refund need them,
-//! so PSync records them in `connector_metadata` and a paid notification returns them as
-//! `connector_feature_data` ([`EcpayConnectorMetadata`]): the notification and the browser
-//! redirect arrive in no fixed order, and a caller may apply the notification without syncing.
+//! used as the connector transaction id in every flow). It assigns its own `TradeNo` when the
+//! order reaches it, and the card authorization serial `gwsr` when the card is authorized.
+//! Capture, Void, Refund and later syncs need them, so PSync records them in
+//! `connector_metadata` and a paid notification returns them as `connector_feature_data`
+//! ([`EcpayConnectorMetadata`]): the notification and the browser redirect arrive in no fixed
+//! order, and a caller may apply the notification without syncing.
+//!
+//! Capture: a paid order is *authorized* ([`PAID_ATTEMPT_STATUS`]), and only manual capture is
+//! supported. ECPay can still capture an order by itself (the account's daily auto-close). No
+//! request asks for that, so a payment sync is what reports it.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -60,6 +66,7 @@ use crate::{connectors::ecpay::EcpayRouterData, types::ResponseRouterData};
 
 mod authorize;
 mod common;
+mod credit_detail;
 mod do_action;
 mod psync;
 mod rsync;
@@ -68,6 +75,7 @@ mod webhooks;
 
 pub use authorize::*;
 pub use common::*;
+pub use credit_detail::*;
 pub use do_action::*;
 pub use psync::*;
 pub use rsync::*;

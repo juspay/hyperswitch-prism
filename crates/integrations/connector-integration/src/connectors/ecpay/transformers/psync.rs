@@ -3,8 +3,28 @@ use time::PrimitiveDateTime;
 use super::*;
 
 // =============================================================================
-// PSYNC — POST /Cashier/QueryTradeInfo/V5 (https://developers.ecpay.com.tw/?p=2890)
+// PSYNC — POST /Cashier/QueryTradeInfo/V5 (https://developers.ecpay.com.tw/?p=2890) until the
+// order is known to be paid, then QueryTrade/V2 (see `credit_detail`)
 // =============================================================================
+
+/// Which ECPay API a payment sync asks.
+///
+/// QueryTradeInfo finds the order by its MerchantTradeNo and tells whether it was paid, but it
+/// keeps answering "paid" after a capture or a void (seen on stage). QueryTrade/V2 tells those
+/// apart, but needs the `gwsr` of a paid order. So a sync asks the first until the order's
+/// metadata is recorded, and the second from then on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EcpayPSyncQuery {
+    TradeInfo,
+    CreditDetail(EcpayConnectorMetadata),
+}
+
+impl EcpayPSyncQuery {
+    pub fn for_payment(request: &PaymentsSyncData) -> Self {
+        EcpayConnectorMetadata::from_feature_data(request.connector_feature_data.as_ref())
+            .map_or(Self::TradeInfo, Self::CreditDetail)
+    }
+}
 
 /// `PlatformID` is for platform merchants; a general merchant sends it empty
 /// (https://developers.ecpay.com.tw/?p=2890).
@@ -43,7 +63,12 @@ pub struct EcpayQueryTradeInfoParams {
     platform_id: &'static str,
 }
 
-pub type EcpayPSyncRequest = EcpaySigned<EcpayQueryTradeInfoParams>;
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum EcpayPSyncRequest {
+    TradeInfo(EcpaySigned<EcpayQueryTradeInfoParams>),
+    CreditDetail(EcpaySigned<EcpayCreditDetailParams>),
+}
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<
@@ -62,6 +87,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
+        if let EcpayPSyncQuery::CreditDetail(metadata) =
+            EcpayPSyncQuery::for_payment(&router_data.request)
+        {
+            return credit_detail_request(
+                &router_data.connector_config,
+                &metadata.gwsr,
+                EcpayAmount::from_whole_twd(metadata.trade_amt),
+            )
+            .map(Self::CreditDetail);
+        }
         let auth = EcpayAuthType::try_from(&router_data.connector_config)?;
         // The MerchantTradeNo Authorize generated and returned as the connector transaction
         // id. It is random, so it can only be read back, never re-derived.
@@ -73,7 +108,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 context: IntegrationErrorContext::default(),
             })?;
 
-        Self::sign(
+        EcpaySigned::sign(
             EcpayQueryTradeInfoParams {
                 merchant_id: auth.merchant_id.clone(),
                 merchant_trade_no,
@@ -82,14 +117,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             },
             &auth.signing_keys,
         )
+        .map(Self::TradeInfo)
     }
 }
 
-/// The QueryTradeInfo answer: a signed `name=value&…` body, re-encoded as a JSON object
-/// by `preprocess_response_bytes` before it reaches this type.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct EcpayPSyncResponse(pub EcpayFields);
+#[serde(untagged)]
+pub enum EcpayPSyncResponse {
+    /// The QueryTradeInfo answer: a signed `name=value&…` body, re-encoded as a JSON object of
+    /// strings by `preprocess_response_bytes` before it reaches this type.
+    TradeInfo(EcpayFields),
+    /// The QueryTrade/V2 answer. Its `RtnValue` is an object or null, never a string, so it
+    /// cannot be read as the variant above.
+    CreditDetail(EcpayCreditDetailResponse),
+}
 
 /// `TradeStatus` (https://developers.ecpay.com.tw/?p=2890; codes the doc does not list were
 /// seen on stage).
@@ -190,6 +231,15 @@ pub fn trade_outcome(
     }
 }
 
+/// What a payment sync learned.
+struct EcpaySyncResult {
+    /// `None` keeps the payment's current status.
+    status: Option<AttemptStatus>,
+    response: Result<PaymentsResponseData, ErrorResponse>,
+    /// The order amount ECPay reported, compared with the payment's.
+    amount: Option<EcpayAmount>,
+}
+
 impl TryFrom<ResponseRouterData<EcpayPSyncResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -197,25 +247,11 @@ impl TryFrom<ResponseRouterData<EcpayPSyncResponse, Self>>
 
     fn try_from(item: ResponseRouterData<EcpayPSyncResponse, Self>) -> Result<Self, Self::Error> {
         let ResponseRouterData {
-            response: EcpayPSyncResponse(fields),
+            response,
             router_data,
             http_code,
         } = item;
 
-        // ECPay requires this check: the answer is trusted only if its CheckMacValue matches.
-        let auth = auth_for_response(&router_data.connector_config, http_code)?;
-        if !fields.has_valid_check_mac_value(&auth.signing_keys) {
-            return Err(report!(handling_failed(
-                Some(http_code),
-                "ecpay: QueryTradeInfo CheckMacValue does not match; the response is not trusted",
-            )));
-        }
-        let info: EcpayTradeInfo = fields.to_typed().change_context(deserialization_failed(
-            http_code,
-            "ecpay: QueryTradeInfo body lacks MerchantTradeNo or TradeStatus",
-        ))?;
-
-        // The answer must be about the order that was queried.
         let queried = router_data
             .request
             .connector_transaction_id
@@ -224,107 +260,38 @@ impl TryFrom<ResponseRouterData<EcpayPSyncResponse, Self>>
                 Some(http_code),
                 "ecpay: PSync has no connector transaction id to match the answer against",
             ))?;
-        if info.merchant_trade_no != queried {
-            return Err(report!(handling_failed(
-                Some(http_code),
-                "ecpay: QueryTradeInfo answered for a different MerchantTradeNo",
-            )));
-        }
-
-        let trade_status_code = fields.get("TradeStatus");
-        let trade_amount = EcpayAmount::from_wire(&info.trade_amt);
-        let outcome = trade_outcome(
-            info.trade_status,
-            from_ecpay_date_time(&info.trade_date),
-            common_utils::date_time::now(),
-        );
-
-        let response = match outcome {
-            EcpayTradeOutcome::Paid | EcpayTradeOutcome::AwaitingShopper => {
-                let metadata = (outcome == EcpayTradeOutcome::Paid)
-                    .then(|| paid_order_metadata(&info, trade_amount))
-                    .flatten()
-                    .as_ref()
-                    .map(EcpayConnectorMetadata::to_value)
-                    .transpose()
-                    .change_context(handling_failed(
-                        Some(http_code),
-                        "ecpay: failed to record TradeNo and gwsr as connector metadata",
-                    ))?;
-                Ok(PaymentsResponseData::TransactionResponse {
-                    resource_id: ResponseId::ConnectorTransactionId(queried.clone()),
-                    redirection_data: None,
-                    connector_metadata: metadata,
-                    mandate_reference: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: Some(info.trade_no.clone())
-                        .filter(|trade_no| !trade_no.is_empty()),
-                    incremental_authorization_allowed: None,
-                    splits: None,
-                    status_code: http_code,
-                    payment_account_reference: None,
-                })
+        let result = match (EcpayPSyncQuery::for_payment(&router_data.request), response) {
+            (EcpayPSyncQuery::TradeInfo, EcpayPSyncResponse::TradeInfo(fields)) => {
+                trade_info_result(&fields, queried, &router_data.connector_config, http_code)?
             }
-            EcpayTradeOutcome::Expired => Err(in_band_error(
-                Some(PAYMENT_PAGE_EXPIRED),
-                Some(
-                    "ECPay payment page expired: the order is still unpaid a day after the \
-                     shopper reached it",
-                ),
-                None,
-                http_code,
-                Some(FlowStatus::Payment(AttemptStatus::Expired)),
-                Some(queried.clone()),
-            )),
-            EcpayTradeOutcome::Failed => Err(in_band_error(
-                trade_status_code,
-                Some("Order not established: the shopper did not complete the ECPay payment"),
-                None,
-                http_code,
-                Some(FlowStatus::Payment(AttemptStatus::Failure)),
-                Some(queried.clone()),
-            )),
-            EcpayTradeOutcome::Inconclusive => Err(in_band_error(
-                trade_status_code,
-                Some("ECPay QueryTradeInfo did not return a payment result"),
-                None,
-                http_code,
-                None,
-                Some(queried.clone()),
-            )),
-        };
-
-        // Inconclusive answers keep the payment's current status.
-        let status = outcome
-            .attempt_status()
-            .unwrap_or(router_data.resource_common_data.status);
-
-        // Only an answer about an order ECPay holds echoes its amount. "No such order" and
-        // request-level errors (stale TimeStamp, CheckMacValue error) echo TradeAmt=0 (seen
-        // on stage), and the server compares amounts on every answer, error or not, so
-        // comparing them would mark the payment IntegrityFailure.
-        let integrity_object = if outcome == EcpayTradeOutcome::Inconclusive
-            || info.trade_status == EcpayTradeStatus::OrderNotFound
-        {
-            None
-        } else {
-            trade_amount
-                .and_then(EcpayAmount::to_money)
-                .map(|money| PaymentSynIntegrityObject {
-                    amount: money.amount(),
-                    currency: money.currency(),
-                })
+            (
+                EcpayPSyncQuery::CreditDetail(metadata),
+                EcpayPSyncResponse::CreditDetail(response),
+            ) => credit_detail_result(&response, queried, &metadata, http_code)?,
+            (EcpayPSyncQuery::TradeInfo, EcpayPSyncResponse::CreditDetail(_))
+            | (EcpayPSyncQuery::CreditDetail(_), EcpayPSyncResponse::TradeInfo(_)) => {
+                return Err(report!(handling_failed(
+                    Some(http_code),
+                    "ecpay: the PSync answer is not one of the API that was queried",
+                )));
+            }
         };
 
         Ok(Self {
-            response,
+            response: result.response,
             resource_common_data: PaymentFlowData {
-                status,
+                status: result
+                    .status
+                    .unwrap_or(router_data.resource_common_data.status),
                 ..router_data.resource_common_data
             },
             request: PaymentsSyncData {
-                integrity_object,
+                integrity_object: result.amount.and_then(EcpayAmount::to_money).map(|money| {
+                    PaymentSynIntegrityObject {
+                        amount: money.amount(),
+                        currency: money.currency(),
+                    }
+                }),
                 ..router_data.request
             },
             ..router_data
@@ -332,10 +299,169 @@ impl TryFrom<ResponseRouterData<EcpayPSyncResponse, Self>>
     }
 }
 
-/// The metadata later flows need, once the order is paid and carries all three values.
-fn paid_order_metadata(
-    info: &EcpayTradeInfo,
-    trade_amount: Option<EcpayAmount>,
-) -> Option<EcpayConnectorMetadata> {
-    EcpayConnectorMetadata::for_paid_order(&info.trade_no, &info.gwsr, trade_amount)
+fn trade_info_result(
+    fields: &EcpayFields,
+    queried: String,
+    config: &ConnectorSpecificConfig,
+    http_code: u16,
+) -> Result<EcpaySyncResult, error_stack::Report<ConnectorError>> {
+    // ECPay requires this check: the answer is trusted only if its CheckMacValue matches.
+    let auth = auth_for_response(config, http_code)?;
+    if !fields.has_valid_check_mac_value(&auth.signing_keys) {
+        return Err(report!(handling_failed(
+            Some(http_code),
+            "ecpay: QueryTradeInfo CheckMacValue does not match; the response is not trusted",
+        )));
+    }
+    let info: EcpayTradeInfo = fields.to_typed().change_context(deserialization_failed(
+        http_code,
+        "ecpay: QueryTradeInfo body lacks MerchantTradeNo or TradeStatus",
+    ))?;
+    // The answer must be about the order that was queried.
+    if info.merchant_trade_no != queried {
+        return Err(report!(handling_failed(
+            Some(http_code),
+            "ecpay: QueryTradeInfo answered for a different MerchantTradeNo",
+        )));
+    }
+
+    let trade_status_code = fields.get("TradeStatus");
+    let trade_amount = EcpayAmount::from_wire(&info.trade_amt);
+    let outcome = trade_outcome(
+        info.trade_status,
+        from_ecpay_date_time(&info.trade_date),
+        common_utils::date_time::now(),
+    );
+
+    // Only an answer about an order ECPay holds echoes its amount. "No such order" and
+    // request-level errors (stale TimeStamp, CheckMacValue error) echo TradeAmt=0 (seen
+    // on stage), and the server compares amounts on every answer, error or not, so
+    // comparing them would mark the payment IntegrityFailure.
+    let amount = trade_amount.filter(|_| {
+        outcome != EcpayTradeOutcome::Inconclusive
+            && info.trade_status != EcpayTradeStatus::OrderNotFound
+    });
+
+    let response = match outcome {
+        EcpayTradeOutcome::Paid | EcpayTradeOutcome::AwaitingShopper => {
+            let metadata = (outcome == EcpayTradeOutcome::Paid)
+                .then(|| {
+                    EcpayConnectorMetadata::for_paid_order(&info.trade_no, &info.gwsr, trade_amount)
+                })
+                .flatten();
+            Ok(sync_response(
+                queried,
+                &info.trade_no,
+                metadata.as_ref(),
+                http_code,
+            )?)
+        }
+        EcpayTradeOutcome::Expired => Err(in_band_error(
+            Some(PAYMENT_PAGE_EXPIRED),
+            Some(
+                "ECPay payment page expired: the order is still unpaid a day after the \
+                 shopper reached it",
+            ),
+            None,
+            http_code,
+            Some(FlowStatus::Payment(AttemptStatus::Expired)),
+            Some(queried),
+        )),
+        EcpayTradeOutcome::Failed => Err(in_band_error(
+            trade_status_code,
+            Some("Order not established: the shopper did not complete the ECPay payment"),
+            None,
+            http_code,
+            Some(FlowStatus::Payment(AttemptStatus::Failure)),
+            Some(queried),
+        )),
+        EcpayTradeOutcome::Inconclusive => Err(in_band_error(
+            trade_status_code,
+            Some("ECPay QueryTradeInfo did not return a payment result"),
+            None,
+            http_code,
+            None,
+            Some(queried),
+        )),
+    };
+
+    Ok(EcpaySyncResult {
+        status: outcome.attempt_status(),
+        response,
+        amount,
+    })
+}
+
+fn credit_detail_result(
+    response: &EcpayCreditDetailResponse,
+    queried: String,
+    metadata: &EcpayConnectorMetadata,
+    http_code: u16,
+) -> Result<EcpaySyncResult, error_stack::Report<ConnectorError>> {
+    let settled = response
+        .detail_of(Some(&metadata.gwsr), http_code)?
+        .and_then(|detail| {
+            detail
+                .attempt_status()
+                .map(|status| (status, EcpayAmount::from_wire(&detail.amount)))
+        });
+
+    Ok(match settled {
+        Some((status, amount)) => EcpaySyncResult {
+            status: Some(status),
+            response: Ok(sync_response(
+                queried,
+                &metadata.trade_no,
+                Some(metadata),
+                http_code,
+            )?),
+            amount,
+        },
+        // A failed query, or a state that does not tell whether the order is captured.
+        None => EcpaySyncResult {
+            status: None,
+            response: Err(in_band_error(
+                None,
+                Some(response.rtn_msg.as_str())
+                    .filter(|message| !message.is_empty())
+                    .or(Some(
+                        "ECPay QueryTrade/V2 did not return a clear payment state",
+                    )),
+                None,
+                http_code,
+                None,
+                Some(queried),
+            )),
+            amount: None,
+        },
+    })
+}
+
+fn sync_response(
+    merchant_trade_no: String,
+    trade_no: &str,
+    metadata: Option<&EcpayConnectorMetadata>,
+    http_code: u16,
+) -> Result<PaymentsResponseData, error_stack::Report<ConnectorError>> {
+    let connector_metadata = metadata
+        .map(EcpayConnectorMetadata::to_value)
+        .transpose()
+        .change_context(handling_failed(
+            Some(http_code),
+            "ecpay: failed to record TradeNo and gwsr as connector metadata",
+        ))?;
+    Ok(PaymentsResponseData::TransactionResponse {
+        resource_id: ResponseId::ConnectorTransactionId(merchant_trade_no),
+        redirection_data: None,
+        connector_metadata,
+        mandate_reference: None,
+        network_txn_id: None,
+        network_txn_link_id: None,
+        connector_response_reference_id: Some(trade_no.to_string())
+            .filter(|trade_no| !trade_no.is_empty()),
+        incremental_authorization_allowed: None,
+        splits: None,
+        status_code: http_code,
+        payment_account_reference: None,
+    })
 }

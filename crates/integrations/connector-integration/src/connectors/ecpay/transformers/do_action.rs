@@ -73,6 +73,12 @@ const RTN_CODE_UPDATE_FAILED: &str = "10000002";
 /// on stage). ECPay technical support confirmed a repeated capture never charges
 /// twice (written reply, 2026-12-08).
 const REASON_ALREADY_CLOSED: &str = "error_close";
+/// `error_nopay`: `C` on an order whose authorization was released with `N` (seen on stage).
+const REASON_NO_AUTHORIZATION: &str = "error_nopay";
+/// `error_overDAY`: `C` more than 21 days after the authorization (seen on stage).
+const REASON_CAPTURE_TOO_LATE: &str = "error_overDAY";
+/// `error_closed`: `N` on an order already captured, queued or settled (both seen on stage).
+const REASON_VOID_AFTER_CAPTURE: &str = "error_closed";
 /// `error_amount_R`: a refund above the order amount, and also a refund on an
 /// order that is only authorized, not captured yet.
 const REASON_REFUND_AMOUNT: &str = "error_amount_R";
@@ -105,13 +111,22 @@ impl EcpayDoActionResult {
 
     /// An explanation for refusals whose ECPay wording misleads.
     fn explanation(&self) -> Option<String> {
-        rtn_msg_reason(&self.rtn_msg)
-            .filter(|reason| *reason == REASON_REFUND_AMOUNT)
-            .map(|_| {
+        let explanation = match rtn_msg_reason(&self.rtn_msg)? {
+            REASON_CAPTURE_TOO_LATE => {
+                "ECPay takes a capture request only within 21 days of the authorization; after \
+                 that, the merchant has to ask ECPay to capture the order"
+            }
+            REASON_VOID_AFTER_CAPTURE => {
+                "The order is already captured, by a Capture call or by the ECPay account's \
+                 daily auto-close: sync the payment, then refund it"
+            }
+            REASON_REFUND_AMOUNT => {
                 "ECPay refuses a refund above the captured amount, and any refund before the \
-                 order is captured: refund after ECPay's daily auto-close"
-                    .to_string()
-            })
+                 order is captured"
+            }
+            _ => return None,
+        };
+        Some(explanation.to_string())
     }
 
     fn error(
@@ -252,18 +267,27 @@ impl TryFrom<ResponseRouterData<EcpayCaptureResponse, Self>>
                     Ok(transaction_response(&merchant_trade_no, http_code)),
                 )
             }
-            EcpayDoActionOutcome::Refused { .. } => (
-                AttemptStatus::CaptureFailed,
+            EcpayDoActionOutcome::Refused { reason }
+                if reason.as_deref() == Some(REASON_NO_AUTHORIZATION) =>
+            {
+                (
+                    AttemptStatus::CaptureFailed,
+                    Err(result.error(
+                        http_code,
+                        Some(FlowStatus::Payment(AttemptStatus::CaptureFailed)),
+                        Some(merchant_trade_no.clone()),
+                    )),
+                )
+            }
+            // Not captured, and the authorization still stands: the capture can be retried or
+            // the payment voided.
+            EcpayDoActionOutcome::Refused { .. } | EcpayDoActionOutcome::Rejected => (
+                AttemptStatus::Authorized,
                 Err(result.error(
                     http_code,
-                    Some(FlowStatus::Payment(AttemptStatus::CaptureFailed)),
+                    Some(FlowStatus::Payment(AttemptStatus::Authorized)),
                     Some(merchant_trade_no.clone()),
                 )),
-            ),
-            // Not acted on: the payment stays authorized and the capture can be retried.
-            EcpayDoActionOutcome::Rejected => (
-                router_data.resource_common_data.status,
-                Err(result.error(http_code, None, Some(merchant_trade_no.clone()))),
             ),
         };
 
@@ -364,18 +388,16 @@ impl TryFrom<ResponseRouterData<EcpayVoidResponse, Self>>
                 AttemptStatus::Voided,
                 Ok(transaction_response(&merchant_trade_no, http_code)),
             ),
-            // e.g. `error_closed`: an order already queued for capture cannot be released.
-            EcpayDoActionOutcome::Refused { .. } => (
-                AttemptStatus::VoidFailed,
+            // Not released, so the payment is not over: `VoidFailed` would end it. Not
+            // `Charged` for a captured order either: a void answer carries no captured
+            // amount. The next payment sync reads the capture.
+            EcpayDoActionOutcome::Refused { .. } | EcpayDoActionOutcome::Rejected => (
+                AttemptStatus::Authorized,
                 Err(result.error(
                     http_code,
-                    Some(FlowStatus::Payment(AttemptStatus::VoidFailed)),
+                    Some(FlowStatus::Payment(AttemptStatus::Authorized)),
                     Some(merchant_trade_no.clone()),
                 )),
-            ),
-            EcpayDoActionOutcome::Rejected => (
-                router_data.resource_common_data.status,
-                Err(result.error(http_code, None, Some(merchant_trade_no.clone()))),
             ),
         };
 

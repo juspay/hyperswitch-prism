@@ -4,7 +4,7 @@
 //! - CheckMacValue vectors are ECPay's documented examples or values ECPay itself computed
 //!   on real stage responses and notifications;
 //! - response fixtures are bodies recorded from `payment-stage.ecpay.com.tw` with the
-//!   public test merchant 3002607 (2026-11-30 to 2026-12-09);
+//!   public test merchant 3002607 (2026-11-30 to 2026-12-23);
 //! - derived identifiers were computed independently (Python `hashlib`).
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::expect_used)]
@@ -28,11 +28,14 @@ use domain_types::{
     payment_method_data::{CardRedirectData, DefaultPCIHolder, PaymentMethodData},
     router_data::{ConnectorSpecificConfig, FlowStatus},
     router_data_v2::RouterDataV2,
-    router_response_types::RedirectForm,
+    router_response_types::{RedirectForm, Response},
     types::Connectors,
 };
 use hyperswitch_masking::{PeekInterface, Secret};
-use interfaces::webhooks::{IncomingWebhook, IncomingWebhookFlowError};
+use interfaces::{
+    connector_integration_v2::ConnectorIntegrationV2,
+    webhooks::{IncomingWebhook, IncomingWebhookFlowError},
+};
 use serde_json::json;
 use time::macros::datetime;
 
@@ -213,7 +216,7 @@ fn authorize_request() -> PaymentsAuthorizeData<DefaultPCIHolder> {
         currency: Currency::TWD,
         confirm: true,
         billing_descriptor: None,
-        capture_method: Some(common_enums::CaptureMethod::Automatic),
+        capture_method: Some(common_enums::CaptureMethod::Manual),
         router_return_url: Some(
             "https://hs.example.test/payments/pay_1/merchant_1/redirect/response/ecpay".to_string(),
         ),
@@ -329,6 +332,15 @@ fn form_webhook(body: &str) -> RequestDetails {
     }
 }
 
+// Stage QueryTrade/V2 answers.
+const DETAIL_AUTHORIZED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14815341","amount":"100","clsamt":"0","authtime":"2026/12/2 上午 11:14:42","status":"已授權","close_data":null}}"#;
+const DETAIL_CAPTURE_QUEUED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14815341","amount":"100","clsamt":"0","authtime":"2026/12/2 上午 11:14:42","status":"要關帳","close_data":[{"sno":"1703405","status":"要關帳","amount":"100","datetime":"2026/12/2 上午 11:15:22"}]}}"#;
+const DETAIL_CAPTURED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14815341","amount":"100","clsamt":"100","authtime":"2026/12/2 上午 11:14:42","status":"已關帳","close_data":[{"sno":"1703405","status":"已關帳","amount":"100","datetime":"2026/12/2 上午 11:15:22"}]}}"#;
+const DETAIL_CAPTURE_CANCELLED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14829945","amount":"100","clsamt":"0","authtime":"2026/12/8 下午 10:24:16","status":"操作取消","close_data":[{"sno":"1711535","status":"操作取消","amount":"100","datetime":"2026/12/8 下午 10:24:52"}]}}"#;
+const DETAIL_RELEASED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14829945","amount":"100","clsamt":"0","authtime":"2026/12/8 下午 10:24:16","status":"已取消","close_data":null}}"#;
+const DETAIL_REFUND_QUEUED: &str = r#"{"RtnMsg":"","RtnValue":{"TradeID":"14810657","amount":"100","clsamt":"100","authtime":"2026/11/30 下午 11:13:07","status":"要關帳","close_data":[{"sno":"1699703","status":"已關帳","amount":"100","datetime":"2026/11/30 下午 11:14:16"},{"sno":"1699705","status":"要關帳","amount":"-50","datetime":"2026/12/1 下午 11:14:44"}]}}"#;
+const DETAIL_WRONG_CHECK_CODE: &str = r#"{"RtnMsg":"商家檢查碼錯誤","RtnValue":null}"#;
+
 // Stage QueryTradeInfo answers (CheckMacValue computed by ECPay).
 const QUERY_PAID_G: &str = "AlipayID=&AlipayTradeNo=&amount=100&ATMAccBank=&ATMAccNo=&auth_code=777777&card4no=2222&card6no=431195&CustomField1=&CustomField2=&CustomField3=&CustomField4=&eci=0&ExecTimes=&Frequency=&gwsr=14815341&HandlingCharge=2&ItemName=Test item&MerchantID=3002607&MerchantTradeNo=HSGXFsFu3iAEFhVnjXLm&PayFrom=&PaymentDate=2026/12/02 11:14:45&PaymentNo=&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&PeriodAmount=&PeriodType=&process_date=2026/12/02 11:14:45&red_dan=0&red_de_amt=0&red_ok_amt=0&red_yet=0&staed=0&stage=0&stast=0&StoreID=&TenpayTradeNo=&TotalSuccessAmount=&TotalSuccessTimes=&TradeAmt=100&TradeDate=2026/12/02 11:14:00&TradeNo=2612021114009298&TradeStatus=1&WebATMAccBank=&WebATMAccNo=&WebATMBankName=&CheckMacValue=A4CF729441EE360C7BC47800824A8FA25700088523A6A8D230691E28DC7DA403";
 const QUERY_UNPAID_X: &str = "CustomField1=&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=Test item&MerchantID=3002607&MerchantTradeNo=HSXeQ02MgR4BlprfDckN&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:07:49&TradeNo=2611302307495642&TradeStatus=0&CheckMacValue=D0D6D11C58FD9E152681267D4F46D984CC4184CFCDDC27E2FA59BA6B0AA5AEC2";
@@ -340,6 +352,8 @@ const DO_ACTION_SUCCEEDED: &str = "MerchantID=3002607&Merchant=3002607&MerchantT
 const DO_ACTION_ALREADY_CLOSED: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSQrazoWHG6taAwta9Td&TradeNo=2611302312405648&RtnCode=10000002&RtnMsg=更新失敗.(error_close)";
 const DO_ACTION_REFUND_BEFORE_CAPTURE: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSHYuq69P9zxj5XWhMFT&TradeNo=2612082213375866&RtnCode=10000002&RtnMsg=更新失敗.(error_amount_R)";
 const DO_ACTION_VOID_AFTER_CAPTURE: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSHYuq69P9zxj5XWhMFT&TradeNo=2612082213375866&RtnCode=10000002&RtnMsg=更新失敗.(error_closed)";
+const DO_ACTION_CAPTURE_AFTER_21_DAYS: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSFCRdzzcfi2k912DOsM&TradeNo=2612010949016314&RtnCode=10000002&RtnMsg=更新失敗.(error_overDAY)";
+const DO_ACTION_CAPTURE_AFTER_VOID: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&TradeNo=2611302310035644&RtnCode=10000002&RtnMsg=更新失敗.(error_nopay)";
 const DO_ACTION_ORDER_NOT_FOUND: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSIJ0deG60y9WqsjeXVY&TradeNo=2612082215025872&RtnCode=0&RtnMsg=訂單不存在";
 const DO_ACTION_EMPTY_TRADE_NO: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=&TradeNo=&RtnCode=10200027&RtnMsg=TradeNo Error.";
 
@@ -685,7 +699,7 @@ fn checkout_form(router: &AuthorizeRouter) -> (String, HashMap<String, String>) 
     let result = handle_authorize_response(
         router,
         None,
-        domain_types::router_response_types::Response {
+        Response {
             headers: None,
             response: bytes::Bytes::new(),
             status_code: 200,
@@ -786,18 +800,41 @@ fn authorize_item_name_lists_products() {
     assert_eq!(form["TradeDesc"], "Online payment");
 }
 
+/// A paid order is only authorized, and nothing captures it unless the merchant asks. An
+/// absent capture method means automatic, so it is refused like `Automatic`: accepting it
+/// would leave the caller waiting for money that is never captured.
+#[test]
+fn authorize_accepts_only_manual_capture() {
+    use common_enums::CaptureMethod;
+
+    let validate = |capture_method| {
+        validate_authorize_request(&authorize_router(PaymentsAuthorizeData {
+            capture_method,
+            ..authorize_request()
+        }))
+    };
+
+    assert!(validate(Some(CaptureMethod::Manual)).is_ok());
+    for refused in [
+        Some(CaptureMethod::Automatic),
+        Some(CaptureMethod::SequentialAutomatic),
+        Some(CaptureMethod::ManualMultiple),
+        Some(CaptureMethod::Scheduled),
+        None,
+    ] {
+        let error = validate(refused).expect_err("only manual capture is supported");
+        assert!(
+            matches!(
+                error.current_context(),
+                IntegrationError::CaptureMethodNotSupported { .. }
+            ),
+            "{refused:?}"
+        );
+    }
+}
+
 #[test]
 fn authorize_rejects_what_ecpay_aio_cannot_do() {
-    let manual = PaymentsAuthorizeData {
-        capture_method: Some(common_enums::CaptureMethod::Manual),
-        ..authorize_request()
-    };
-    let error = validate_authorize_request(&authorize_router(manual)).expect_err("manual");
-    assert!(matches!(
-        error.current_context(),
-        IntegrationError::CaptureMethodNotSupported { .. }
-    ));
-
     let knet = PaymentsAuthorizeData {
         payment_method_data: PaymentMethodData::CardRedirect(CardRedirectData::Knet {}),
         ..authorize_request()
@@ -917,19 +954,52 @@ fn unknown_trade_status_code_deserializes_as_unknown() {
     assert_eq!(info.trade_status, EcpayTradeStatus::Unknown);
 }
 
+/// The answer `body` to a sync of `router`, read the way the connector reads it.
+fn sync_answer(
+    router: &SyncRouter,
+    body: &str,
+) -> Result<SyncRouter, error_stack::Report<ConnectorError>> {
+    ConnectorIntegrationV2::<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>::handle_response_v2(
+        Ecpay::<DefaultPCIHolder>::new(),
+        router,
+        None,
+        Response {
+            headers: None,
+            response: bytes::Bytes::copy_from_slice(body.as_bytes()),
+            status_code: 200,
+        },
+    )
+}
+
+/// The URL and the form fields a sync of `router` sends.
+fn sync_request(router: &SyncRouter) -> (String, HashMap<String, String>) {
+    let request = ConnectorIntegrationV2::<
+        PSync,
+        PaymentFlowData,
+        PaymentsSyncData,
+        PaymentsResponseData,
+    >::build_request_v2(Ecpay::<DefaultPCIHolder>::new(), router)
+    .unwrap()
+    .unwrap();
+    let body = request.body.unwrap().get_inner_value();
+    let form = url::form_urlencoded::parse(body.peek().as_bytes())
+        .into_owned()
+        .collect();
+    (request.url, form)
+}
+
 fn psync(body: &str, queried: &str) -> Result<SyncRouter, error_stack::Report<ConnectorError>> {
-    SyncRouter::try_from(ResponseRouterData {
-        response: EcpayPSyncResponse(EcpayFields::from_api_response(body.as_bytes())),
-        router_data: sync_router(queried),
-        http_code: 200,
-    })
+    sync_answer(&sync_router(queried), body)
 }
 
 #[test]
-fn psync_paid_order_is_charged_and_records_trade_no_and_gwsr() {
+fn psync_paid_order_is_authorized_and_records_trade_no_and_gwsr() {
     let result = psync(QUERY_PAID_G, "HSGXFsFu3iAEFhVnjXLm").unwrap();
 
-    assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
+    assert_eq!(
+        result.resource_common_data.status,
+        AttemptStatus::Authorized
+    );
     match result.response.unwrap() {
         PaymentsResponseData::TransactionResponse {
             resource_id,
@@ -1009,14 +1079,170 @@ fn psync_rejects_a_tampered_or_foreign_answer() {
 
 #[test]
 fn psync_request_signs_the_queried_merchant_trade_no() {
-    let request = EcpayPSyncRequest::try_from(wrap(sync_router("HSGXFsFu3iAEFhVnjXLm"))).unwrap();
-    let form = request.into_form_fields().unwrap();
+    let (url, form) = sync_request(&sync_router("HSGXFsFu3iAEFhVnjXLm"));
 
+    assert_eq!(url, format!("{STAGE_BASE_URL}/Cashier/QueryTradeInfo/V5"));
     assert_eq!(form["MerchantTradeNo"], "HSGXFsFu3iAEFhVnjXLm");
     assert_eq!(form["PlatformID"], "");
     assert!(form["TimeStamp"].parse::<i64>().is_ok());
     let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert!(check_mac_value_matches(&pairs, &stage_keys()));
+}
+
+/// A sync of an order already recorded as paid: Hyperswitch sends the metadata back.
+fn paid_sync_router(gwsr: &str) -> SyncRouter {
+    let mut router = sync_router("HSGXFsFu3iAEFhVnjXLm");
+    router.request.connector_feature_data = Some(common_utils::pii::SecretSerdeValue::new(json!({
+        "trade_no": "2612021114009298",
+        "gwsr": gwsr,
+        "trade_amt": 100
+    })));
+    router
+}
+
+/// QueryTradeInfo keeps answering "paid" after the capture, so an order known to be paid is
+/// followed with the card transaction detail instead.
+#[test]
+fn psync_of_a_paid_order_queries_its_credit_detail() {
+    let (url, form) = sync_request(&paid_sync_router("14815341"));
+
+    assert_eq!(url, format!("{STAGE_BASE_URL}/CreditDetail/QueryTrade/V2"));
+    assert_eq!(form["MerchantID"], "3002607");
+    assert_eq!(form["CreditRefundId"], "14815341");
+    assert_eq!(form["CreditAmount"], "100");
+    assert_eq!(form["CreditCheckCode"], "46641799");
+    let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    assert!(check_mac_value_matches(&pairs, &stage_keys()));
+}
+
+#[test]
+fn psync_with_unusable_feature_data_queries_the_order() {
+    let mut router = sync_router("HSGXFsFu3iAEFhVnjXLm");
+    router.request.connector_feature_data = Some(common_utils::pii::SecretSerdeValue::new(
+        json!({"unrelated": "value"}),
+    ));
+
+    let (url, _) = sync_request(&router);
+
+    assert_eq!(url, format!("{STAGE_BASE_URL}/Cashier/QueryTradeInfo/V5"));
+    assert_eq!(
+        sync_answer(&router, QUERY_PAID_G)
+            .unwrap()
+            .resource_common_data
+            .status,
+        AttemptStatus::Authorized
+    );
+}
+
+/// Real stage answers for each state an authorization goes through.
+#[test]
+fn psync_of_a_paid_order_reports_its_capture_or_void() {
+    for (gwsr, answer, expected) in [
+        ("14815341", DETAIL_AUTHORIZED, AttemptStatus::Authorized),
+        ("14815341", DETAIL_CAPTURE_QUEUED, AttemptStatus::Charged),
+        ("14815341", DETAIL_CAPTURED, AttemptStatus::Charged),
+        // The capture was cancelled with `E`: the authorization still stands.
+        (
+            "14829945",
+            DETAIL_CAPTURE_CANCELLED,
+            AttemptStatus::Authorized,
+        ),
+        ("14829945", DETAIL_RELEASED, AttemptStatus::Voided),
+        // A queued refund makes the order's own status "to be closed" again.
+        ("14810657", DETAIL_REFUND_QUEUED, AttemptStatus::Charged),
+    ] {
+        let result = sync_answer(&paid_sync_router(gwsr), answer).unwrap();
+
+        assert_eq!(result.resource_common_data.status, expected, "{answer}");
+        assert!(result.response.is_ok(), "{answer}");
+    }
+}
+
+#[test]
+fn psync_of_a_paid_order_keeps_its_metadata_and_reports_its_amount() {
+    let result = sync_answer(&paid_sync_router("14815341"), DETAIL_CAPTURED).unwrap();
+
+    match result.response.unwrap() {
+        PaymentsResponseData::TransactionResponse {
+            resource_id,
+            connector_metadata,
+            connector_response_reference_id,
+            ..
+        } => {
+            assert!(
+                matches!(resource_id, ResponseId::ConnectorTransactionId(id) if id == "HSGXFsFu3iAEFhVnjXLm")
+            );
+            assert_eq!(
+                connector_response_reference_id.as_deref(),
+                Some("2612021114009298")
+            );
+            assert_eq!(
+                connector_metadata,
+                Some(json!({"trade_no": "2612021114009298", "gwsr": "14815341", "trade_amt": 100}))
+            );
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let integrity = result.request.integrity_object.unwrap();
+    assert_eq!(integrity.amount, MinorUnit::new(10000));
+    assert_eq!(integrity.currency, Currency::TWD);
+}
+
+/// Derived from [`DETAIL_AUTHORIZED`] and [`DETAIL_CAPTURE_QUEUED`]: states ECPay lists but
+/// stage never showed, and ones it does not list.
+#[test]
+fn psync_of_a_paid_order_concludes_nothing_from_an_unclear_answer() {
+    for answer in [
+        DETAIL_WRONG_CHECK_CODE.to_string(),
+        r#"{"RtnMsg":"","RtnValue":null}"#.to_string(),
+        DETAIL_AUTHORIZED.replace("已授權", "未授權"),
+        DETAIL_AUTHORIZED.replace("已授權", "處理中"),
+        DETAIL_CAPTURE_QUEUED.replace("要關帳", "處理中"),
+    ] {
+        let mut router = paid_sync_router("14815341");
+        router.resource_common_data.status = AttemptStatus::Authorized;
+
+        let result = sync_answer(&router, &answer).unwrap();
+
+        assert_eq!(
+            result.resource_common_data.status,
+            AttemptStatus::Authorized,
+            "{answer}"
+        );
+        assert!(result.request.integrity_object.is_none(), "{answer}");
+        assert_eq!(
+            result.response.unwrap_err().attempt_status,
+            None,
+            "{answer}"
+        );
+    }
+}
+
+/// Derived from [`DETAIL_AUTHORIZED`]: stage never closes an order by itself, so an answer
+/// about an auto-closed one was never recorded. The order's own status is enough.
+#[test]
+fn psync_of_a_closed_order_without_a_close_record_is_charged() {
+    let answer = DETAIL_AUTHORIZED.replace("已授權", "已關帳");
+
+    let result = sync_answer(&paid_sync_router("14815341"), &answer).unwrap();
+
+    assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
+}
+
+#[test]
+fn psync_of_a_paid_order_shows_why_the_detail_query_failed() {
+    let result = sync_answer(&paid_sync_router("14815341"), DETAIL_WRONG_CHECK_CODE).unwrap();
+
+    assert_eq!(result.response.unwrap_err().message, "商家檢查碼錯誤");
+}
+
+#[test]
+fn psync_rejects_an_answer_to_another_query() {
+    // Another authorization.
+    assert!(sync_answer(&paid_sync_router("14829945"), DETAIL_CAPTURED).is_err());
+    // The other API's answer, either way round.
+    assert!(sync_answer(&paid_sync_router("14815341"), QUERY_PAID_G).is_err());
+    assert!(psync(DETAIL_CAPTURED, "HSGXFsFu3iAEFhVnjXLm").is_err());
 }
 
 // =============================================================================
@@ -1125,15 +1351,101 @@ fn capture_of_an_already_closed_order_is_charged() {
     assert!(closed.response.is_ok());
 }
 
+/// ECPay did not capture, so the shopper's card is still authorized. Hyperswitch ends the
+/// payment as failed on `CaptureFailed`, and on an error without a status, so the status has
+/// to be said: it is what lets the merchant capture again or release the authorization.
 #[test]
-fn capture_not_acted_on_keeps_the_payment_authorized() {
-    let result = capture(DO_ACTION_ORDER_NOT_FOUND);
+fn capture_that_ecpay_did_not_make_keeps_the_payment_authorized() {
+    for (body, code) in [
+        (DO_ACTION_ORDER_NOT_FOUND, "0"),
+        (DO_ACTION_CAPTURE_AFTER_21_DAYS, "10000002"),
+    ] {
+        let result = capture(body);
+
+        assert_eq!(
+            result.resource_common_data.status,
+            AttemptStatus::Authorized,
+            "{body}"
+        );
+        let error = result.response.unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(
+            error.attempt_status,
+            Some(FlowStatus::Payment(AttemptStatus::Authorized)),
+            "{body}"
+        );
+    }
+}
+
+/// The authorization was released, so there is nothing left to capture.
+#[test]
+fn capture_of_a_released_authorization_fails() {
+    let failed = capture(DO_ACTION_CAPTURE_AFTER_VOID);
 
     assert_eq!(
-        result.resource_common_data.status,
-        AttemptStatus::AuthenticationPending
+        failed.resource_common_data.status,
+        AttemptStatus::CaptureFailed
     );
-    assert_eq!(result.response.unwrap_err().attempt_status, None);
+    assert_eq!(
+        failed.response.unwrap_err().attempt_status,
+        Some(FlowStatus::Payment(AttemptStatus::CaptureFailed))
+    );
+}
+
+#[test]
+fn capture_after_21_days_explains_the_limit() {
+    let error = capture(DO_ACTION_CAPTURE_AFTER_21_DAYS)
+        .response
+        .unwrap_err();
+
+    assert!(error.reason.unwrap().contains("21 days"));
+}
+
+fn error_response<F, Req>(status_code: u16) -> domain_types::router_data::ErrorResponse
+where
+    Ecpay<DefaultPCIHolder>: ConnectorIntegrationV2<F, PaymentFlowData, Req, PaymentsResponseData>,
+{
+    ConnectorIntegrationV2::<F, PaymentFlowData, Req, PaymentsResponseData>::get_error_response_v2(
+        Ecpay::<DefaultPCIHolder>::new(),
+        Response {
+            headers: None,
+            response: bytes::Bytes::new(),
+            status_code,
+        },
+        None,
+        &stage_config(),
+    )
+    .unwrap()
+}
+
+/// ECPay answers HTTP 403 when it is called too often, without doing anything: a merchant
+/// that captures a day's orders in one go must not see the rest of them fail.
+#[test]
+fn rate_limited_capture_and_void_keep_the_payment_authorized() {
+    let authorized = Some(FlowStatus::Payment(AttemptStatus::Authorized));
+
+    assert_eq!(
+        error_response::<Capture, PaymentsCaptureData>(403).attempt_status,
+        authorized
+    );
+    assert_eq!(
+        error_response::<Void, PaymentVoidData>(403).attempt_status,
+        authorized
+    );
+    // A server error leaves the outcome unknown: no status, so the caller syncs.
+    assert_eq!(
+        error_response::<Capture, PaymentsCaptureData>(500).attempt_status,
+        None
+    );
+    assert_eq!(
+        error_response::<Void, PaymentVoidData>(500).attempt_status,
+        None
+    );
+    // The limit says nothing about the payment on a sync.
+    assert_eq!(
+        error_response::<PSync, PaymentsSyncData>(403).attempt_status,
+        None
+    );
 }
 
 fn void(body: &str) -> VoidRouter {
@@ -1181,20 +1493,45 @@ fn void_of_an_unpaid_order_is_refused_with_the_reason() {
 }
 
 #[test]
-fn void_maps_ecpay_answers() {
+fn accepted_void_is_voided() {
     assert_eq!(
         void(DO_ACTION_SUCCEEDED).resource_common_data.status,
         AttemptStatus::Voided
     );
-    // `error_closed`: the order is already queued for capture and cannot be released.
+}
+
+/// `error_closed`: ECPay has already captured the order, for example by the account's daily
+/// auto-close. Hyperswitch ends a payment as failed on `VoidFailed`, which would hide that
+/// the shopper was charged. Kept authorized, the next sync reports the capture.
+#[test]
+fn void_of_a_captured_order_keeps_the_status_and_points_to_a_refund() {
     let refused = void(DO_ACTION_VOID_AFTER_CAPTURE);
+
     assert_eq!(
         refused.resource_common_data.status,
-        AttemptStatus::VoidFailed
+        AttemptStatus::Authorized
+    );
+    let error = refused.response.unwrap_err();
+    assert_eq!(
+        error.attempt_status,
+        Some(FlowStatus::Payment(AttemptStatus::Authorized))
+    );
+    let reason = error.reason.unwrap();
+    assert!(reason.contains("already captured"), "{reason}");
+    assert!(reason.contains("refund"), "{reason}");
+}
+
+#[test]
+fn void_not_acted_on_keeps_the_payment_authorized() {
+    let result = void(DO_ACTION_ORDER_NOT_FOUND);
+
+    assert_eq!(
+        result.resource_common_data.status,
+        AttemptStatus::Authorized
     );
     assert_eq!(
-        refused.response.unwrap_err().attempt_status,
-        Some(FlowStatus::Payment(AttemptStatus::VoidFailed))
+        result.response.unwrap_err().attempt_status,
+        Some(FlowStatus::Payment(AttemptStatus::Authorized))
     );
 }
 
@@ -1488,7 +1825,7 @@ fn paid_notification_and_its_resend_report_the_same_payment() {
         let request = form_webhook(body);
         assert_eq!(
             connector.get_event_type(request.clone()).unwrap(),
-            EventType::PaymentIntentSuccess
+            EventType::PaymentIntentAuthorizationSuccess
         );
         match connector
             .get_webhook_event_reference(request.clone())
@@ -1503,7 +1840,7 @@ fn paid_notification_and_its_resend_report_the_same_payment() {
         let details = connector
             .process_payment_webhook(request, None, None, None)
             .unwrap();
-        assert_eq!(details.status, AttemptStatus::Charged);
+        assert_eq!(details.status, AttemptStatus::Authorized);
         assert_eq!(
             details.connector_response_reference_id.as_deref(),
             Some("2611302312405648")
