@@ -19,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.24.1
+
+### Features
+
+- **connector:** [ClearSaleBR] add ELO card network support ([#3117](https://github.com/juspay/connector-service/pull/3117)) ([`e6797e9`](https://github.com/juspay/connector-service/commit/e6797e94e2dc9ab239f8a05093662f65d9e8a6f9))
+
+### Bug Fixes
+
+- **e2e:** Preserve the Hyperswitch API base path ([#3094](https://github.com/juspay/connector-service/pull/3094)) ([`162a71d`](https://github.com/juspay/connector-service/commit/162a71d3857da2ded477fb0fdb227d957f121709))
+- **grabpay:** Set terminal attempt_status on Authenticate HTTP errors ([#3123](https://github.com/juspay/connector-service/pull/3123)) ([`7a17518`](https://github.com/juspay/connector-service/commit/7a17518c72d62524fcdce2ae692a6e2a386a8230))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.24.1`](https://github.com/juspay/connector-service/compare/2026.12.24.0...2026.12.24.1)
+
+- - -
+
 ## 2026.12.24.0
 
 ### Features
