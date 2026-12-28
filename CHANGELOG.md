@@ -19,6 +19,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.24.1
+
+### Features
+
+- **connector:** [ClearSaleBR] add ELO card network support ([#3117](https://github.com/juspay/connector-service/pull/3117)) ([`e6797e9`](https://github.com/juspay/connector-service/commit/e6797e94e2dc9ab239f8a05093662f65d9e8a6f9))
+
+### Bug Fixes
+
+- **e2e:** Preserve the Hyperswitch API base path ([#3094](https://github.com/juspay/connector-service/pull/3094)) ([`162a71d`](https://github.com/juspay/connector-service/commit/162a71d3857da2ded477fb0fdb227d957f121709))
+- **grabpay:** Set terminal attempt_status on Authenticate HTTP errors ([#3123](https://github.com/juspay/connector-service/pull/3123)) ([`7a17518`](https://github.com/juspay/connector-service/commit/7a17518c72d62524fcdce2ae692a6e2a386a8230))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.24.1`](https://github.com/juspay/connector-service/compare/2026.12.24.0...2026.12.24.1)
+
+- - -
+
+## 2026.12.24.0
+
+### Features
+
+- **connector:** [RedDot] acquirer CYBERSOURCE/OTHERS enum list ([#3115](https://github.com/juspay/connector-service/pull/3115)) ([`e18288b`](https://github.com/juspay/connector-service/commit/e18288b9b9720334513a644e3e510ce70a93b2ba))
+
+### Bug Fixes
+
+- **connector:** [checkout] accept unknown card_type, card_category and issuer_country in payment responses ([#3111](https://github.com/juspay/connector-service/pull/3111)) ([`febbfb6`](https://github.com/juspay/connector-service/commit/febbfb6110db5bc951e139a0a1f5eeb104a3221e))
+
+### Testing
+
+- **e2e:** Add Fiserv Commerce Hub card coverage ([#3101](https://github.com/juspay/connector-service/pull/3101)) ([`67acd5f`](https://github.com/juspay/connector-service/commit/67acd5f217807c3f991b2dce4821a8a142588da2))
+
+### Miscellaneous Tasks
+
+- **deps:** Refresh build metadata dependencies ([#3109](https://github.com/juspay/connector-service/pull/3109)) ([`563856a`](https://github.com/juspay/connector-service/commit/563856ab0f1036dd00389e7c792a4a8ed6ec7842))
+
+**Full Changelog:** [`2026.12.23.0...2026.12.24.0`](https://github.com/juspay/connector-service/compare/2026.12.23.0...2026.12.24.0)
+
+- - -
+
 ## 2026.12.23.0
 
 ### Features

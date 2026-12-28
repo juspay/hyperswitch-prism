@@ -5928,6 +5928,7 @@ fn get_cybersource_card_type(card_network: common_enums::CardNetwork) -> Option<
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }

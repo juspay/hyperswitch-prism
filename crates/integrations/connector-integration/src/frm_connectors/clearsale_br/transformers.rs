@@ -1468,6 +1468,7 @@ pub(crate) fn clearsale_card_type(network: Option<&CardNetwork>) -> Option<u32> 
         CardNetwork::Mastercard => Some(2),
         CardNetwork::Visa => Some(3),
         CardNetwork::AmericanExpress => Some(5),
+        CardNetwork::Elo => Some(10),
         _ => None,
     }
 }

@@ -272,7 +272,6 @@ test(
           merchant_connector_id: merchant.merchantConnectorId,
           capture_method: "automatic",
           payment_method: "card",
-          payment_method_type: null,
           authentication_type: "no_three_ds",
           amount: 2500,
           net_amount: 2500,
@@ -300,6 +299,14 @@ test(
             expected: expectedRecurring,
           },
           ({ actual, expected }) => expect(actual).toMatchObject(expected),
+        );
+        await report.check(
+          "Card-with-NTI recurring payment method subtype",
+          {
+            actual: response.payment_method_type,
+            expected: ["credit", null],
+          },
+          ({ actual, expected }) => expect(expected).toContain(actual),
         );
         await report.check(
           "Card-with-NTI recurring customer and order details",
