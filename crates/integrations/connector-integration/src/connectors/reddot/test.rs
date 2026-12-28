@@ -188,6 +188,7 @@ fn refund_data() -> RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsRes
             connector_order_id: Default::default(),
             payment_method_data: Default::default(),
             currency_conversion_data: Default::default(),
+            original_authorization_data: Default::default(),
         },
         response: Err(ErrorResponse::default()),
     }

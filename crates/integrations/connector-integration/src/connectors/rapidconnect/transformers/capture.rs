@@ -7,15 +7,18 @@ pub type RapidconnectCaptureResponse = DatawireResponse;
 // CAPTURE REQUEST: Completion
 // =============================================================================
 
-impl PaymentSource {
-    /// Discover-network wallets repeat DiscAuthType 1 without the cryptogram; other wallets send none.
+impl PaymentProfile<'_> {
+    /// Discover-network wallet CITs repeat DiscAuthType 1 without the cryptogram; an MIT sent none.
     pub(super) fn completion_discover_authentication(&self) -> Option<DiscoverAuthenticationType> {
-        match self {
-            Self::Wallet(WalletPayment {
-                network: WalletNetwork::Discover | WalletNetwork::Jcb,
-                ..
-            }) => Some(DiscoverAuthenticationType::InAppCryptogram),
-            Self::Card(_) | Self::Wallet(_) => None,
+        match (self.source, self.merchant_initiated_plan()) {
+            (
+                PaymentSource::Wallet(WalletPayment {
+                    network: WalletNetwork::Discover | WalletNetwork::Jcb,
+                    ..
+                }),
+                None,
+            ) => Some(DiscoverAuthenticationType::InAppCryptogram),
+            (PaymentSource::Wallet(_) | PaymentSource::Card(_), _) => None,
         }
     }
 }
@@ -24,10 +27,10 @@ impl RapidconnectAuthMetadata {
     /// UMF 19.2.7: DiscAuthType for Discover-network wallets, and a returned UCAFCollectInd.
     pub(super) fn completion_secure_transaction_group(
         &self,
-        source: &PaymentSource,
+        profile: &PaymentProfile<'_>,
     ) -> Option<SecureTransactionGroup> {
         let group = SecureTransactionGroup {
-            discover_authentication_type: source.completion_discover_authentication(),
+            discover_authentication_type: profile.completion_discover_authentication(),
             ..self
                 .follow_up_secure_transaction_group()
                 .unwrap_or_default()
@@ -84,21 +87,19 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let original_payment = OriginalPayment::from(request);
         let saved = original_payment.additional_payment_data;
         let card_info = saved.and_then(saved_card_info);
-        let source = PaymentSource::try_from(FollowUpPaymentMethod {
-            payment_method: request.payment_method_data.as_ref(),
-            saved,
-        })?
-        .with_channel(metadata.wallet_channel.unwrap_or_default());
+        let stored_credential = original_payment.stored_credential_use()?;
+        let source =
+            PaymentSource::try_from(FollowUpPaymentMethod(request.payment_method_data.as_ref()))?
+                .for_follow_up(stored_credential, metadata.wallet_channel);
         // OrigAuthID is mandatory on a Completion (matrix M).
         let auth_id = card_info
             .and_then(|info| info.auth_code.clone())
             .ok_or_else(|| {
                 error_stack::report!(IntegrationError::MissingRequiredField {
-                    field_name: "additional_payment_data.auth_code",
+                    field_name: "original_authorization_data.additional_payment_data.auth_code",
                     context: error_context("UMF: OrigAuthID (the authorization's approval code) is mandatory on a Completion"),
                 })
             })?;
-        let account_number = source.required_account_number()?;
         // UMF 3.2.4 / 3.2.7: the Authorization's AVS and CCV results, saved by Hyperswitch as payment checks.
         let payment_checks = card_info.and_then(|info| info.payment_checks.clone());
         // FirstAuthAmt and TotalAuthAmt (UMF 3.3.3) are the authorized amount; revisit with incremental auth.
@@ -119,7 +120,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
         let profile = PaymentProfile {
             source: &source,
-            stored_credential: original_payment.stored_credential_use()?,
+            stored_credential,
         };
         let original_message = metadata.authorization();
         let stan = Stan::random().0;
@@ -163,10 +164,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 bill_payment: profile.bill_payment_group(),
                 // UMF 4.1.1: merchant name and address repeat what the Authorize sent.
                 merchant_override: auth.merchant_record.group()?,
-                // The expiry is "should" on a Completion, so it is sent when known.
                 card: CardGroup {
-                    account_number: Some(account_number),
-                    expiry_date: source.expiry_date().cloned(),
+                    account_number: source.account_number(),
+                    expiry_date: source.expiry_date(),
                     card_type: source.card_type(),
                     avs_result: payment_checks
                         .as_ref()
@@ -191,7 +191,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         .customer_service_phone_number()?,
                     website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
-                secure_transaction: metadata.completion_secure_transaction_group(&source),
+                secure_transaction: metadata.completion_secure_transaction_group(&profile),
                 brand: Option::<BrandGroup>::from(&BrandGroupInput {
                     card_type: source.card_type(),
                     authorization_kind: AuthorizationKind::Authorization,

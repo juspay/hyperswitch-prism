@@ -408,6 +408,9 @@ message CompositeRefundRequest {
 
   // Currency conversion quote and customer decision supplied for the refund.
   optional CurrencyConversionData currency_conversion_data = 23;
+
+  // How the refunded payment was authorized (stored credential, merchant-initiated, etc.); forwarded to Refund.
+  optional OriginalAuthorizationData original_authorization_data = 24;
 }
 
 // Response message for composite refund flow.

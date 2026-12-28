@@ -108,27 +108,24 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
         let metadata = RapidconnectAuthMetadata::try_from(input.feature_data)?;
         let original_message = match input.voided {
             VoidedMessage::Authorization | VoidedMessage::Sale => metadata.authorization(),
-            VoidedMessage::Completion => metadata.completion.clone().ok_or_else(|| {
-                error_stack::report!(IntegrationError::MissingRequiredField {
-                    field_name: "connector_feature_data.completion",
-                    context: error_context("voiding a captured payment needs the Completion's details from its connector_feature_data"),
-                })
-            })?,
+            VoidedMessage::Completion => {
+                let completion = metadata.completion.clone().ok_or_else(|| {
+                    error_stack::report!(IntegrationError::MissingRequiredField {
+                        field_name: "connector_feature_data.completion",
+                        context: error_context("voiding a captured payment needs the Completion's details from its connector_feature_data"),
+                    })
+                })?;
+                // UMF 7.1.7: OrigAthNtwkID is the first Authorization's value, not the Completion's.
+                OriginalMessage {
+                    network_id: metadata.network_id.clone(),
+                    ..completion
+                }
+            }
         };
         let saved = input.original_payment.additional_payment_data;
-        let source = PaymentSource::try_from(FollowUpPaymentMethod {
-            payment_method: input.payment_method,
-            saved,
-        })?
-        .with_channel(metadata.wallet_channel.unwrap_or_default());
-        let account_number = source.required_account_number()?;
-        // UMF 3.2.2, the expiry must be on a Void when the original had one (ours always does).
-        let expiry_date = source.expiry_date().cloned().ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "payment_method card expiry or additional_payment_data.card_exp_month/card_exp_year",
-                context: error_context("UMF 3.2.2: a Void must carry the expiry the original payment sent"),
-            })
-        })?;
+        let stored_credential = input.original_payment.stored_credential_use()?;
+        let source = PaymentSource::try_from(FollowUpPaymentMethod(input.payment_method))?
+            .for_follow_up(stored_credential, metadata.wallet_channel);
         // TxnAmt and TotalAuthAmt are both the request amount; sort out when incremental auth support is added.
         let money = input.money.ok_or_else(|| {
             error_stack::report!(IntegrationError::MissingRequiredField {
@@ -141,7 +138,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
         let amount = wire_amount(money)?;
         let profile = PaymentProfile {
             source: &source,
-            stored_credential: input.original_payment.stored_credential_use()?,
+            stored_credential,
         };
         // Staging RE3864: a Discover recurring or installment Void needs FirstAuthAmt, the voided amount.
         let first_authorization_amount = match profile.bill_payment_group() {
@@ -192,8 +189,9 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
                 merchant_override: auth.merchant_record.group()?,
                 // UMF matrix: no CVV or AVS/CCV results on a Void.
                 card: CardGroup {
-                    account_number: Some(account_number),
-                    expiry_date: Some(expiry_date),
+                    account_number: source.account_number(),
+                    // UMF 3.2.2: a Void carries the expiry the original payment sent.
+                    expiry_date: source.expiry_date(),
                     card_type: source.card_type(),
                     avs_result: None,
                     cvv_indicator: None,
@@ -240,33 +238,6 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
         Ok(Self {
             xml: datawire_envelope(&auth, &terminal, &stan, &gmf)?,
             gmf,
-        })
-    }
-}
-
-impl PaymentSource {
-    pub(super) fn account_number(&self) -> Option<Secret<String>> {
-        match self {
-            Self::Card(card) => card.account_number.clone(),
-            Self::Wallet(wallet) => wallet.account_number.clone(),
-        }
-    }
-
-    /// Staging declines a Completion or Void without the card number (902 RE0441), so require it.
-    pub(super) fn required_account_number(
-        &self,
-    ) -> Result<Secret<String>, Report<IntegrationError>> {
-        self.account_number().ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "payment_method",
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "rapidconnect needs the card number to capture, void or refund a payment"
-                            .to_string(),
-                    ),
-                    ..Default::default()
-                },
-            })
         })
     }
 }

@@ -3132,7 +3132,6 @@ message PaymentServiceGetResponse {
   optional Money authorized_money = 45;
 }
 
-// Request message for voiding a payment
 // Data from the original authorization that a subsequent transaction (capture, void, reversal) must send back.
 // Named for the card network rule (Visa, Mastercard) that subsequent transactions repeat the original authorization's data.
 message OriginalAuthorizationData {
@@ -3150,8 +3149,11 @@ message OriginalAuthorizationData {
   optional MitCategory mit_category = 6;
   // Whether the authorization was a merchant-initiated charge on a stored credential.
   optional bool off_session = 7;
+  // Whether the authorization used a stored credential (e.g. a saved card).
+  optional bool is_stored_credential = 8;
 }
 
+// Request message for voiding a payment
 message PaymentServiceVoidRequest {
   // Identification
   optional string merchant_void_id = 1;
@@ -3720,6 +3722,9 @@ message PaymentServiceRefundRequest {
 
   // Currency conversion details for the refund's settlement leg.
   optional CurrencyConversionData currency_conversion_data = 22;
+
+  // How the refunded payment was authorized (stored credential, merchant-initiated, etc.).
+  optional OriginalAuthorizationData original_authorization_data = 23;
 }
 
 // Response message for a refund operation (unified for both Create and Get)

@@ -7,7 +7,102 @@ pub type RapidconnectRefundResponse = DatawireResponse;
 // REFUND REQUEST: standalone online credit
 // =============================================================================
 
+/// Who started the refunded payment.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum RefundOrigin {
+    CustomerInitiated,
+    MerchantInitiated,
+}
+
+impl RefundOrigin {
+    /// An MIT refund carries an NTID card or wallet token, or its original_authorization_data says off-session.
+    pub(super) fn new(
+        payment_method: Option<&PaymentMethodData<DefaultPCIHolder>>,
+        original: Option<StoredCredentialUse>,
+    ) -> Self {
+        match (
+            payment_method.map(Self::from),
+            original.and_then(StoredCredentialUse::merchant_initiated_plan),
+        ) {
+            (Some(Self::MerchantInitiated), _) | (_, Some(_)) => Self::MerchantInitiated,
+            (Some(Self::CustomerInitiated) | None, None) => Self::CustomerInitiated,
+        }
+    }
+
+    /// A refund of a stored-credential payment goes as a COF refund; others stay keyed (D46).
+    pub(super) fn card_on_file_refund(
+        self,
+        original: Option<StoredCredentialUse>,
+    ) -> Option<StoredCredentialUse> {
+        match (self, original) {
+            (Self::MerchantInitiated, _) | (Self::CustomerInitiated, Some(_)) => {
+                Some(CARD_ON_FILE_REFUND)
+            }
+            (Self::CustomerInitiated, None) => None,
+        }
+    }
+}
+
+/// Every cert COF refund is a merchant-initiated, unscheduled, subsequent use (UMF 15.1.17: M101 on refunds).
+const CARD_ON_FILE_REFUND: StoredCredentialUse =
+    StoredCredentialUse::MerchantInitiated(MerchantInitiatedPlan::Unscheduled);
+
+impl From<&PaymentMethodData<DefaultPCIHolder>> for RefundOrigin {
+    fn from(payment_method: &PaymentMethodData<DefaultPCIHolder>) -> Self {
+        match payment_method {
+            PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+            | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
+                Self::MerchantInitiated
+            }
+            PaymentMethodData::Card(_)
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::WalletProxy(_)
+            | PaymentMethodData::CardRedirect(_)
+            | PaymentMethodData::Wallet(_)
+            | PaymentMethodData::PayLater(_)
+            | PaymentMethodData::BankRedirect(_)
+            | PaymentMethodData::BankDebit(_)
+            | PaymentMethodData::BankTransfer(_)
+            | PaymentMethodData::Crypto(_)
+            | PaymentMethodData::MandatePayment
+            | PaymentMethodData::Reward
+            | PaymentMethodData::RealTimePayment(_)
+            | PaymentMethodData::Upi(_)
+            | PaymentMethodData::Voucher(_)
+            | PaymentMethodData::GiftCard(_)
+            | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::MobilePayment(_) => Self::CustomerInitiated,
+        }
+    }
+}
+
 impl PaymentSource {
+    /// UMF 3.1.16 (lines 3051-3058): 00, since a refund has no Secure Transaction or Tokenization Group for Visa/MC 07.
+    /// UMF 3.1.36 (lines 3762-3767): a Discover in-app refund repeats DigWltProgType, and with it TermCatCode must be 09.
+    pub(super) fn refund_terminal_category(&self) -> TerminalCategory {
+        match self {
+            Self::Wallet(WalletPayment {
+                network: WalletNetwork::Discover,
+                channel: WalletChannel::InApp,
+                ..
+            }) => TerminalCategory::MobilePos,
+            Self::Wallet(_) | Self::Card(_) => TerminalCategory::Unspecified,
+        }
+    }
+
+    /// UMF 3.1.35: DigWltInd repeats the original's value, and an MIT sent none.
+    pub(super) fn refund_digital_wallet_indicator(
+        &self,
+        origin: RefundOrigin,
+    ) -> Option<DigitalWalletIndicator> {
+        match origin {
+            RefundOrigin::MerchantInitiated => None,
+            RefundOrigin::CustomerInitiated => self.digital_wallet_indicator(),
+        }
+    }
+
     pub(super) fn is_amex_wallet(&self) -> bool {
         matches!(
             self,
@@ -18,22 +113,65 @@ impl PaymentSource {
         )
     }
 
-    /// An Amex wallet refund has no Token Block A, which POS 08 requires (staging RE0792), so it goes as keyed.
-    pub(super) fn refund_pos_entry_mode(&self) -> PosEntryMode {
-        match self.is_amex_wallet() {
-            true => PosEntryMode::ManualKeyEntry,
-            false => self.pos_entry_mode(),
+    /// UMF 3.1.14: a COF refund is POS 10; an Amex wallet refund has no Token Block A for POS 08 (staging RE0792), so it goes keyed.
+    pub(super) fn refund_pos_entry_mode(
+        &self,
+        card_on_file: Option<StoredCredentialUse>,
+    ) -> PosEntryMode {
+        match (card_on_file, self.is_amex_wallet()) {
+            (Some(_), _) => PosEntryMode::CredentialOnFile,
+            (None, true) => PosEntryMode::ManualKeyEntry,
+            (None, false) => self.pos_entry_mode(),
         }
     }
 
+    /// Only the COF fields the cert COF refunds name; no ACI, network ids, FinAuthInd or bill payment data.
+    pub(super) fn refund_brand_group(
+        &self,
+        card_on_file: Option<StoredCredentialUse>,
+    ) -> Option<BrandGroup> {
+        card_on_file.map(|usage| match self.card_type() {
+            CardType::Visa => BrandGroup::Visa(VisaGroup {
+                auth_indicator: Some(VisaAuthIndicator::CardOnFile),
+                stored_credential: Some(usage.stored_credential()),
+                card_on_file_schedule: Some(usage.schedule()),
+                ..Default::default()
+            }),
+            CardType::MasterCard => BrandGroup::Mastercard(MastercardGroup {
+                auth_indicator: Some(MastercardAuthIndicator::CardOnFile),
+                stored_credential: Some(usage.stored_credential()),
+                card_on_file_schedule: Some(usage.schedule()),
+                cit_mit_framework: Some(usage.mastercard_framework()),
+                ..Default::default()
+            }),
+            CardType::Amex => BrandGroup::Amex(AmexGroup {
+                auth_indicator: Some(AmexAuthIndicator::CardOnFile),
+                stored_credential: Some(usage.stored_credential()),
+                ..Default::default()
+            }),
+            CardType::Discover | CardType::Diners | CardType::Jcb => {
+                BrandGroup::Discover(DiscoverGroup {
+                    auth_indicator: Some(DiscoverAuthIndicator::CardOnFile),
+                    stored_credential: Some(usage.stored_credential()),
+                    card_on_file_schedule: Some(usage.schedule()),
+                    ..Default::default()
+                })
+            }
+        })
+    }
+
     /// UMF 19.1.1: EcommTxnInd 05 needs POS 08, so the keyed Amex wallet refund sends 03.
+    /// A refund has no bill payment indicator, so it needs one even after a Visa recurring MIT sent none (cert 100130630010: 03).
     pub(super) fn refund_ecommerce_indicator(
         &self,
         metadata: &RapidconnectAuthMetadata,
     ) -> Option<WireValue<EcommerceIndicator>> {
+        let channel_encrypted = WireValue::Sent(EcommerceIndicator::ChannelEncrypted);
         match self.is_amex_wallet() {
-            true => Some(WireValue::Sent(EcommerceIndicator::ChannelEncrypted)),
-            false => metadata.follow_up_ecommerce_indicator(),
+            true => Some(channel_encrypted),
+            false => metadata
+                .follow_up_ecommerce_indicator()
+                .or(Some(channel_encrypted)),
         }
     }
 }
@@ -74,30 +212,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 .connector_feature_data
                 .as_ref(),
         )?;
-        // A Rapid Connect Refund is a standalone credit, so it needs the card.
-        let payment_method = request.payment_method_data.as_ref().ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "payment_method",
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "rapidconnect needs the card number to capture, void or refund a payment"
-                            .to_string(),
-                    ),
-                    ..Default::default()
-                },
-            })
-        })?;
-        // The Authorize's wallet channel decides POS entry mode and terminal category, as on Capture and Void.
-        let source = PaymentSource::try_from(payment_method)?
-            .with_channel(metadata.wallet_channel.unwrap_or_default());
-        let account_number = source.required_account_number()?;
-        // UMF 3.2.2: keyed transactions carry the expiry.
-        let expiry_date = source.expiry_date().cloned().ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "payment_method card expiry",
-                context: error_context("UMF 3.2.2: a keyed Refund must carry the card expiry"),
-            })
-        })?;
+        // A Refund is a standalone credit, so it needs the card; after an NTID MIT that is the MIT's card or token.
+        let payment_method = request.payment_method_data.as_ref();
+        let original = OriginalPayment::from(request).stored_credential_use()?;
+        let source = PaymentSource::try_from(FollowUpPaymentMethod(payment_method))?
+            .for_follow_up(original, metadata.wallet_channel);
+        let origin = RefundOrigin::new(payment_method, original);
+        let card_on_file = origin.card_on_file_refund(original);
         let amount = wire_amount(&request.refund_money)?;
         let stan = Stan::random().0;
         let timestamps = TransactionTimestamps::now()?;
@@ -118,9 +239,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     terminal_id: auth.terminal_id.clone(),
                     merchant_id: terminal.merchant_id.clone(),
                     merchant_category_code: auth.merchant_record.category_code()?,
-                    pos_entry_mode: source.refund_pos_entry_mode(),
+                    pos_entry_mode: source.refund_pos_entry_mode(card_on_file),
                     pos_condition_code: PosConditionCode::Ecommerce,
-                    terminal_category: source.terminal_category(),
+                    // No UMF rule repeats TermCatCode, so it comes from the refund itself (Discover in-app 09, else 00).
+                    terminal_category: source.refund_terminal_category(),
                     // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
@@ -129,19 +251,21 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     card_capture_capability: CardCaptureCapability::NoCaptureCapability,
                     group_id: auth.group_id.clone(),
                     // UMF 3.1.35 / 3.1.36: the wallet fields repeat on Refunds.
-                    digital_wallet_indicator: source.digital_wallet_indicator(),
+                    digital_wallet_indicator: source.refund_digital_wallet_indicator(origin),
                     digital_wallet_program: source.digital_wallet_program(),
-                    // Staging: TranInit on a Refund is RE3029.
-                    transaction_initiation: None,
+                    // UMF 3.1.37: TranInit goes with the COF fields.
+                    transaction_initiation: card_on_file
+                        .map(StoredCredentialUse::transaction_initiation),
                     refund_type: Some(RefundType::Online),
                     transaction_link_id: None,
                 },
-                // UMF 4.1.x: merchant name and address must be present in refunds.
                 bill_payment: None,
+                // UMF 4.1.x: merchant name and address must be present in refunds.
                 merchant_override: auth.merchant_record.group()?,
                 card: CardGroup {
-                    account_number: Some(account_number),
-                    expiry_date: Some(expiry_date),
+                    account_number: source.account_number(),
+                    // UMF 3.2.2: keyed transactions carry the expiry.
+                    expiry_date: source.expiry_date(),
                     card_type: source.card_type(),
                     avs_result: None,
                     cvv_indicator: None,
@@ -158,7 +282,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     website_url: Some(website_url(terminal.website_url, source.card_type())?),
                 },
                 secure_transaction: None,
-                brand: None,
+                brand: source.refund_brand_group(card_on_file),
                 customer_info: None,
                 original_authorization: None,
             },
@@ -206,7 +330,6 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
             .connector_request_reference_id
             .clone();
 
-        // 911 and Datawire timeouts leave the refund Pending (UMF 25.2).
         let failed_router_data = |mut router_data: Self, failed: FailedOutcome| {
             let refund_status = failed.kind.refund_status();
             router_data.resource_common_data.status = refund_status;
@@ -224,6 +347,23 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
             ExpectedMessage::Credit,
             approved_refund_status,
         )? {
+            // 911, 923 and Datawire timeouts may have refunded (UMF 25.2): a Pending response, since Hyperswitch fails a refund error at HTTP 2xx.
+            Err(FailedOutcome {
+                kind: FailureKind::Unknown,
+                ..
+            }) => Ok(Self {
+                resource_common_data: RefundFlowData {
+                    status: RefundStatus::Pending,
+                    ..router_data.resource_common_data.clone()
+                },
+                response: Ok(RefundsResponseData {
+                    connector_refund_id: reference_id,
+                    refund_status: RefundStatus::Pending,
+                    status_code: http_code,
+                    acquirer_reference_number: None,
+                }),
+                ..item.router_data
+            }),
             Err(failed) => Ok(failed_router_data(item.router_data, failed)),
             Ok(Approved {
                 message: credit,

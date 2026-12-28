@@ -12091,6 +12091,7 @@ impl ForeignTryFrom<grpc_payment_types::OriginalAuthorizationData>
                 .map(mandates::CustomerAcceptance::foreign_try_from)
                 .transpose()?,
             off_session: value.off_session,
+            is_stored_credential: value.is_stored_credential,
         })
     }
 }
@@ -13454,6 +13455,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
+                .transpose()?,
+            original_authorization_data: value
+                .original_authorization_data
+                .map(connector_types::OriginalAuthorizationData::foreign_try_from)
                 .transpose()?,
         })
     }

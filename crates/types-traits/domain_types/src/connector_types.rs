@@ -1615,6 +1615,8 @@ pub struct OriginalAuthorizationData {
     pub mit_category: Option<common_enums::MitCategory>,
     /// Whether the authorization was a merchant-initiated charge on a stored credential.
     pub off_session: Option<bool>,
+    /// Whether the authorization used a stored credential (e.g. a saved card).
+    pub is_stored_credential: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -3919,6 +3921,8 @@ pub struct RefundsData {
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
+    /// How the refunded payment was authorized.
+    pub original_authorization_data: Option<OriginalAuthorizationData>,
 }
 
 impl Default for RefundsData {
@@ -3951,6 +3955,7 @@ impl Default for RefundsData {
             connector_order_id: Default::default(),
             payment_method_data: Default::default(),
             currency_conversion_data: Default::default(),
+            original_authorization_data: Default::default(),
         }
     }
 }

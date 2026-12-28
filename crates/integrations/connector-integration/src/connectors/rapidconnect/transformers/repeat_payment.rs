@@ -57,8 +57,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
                     card_type: repeat_payment_card_type(card.card_network.clone(), || {
                         card.get_card_issuer()
                     })?,
-                    account_number: Some(Secret::new(card.card_number.peek().to_string())),
-                    expiry_date: Some(card.get_expiry_date_as_yyyymm("")),
+                    account_number: Secret::new(card.card_number.peek().to_string()),
+                    expiry_date: card.get_expiry_date_as_yyyymm(""),
                     cvv: None,
                 }))
             }
@@ -66,8 +66,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentS
                 let card_type = repeat_payment_card_type(token.card_network.clone(), || {
                     token.get_card_issuer()
                 })?;
-                let account_number = Some(Secret::new(token.decrypted_token.peek().to_string()));
-                let expiry_date = Some(token.get_expiry_date_as_yyyymm(""));
+                let account_number = Secret::new(token.decrypted_token.peek().to_string());
+                let expiry_date = token.get_expiry_date_as_yyyymm("");
                 // Without the wallet it came from, the token is charged like a card.
                 match token.token_source.clone() {
                     Some(source) => Ok(Self::Wallet(WalletPayment {

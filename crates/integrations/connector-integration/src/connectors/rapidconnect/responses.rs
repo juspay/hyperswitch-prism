@@ -272,7 +272,33 @@ pub struct VisaResponseGroup {
     pub transaction_id: Option<String>,
     #[serde(rename = "AcctFundingSrc")]
     pub funding_source: Option<VisaFundingSource>,
+    #[serde(rename = "AppProdPlatCode")]
+    pub product_platform: Option<VisaProductPlatform>,
+    #[serde(rename = "AppCHIDMethod")]
+    pub cardholder_id_method: Option<VisaCardholderIdMethod>,
 }
+
+wire_code_enum!(
+    /// UMF 13.1.18.
+    VisaProductPlatform {
+        Business => "BZ",
+        Consumer => "CN",
+        Commercial => "CO",
+        Government => "GV",
+        Payouts => "PO",
+    }
+);
+
+wire_code_enum!(
+    /// UMF 13.1.19.
+    VisaCardholderIdMethod {
+        NotSpecified => "0",
+        Signature => "1",
+        OnlinePin => "2",
+        UnattendedNoPinPad => "3",
+        MailTelephoneEcommerce => "4",
+    }
+);
 
 wire_code_enum!(
     VisaFundingSource {
@@ -328,6 +354,8 @@ pub struct ResponseGroup {
     pub auth_id: Option<String>,
     #[serde(rename = "AddtlRespData")]
     pub additional_response_data: Option<String>,
+    #[serde(rename = "AthNtwkID")]
+    pub network_id: Option<String>,
     #[serde(rename = "AthNtwkNm")]
     pub network_name: Option<String>,
     pub error_data: Option<String>,

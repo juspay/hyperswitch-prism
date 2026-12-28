@@ -72,8 +72,7 @@
           "suite": "PaymentService/Authorize",
           "scenario": "no3ds_auto_capture_credit_card",
           "context_map": {
-            "payment_method": "req.payment_method",
-            "additional_payment_data.card.auth_code": "res.connector_response.additional_payment_method_data.card.auth_code"
+            "payment_method": "req.payment_method"
           }
         }
       ]

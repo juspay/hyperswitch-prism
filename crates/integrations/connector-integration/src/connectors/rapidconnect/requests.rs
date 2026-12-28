@@ -5,7 +5,7 @@ use hyperswitch_masking::{PeekInterface, Secret};
 use serde::Serialize;
 use serde_with::skip_serializing_none;
 
-use super::responses::CvvResult;
+use super::responses::{CvvResult, VisaCardholderIdMethod, VisaFundingSource, VisaProductPlatform};
 
 pub(super) const XML_DECLARATION: &str = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
 pub(super) const GMF_NAMESPACE: &str = "com/fiserv/Merchant/gmfV15.04";
@@ -231,10 +231,10 @@ pub struct MerchantOverrideGroup {
 #[serde(rename_all = "PascalCase")]
 pub struct CardGroup {
     #[serde(rename = "AcctNum")]
-    pub account_number: Option<Secret<String>>,
+    pub account_number: Secret<String>,
     /// YYYYMM.
     #[serde(rename = "CardExpiryDate")]
-    pub expiry_date: Option<Secret<String>>,
+    pub expiry_date: Secret<String>,
     pub card_type: CardType,
     /// The Authorization's AVS result, repeated on a Completion (UMF 3.2.4).
     #[serde(rename = "AVSResultCode")]
@@ -313,6 +313,13 @@ pub struct VisaGroup {
     pub stored_credential: Option<StoredCredential>,
     #[serde(rename = "CofSchedInd")]
     pub card_on_file_schedule: Option<CardOnFileSchedule>,
+    /// UMF 13.1.17-13.1.19: these three are repeated on follow-ups when the Authorization returned them.
+    #[serde(rename = "AcctFundingSrc")]
+    pub funding_source: Option<VisaFundingSource>,
+    #[serde(rename = "AppProdPlatCode")]
+    pub product_platform: Option<VisaProductPlatform>,
+    #[serde(rename = "AppCHIDMethod")]
+    pub cardholder_id_method: Option<VisaCardholderIdMethod>,
 }
 
 #[skip_serializing_none]
@@ -402,6 +409,9 @@ impl BrandGroup {
                     auth_indicator: None,
                     stored_credential: None,
                     card_on_file_schedule: None,
+                    funding_source: None,
+                    product_platform: None,
+                    cardholder_id_method: None,
                 }
             ),
             Self::Mastercard(group) => matches!(
@@ -458,6 +468,9 @@ pub struct OriginalAuthorizationGroup {
     pub stan: String,
     #[serde(rename = "OrigRespCode")]
     pub response_code: String,
+    /// UMF 5.1.6: the AthNtwkID the original message returned.
+    #[serde(rename = "OrigAthNtwkID")]
+    pub network_id: Option<String>,
 }
 
 // ===== Wire values =====
@@ -513,7 +526,7 @@ pub enum PosEntryMode {
     AmexDigitalWallet,
     #[serde(rename = "820")]
     DiscoverInApp,
-    /// Stored credential used by the merchant.
+    /// A later use of a stored credential, by the customer or the merchant.
     #[serde(rename = "100")]
     CredentialOnFile,
 }
@@ -621,9 +634,9 @@ pub enum CardOnFileSchedule {
 /// Mastercard CIT/MIT framework value.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub enum CitMitFramework {
-    /// Customer-initiated, credential stored for future use.
+    /// Customer-initiated card on file (UMF 15.1.17 "adhoc"): storing the card or paying with it later.
     #[serde(rename = "C101")]
-    CredentialOnFileSetup,
+    CustomerInitiatedCredentialOnFile,
     #[serde(rename = "M101")]
     UnscheduledCredentialOnFile,
     #[serde(rename = "M102")]

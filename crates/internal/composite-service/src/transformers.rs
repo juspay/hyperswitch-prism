@@ -531,6 +531,7 @@ impl
             payment_method: item.payment_method.clone(),
             split_refunds: item.split_refunds.clone(),
             currency_conversion_data: item.currency_conversion_data.clone(),
+            original_authorization_data: item.original_authorization_data.clone(),
         }
     }
 }

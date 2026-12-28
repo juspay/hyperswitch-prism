@@ -21,8 +21,9 @@ use domain_types::{
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     payment_method_data::{
         AdditionalCardInfo, AdditionalPaymentData, ApplePayPaymentData, CardPaymentChecks,
-        DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder, GpayTokenizationData,
-        PaymentMethodData, PaymentMethodDataTypes, TokenSource, WalletAdditionalData, WalletData,
+        CardWithNoCvc, DecryptedWalletTokenDetailsForNetworkTransactionId, DefaultPCIHolder,
+        GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, TokenSource,
+        WalletAdditionalData, WalletData,
     },
     router_data::{
         AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
@@ -59,7 +60,8 @@ use super::{
     },
     responses::{
         CreditResponse, CvvResult, DatawireResponse, DatawireReturnCode, DatawireStatusCode,
-        GmfMessage, ResponseCode, ResponseGroup, VisaFundingSource,
+        GmfMessage, ResponseCode, ResponseGroup, VisaCardholderIdMethod, VisaFundingSource,
+        VisaProductPlatform,
     },
     RapidconnectAmountConvertor, RapidconnectRouterData,
 };
@@ -127,8 +129,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             &request.payment_method_data,
             router_data.resource_common_data.is_three_ds() || request.authentication_data.is_some(),
         )?;
+        let stored_credential = StoredCredentialUse::customer_initiated(
+            request.is_stored_credential,
+            request.is_customer_initiated_mandate_payment(),
+            request.mit_category.clone(),
+        );
         let source = PaymentSource::try_from(&request.payment_method_data)?
-            .with_channel(WalletChannel::from(request.client_platform));
+            .with_channel(WalletChannel::from(request.client_platform))
+            .for_stored_credential(stored_credential)?;
         let terminal = EcommerceTerminal::try_from(ChannelRequest {
             auth: &auth,
             payment_channel: request.payment_channel.as_ref(),
@@ -142,11 +150,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let stan = Stan::random().0;
         let timestamps = TransactionTimestamps::now()?;
         let authorization_kind = AuthorizationKind::try_from(request.capture_method)?;
-        let stored_credential = request.is_customer_initiated_mandate_payment().then(|| {
-            StoredCredentialUse::CustomerInitiatedSetup(CardOnFileSchedule::from(
-                request.mit_category.clone(),
-            ))
-        });
         let profile = PaymentProfile {
             source: &source,
             stored_credential,
@@ -158,7 +161,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             credit_request: CreditRequest {
                 common: CommonGroup {
                     payment_type: PaymentType::Credit,
-                    reversal_indicator: None, //  belongs on a reversal
+                    reversal_indicator: None, // Sent only on a Void/Full Reversal.
                     transaction_type: authorization_kind.into(),
                     local_date_time: timestamps.local,
                     transmission_date_time: timestamps.transmission,
@@ -169,9 +172,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     terminal_id: auth.terminal_id.clone(),
                     merchant_id: terminal.merchant_id.clone(),
                     merchant_category_code: auth.merchant_record.category_code()?,
-                    pos_entry_mode: source.pos_entry_mode(),
+                    pos_entry_mode: profile.pos_entry_mode(),
                     pos_condition_code: PosConditionCode::Ecommerce,
-                    terminal_category: source.terminal_category(),
+                    terminal_category: profile.terminal_category(),
                     // E-commerce has no terminal, so UMF allows only these values for TermEntryCapablt, TermLocInd and CardCaptCap.
                     terminal_entry_capability: TerminalEntryCapability::TerminalNotUsed,
                     amount,
@@ -179,7 +182,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     terminal_location: TerminalLocation::OffPremises,
                     card_capture_capability: CardCaptureCapability::NoCaptureCapability,
                     group_id: auth.group_id.clone(),
-                    digital_wallet_indicator: source.digital_wallet_indicator(),
+                    digital_wallet_indicator: profile.digital_wallet_indicator(),
                     digital_wallet_program: source.digital_wallet_program(),
                     transaction_initiation: profile.transaction_initiation(),
                     refund_type: None,
@@ -340,9 +343,16 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectAuthorize
                 response_code,
                 status,
             }) => {
-                let source = PaymentSource::try_from(&router_data.request.payment_method_data)
+                let request = &router_data.request;
+                let source = PaymentSource::try_from(&request.payment_method_data)
                     .map_err(request_failed)?
-                    .with_channel(WalletChannel::from(router_data.request.client_platform));
+                    .with_channel(WalletChannel::from(request.client_platform))
+                    .for_stored_credential(StoredCredentialUse::customer_initiated(
+                        request.is_stored_credential,
+                        request.is_customer_initiated_mandate_payment(),
+                        request.mit_category.clone(),
+                    ))
+                    .map_err(request_failed)?;
                 ApprovedAuthorize {
                     credit,
                     response_code,
