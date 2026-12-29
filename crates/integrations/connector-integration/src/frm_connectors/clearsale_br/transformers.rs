@@ -2514,17 +2514,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 pub(crate) fn first_order_decision(
     response: &ClearSaleOrderCreateResponse,
 ) -> (FrmDecision, Option<i32>, Option<String>) {
-    response.orders.first().map_or_else(
-        || (FrmDecision::Review, None, None),
-        |order| {
+    response
+        .orders
+        .first()
+        .map_or((FrmDecision::Review, None, None), |order| {
             (
                 order.status.to_frm_decision(),
                 #[allow(clippy::as_conversions)]
                 order.score.map(|score| score.trunc() as i32),
                 Some(order.code.clone()),
             )
-        },
-    )
+        })
 }
 
 impl TryFrom<ResponseRouterData<ClearSaleOrderCreateResponse, Self>>

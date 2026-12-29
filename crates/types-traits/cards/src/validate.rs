@@ -405,6 +405,85 @@ impl prost::Message for NetworkToken {
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct CardExpirationMonth(StrongSecret<u8>);
+
+impl CardExpirationMonth {
+    pub fn two_digits(&self) -> String {
+        format!("{:02}", self.0.peek())
+    }
+}
+
+impl PartialEq for CardExpirationMonth {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.peek() == other.0.peek()
+    }
+}
+
+impl Eq for CardExpirationMonth {}
+
+impl TryFrom<u8> for CardExpirationMonth {
+    type Error = error_stack::Report<CardValidationError>;
+    fn try_from(month: u8) -> Result<Self, Self::Error> {
+        if (1..=12).contains(&month) {
+            Ok(Self(StrongSecret::new(month)))
+        } else {
+            Err(report!(CardValidationError::InvalidExpirationMonth))
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CardExpirationMonth {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let month = u8::deserialize(deserializer)?;
+        month.try_into().map_err(de::Error::custom)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CardExpirationYear(StrongSecret<u16>);
+
+impl CardExpirationYear {
+    pub fn get_year(&self) -> u16 {
+        *self.0.peek()
+    }
+}
+
+impl PartialEq for CardExpirationYear {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.peek() == other.0.peek()
+    }
+}
+
+impl Eq for CardExpirationYear {}
+
+impl TryFrom<u16> for CardExpirationYear {
+    type Error = error_stack::Report<CardValidationError>;
+    fn try_from(year: u16) -> Result<Self, Self::Error> {
+        let curr_year = u16::try_from(time::OffsetDateTime::now_utc().year())
+            .map_err(|_| report!(CardValidationError::InvalidCurrentYear))?;
+
+        if year >= curr_year {
+            Ok(Self(StrongSecret::<u16>::new(year)))
+        } else {
+            Err(report!(CardValidationError::InvalidExpirationYear))
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CardExpirationYear {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let year = u16::deserialize(deserializer)?;
+        year.try_into().map_err(de::Error::custom)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -490,84 +569,5 @@ mod tests {
         let card_number = serde_json::from_str::<CardNumber>(r#""1234 5678""#);
         let error_msg = card_number.unwrap_err().to_string();
         assert_eq!(error_msg, "card number invalid".to_string());
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct CardExpirationMonth(StrongSecret<u8>);
-
-impl CardExpirationMonth {
-    pub fn two_digits(&self) -> String {
-        format!("{:02}", self.0.peek())
-    }
-}
-
-impl PartialEq for CardExpirationMonth {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.peek() == other.0.peek()
-    }
-}
-
-impl Eq for CardExpirationMonth {}
-
-impl TryFrom<u8> for CardExpirationMonth {
-    type Error = error_stack::Report<CardValidationError>;
-    fn try_from(month: u8) -> Result<Self, Self::Error> {
-        if (1..=12).contains(&month) {
-            Ok(Self(StrongSecret::new(month)))
-        } else {
-            Err(report!(CardValidationError::InvalidExpirationMonth))
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for CardExpirationMonth {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let month = u8::deserialize(deserializer)?;
-        month.try_into().map_err(de::Error::custom)
-    }
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct CardExpirationYear(StrongSecret<u16>);
-
-impl CardExpirationYear {
-    pub fn get_year(&self) -> u16 {
-        *self.0.peek()
-    }
-}
-
-impl PartialEq for CardExpirationYear {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.peek() == other.0.peek()
-    }
-}
-
-impl Eq for CardExpirationYear {}
-
-impl TryFrom<u16> for CardExpirationYear {
-    type Error = error_stack::Report<CardValidationError>;
-    fn try_from(year: u16) -> Result<Self, Self::Error> {
-        let curr_year = u16::try_from(time::OffsetDateTime::now_utc().year())
-            .map_err(|_| report!(CardValidationError::InvalidCurrentYear))?;
-
-        if year >= curr_year {
-            Ok(Self(StrongSecret::<u16>::new(year)))
-        } else {
-            Err(report!(CardValidationError::InvalidExpirationYear))
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for CardExpirationYear {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let year = u16::deserialize(deserializer)?;
-        year.try_into().map_err(de::Error::custom)
     }
 }

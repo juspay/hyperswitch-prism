@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use crate::{types::ResponseRouterData, utils};
 use common_enums::{MitCategory, PaymentChannel, RefundStatus};
 use common_utils::{types::Money, Email};
@@ -297,7 +299,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 match wallet {
                     WalletData::ApplePay(apple_pay) => match &apple_pay.payment_data {
                         ApplePayPaymentData::Decrypted(decrypted) => {
-                            let card_brand = MonerisCardBrand::try_from(
+                            let card_brand = MonerisCardBrand::from_str(
                                 apple_pay.payment_method.network.as_str(),
                             )?;
                             let expiry_month = decrypted
@@ -376,7 +378,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     WalletData::GooglePay(google_pay) => match &google_pay.tokenization_data {
                         GpayTokenizationData::Decrypted(decrypted) => {
                             let card_brand =
-                                MonerisCardBrand::try_from(google_pay.info.card_network.as_str())?;
+                                MonerisCardBrand::from_str(google_pay.info.card_network.as_str())?;
                             let expiry_month = decrypted
                                 .card_exp_month
                                 .peek()
@@ -768,7 +770,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 let payment_method = match wallet_data {
                     WalletData::ApplePay(apple_pay_data) => match &apple_pay_data.payment_data {
                         ApplePayPaymentData::Decrypted(decrypt_data) => {
-                            let card_brand = MonerisCardBrand::try_from(
+                            let card_brand = MonerisCardBrand::from_str(
                                 apple_pay_data.payment_method.network.as_str(),
                             )?;
                             let expiry_month = decrypt_data
@@ -852,7 +854,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     },
                     WalletData::GooglePay(gpay_data) => {
                         let card_brand =
-                            MonerisCardBrand::try_from(gpay_data.info.card_network.as_str())?;
+                            MonerisCardBrand::from_str(gpay_data.info.card_network.as_str())?;
                         match &gpay_data.tokenization_data {
                             GpayTokenizationData::Decrypted(decrypt_data) => {
                                 let expiry_month = decrypt_data
