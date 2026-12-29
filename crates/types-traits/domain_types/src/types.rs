@@ -1808,6 +1808,9 @@ impl ForeignFrom<grpc_api_types::payments::token_payment_method_type::TokenPayme
             grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Klarna => {
                 Some(payment_method_data::TokenPaymentMethod::Klarna)
             }
+            grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Card => {
+                Some(payment_method_data::TokenPaymentMethod::Card)
+            }
             grpc_api_types::payments::token_payment_method_type::TokenPaymentMethod::Unspecified => None,
         }
     }
@@ -4323,6 +4326,7 @@ pub struct AuthorizationRequest {
     pub merchant_transaction_id: Option<String>,
     // Amount Information
     pub amount: Option<grpc_payment_types::Money>,
+    pub stored_card_reference: Option<grpc_payment_types::StoredCardReference>,
     pub order_tax_amount: Option<common_utils::MinorUnit>,
     pub surcharge_amount: Option<grpc_payment_types::Money>,
     pub shipping_cost: Option<common_utils::MinorUnit>,
@@ -4552,6 +4556,7 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             enable_avs_check: req.enable_avs_check,
             enable_account_name_verification: req.enable_account_name_verification,
             payment_expiry: req.payment_expiry,
+            stored_card_reference: req.stored_card_reference,
         }
     }
 }
@@ -4573,6 +4578,7 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
         Self {
             merchant_transaction_id: req.merchant_transaction_id.clone(),
             amount: req.amount,
+            stored_card_reference: None,
             order_tax_amount: None,
             surcharge_amount: None,
             shipping_cost: req.shipping_cost.map(common_utils::MinorUnit::new),
@@ -7114,7 +7120,24 @@ impl
     }
 }
 
-// PhoneDetails conversion removed - phone info is now embedded in Address
+impl ForeignTryFrom<grpc_payment_types::StoredCardReference>
+    for connector_types::RecurringMandatePaymentData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        reference: grpc_payment_types::StoredCardReference,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            network_transaction_id: reference.network_transaction_id,
+            original_payment_authorized_money: reference
+                .original_payment_authorized_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
+            ..Default::default()
+        })
+    }
+}
 
 impl ForeignTryFrom<(PaymentServiceAuthorizeRequest, Connectors, &MaskedMetadata)>
     for PaymentFlowData
@@ -7238,7 +7261,10 @@ impl ForeignTryFrom<(PaymentServiceAuthorizeRequest, Connectors, &MaskedMetadata
             connector_response_headers: None,
             connector_response: None,
             vault_headers,
-            recurring_mandate_payment_data: None,
+            recurring_mandate_payment_data: value
+                .stored_card_reference
+                .map(connector_types::RecurringMandatePaymentData::foreign_try_from)
+                .transpose()?,
             order_details,
             l2_l3_data: l2_l3_data.map(Box::new),
             authorized_money: None,
@@ -7355,7 +7381,10 @@ impl ForeignTryFrom<(AuthorizationRequest, Connectors, &MaskedMetadata)> for Pay
             connector_response_headers: None,
             connector_response: None,
             vault_headers,
-            recurring_mandate_payment_data: None,
+            recurring_mandate_payment_data: value
+                .stored_card_reference
+                .map(connector_types::RecurringMandatePaymentData::foreign_try_from)
+                .transpose()?,
             order_details,
             authorized_money: None,
             merchant_request_id: value.merchant_request_id.clone(),
@@ -7542,6 +7571,7 @@ impl
                 Ok::<_, error_stack::Report<IntegrationError>>(
                     connector_types::RecurringMandatePaymentData {
                         payment_method_type: None,
+                        network_transaction_id: None,
                         original_payment_authorized_money: Some(crate::money::from_proto_money(
                             *money,
                         )?),
@@ -23001,6 +23031,7 @@ pub fn tokenized_authorize_to_base(
         split_settlement: None,
         merchant_transaction_id: v.merchant_transaction_id,
         amount: v.amount,
+        stored_card_reference: None,
         payment_method: Some(grpc_payment_types::PaymentMethod {
             payment_method: Some(grpc_payment_types::payment_method::PaymentMethod::Token(
                 grpc_payment_types::TokenPaymentMethodType {
@@ -23212,6 +23243,7 @@ pub fn proxied_authorize_to_base(
         split_settlement: None,
         merchant_transaction_id: v.merchant_transaction_id,
         amount: v.amount,
+        stored_card_reference: None,
         payment_method: Some(grpc_payment_types::PaymentMethod {
             payment_method: Some(
                 grpc_payment_types::payment_method::PaymentMethod::CardProxy(card),

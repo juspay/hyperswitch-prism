@@ -1171,6 +1171,11 @@ pub enum FiservcommercehubStoredCredentialSequence {
 pub struct FiservcommercehubStoredCredentials {
     pub initiator: FiservcommercehubStoredCredentialInitiator,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheme_reference_transaction_id: Option<String>,
+    // Preserve the existing MIT wire key.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub scheme_referenced_transaction_id: Option<String>,
     pub sequence: FiservcommercehubStoredCredentialSequence,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1182,7 +1187,8 @@ impl FiservcommercehubStoredCredentials {
     pub fn new_cit() -> Self {
         Self {
             initiator: FiservcommercehubStoredCredentialInitiator::CardHolder,
-            // scheduled: false,
+            scheduled: None,
+            scheme_reference_transaction_id: None,
             scheme_referenced_transaction_id: None,
             sequence: FiservcommercehubStoredCredentialSequence::First,
             scheme_original_amount: None,
@@ -1195,7 +1201,8 @@ impl FiservcommercehubStoredCredentials {
     ) -> Self {
         Self {
             initiator: FiservcommercehubStoredCredentialInitiator::Merchant,
-            // scheduled,
+            scheduled: None,
+            scheme_reference_transaction_id: None,
             scheme_referenced_transaction_id,
             sequence: FiservcommercehubStoredCredentialSequence::Subsequent,
             scheme_original_amount,
@@ -1511,8 +1518,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         )? {
             return Ok(Self::Authenticated(Box::new(request)));
         }
-        let (key_id, public_key_der) = encryption_key(&router_data.resource_common_data)?;
-
         let auth_type = &router_data.connector_config;
         let auth = FiservcommercehubAuthType::try_from(auth_type)?;
 
@@ -1521,6 +1526,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .payment_method_data
         {
             PaymentMethodData::Card(card) => {
+                let (key_id, public_key_der) = encryption_key(&router_data.resource_common_data)?;
                 let (stored_credentials, network_details) = card_stored_credentials(
                     router_data.request.mandate_id.as_ref(),
                     router_data.request.is_customer_initiated_mandate_payment(),
@@ -1556,6 +1562,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
             PaymentMethodData::CardWithNoCvc(card) => {
+                let (key_id, public_key_der) = encryption_key(&router_data.resource_common_data)?;
                 let encrypted_card = encrypt_card_data_no_cvc(
                     card,
                     &router_data.resource_common_data,
@@ -1576,6 +1583,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
             PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
+                let (key_id, public_key_der) = encryption_key(&router_data.resource_common_data)?;
                 let (stored_credentials, network_details) =
                     card_stored_credentials(router_data.request.mandate_id.as_ref(), false, true)?;
                 let encrypted_card = encrypt_network_mit_card(
@@ -1596,6 +1604,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 )
             }
             PaymentMethodData::Wallet(wallet_data) => {
+                let (key_id, public_key_der) = encryption_key(&router_data.resource_common_data)?;
                 let source = build_decrypted_wallet_source(wallet_data, key_id, &public_key_der)?;
 
                 let wallet_eci = get_decrypted_wallet_eci_indicator(wallet_data);
@@ -1610,12 +1619,15 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 (source, stored_credentials, None, wallet_eci)
             }
             // The vault proxy fills the block and encrypts it with the MUPK.
-            PaymentMethodData::WalletProxy(wallet_proxy) => (
-                build_vault_wallet_source(wallet_proxy, key_id),
-                None,
-                None,
-                None,
-            ),
+            PaymentMethodData::WalletProxy(wallet_proxy) => {
+                let (key_id, _) = encryption_key(&router_data.resource_common_data)?;
+                (
+                    build_vault_wallet_source(wallet_proxy, key_id),
+                    None,
+                    None,
+                    None,
+                )
+            }
             PaymentMethodData::NetworkToken(token_data) => {
                 // A merchant-supplied third-party network token is passed through as a
                 // PaymentToken source (tokenSource=NETWORK_TOKEN), not RSA-encrypted like a
@@ -1662,11 +1674,41 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     token_data.eci.clone(),
                 )
             }
+            PaymentMethodData::PaymentMethodToken(token)
+                if router_data.request.is_saved_card_token_cit() =>
+            {
+                let source = FiservcommercehubSourceData::PaymentToken(
+                    FiservcommercehubPaymentTokenSource {
+                        token_data: token.token.clone(),
+                        token_source: TOKEN_SOURCE_TRANSARMOR.to_string(),
+                        decline_duplicates: None,
+                        card: None,
+                        cryptogram: None,
+                    },
+                );
+                let original = router_data
+                    .resource_common_data
+                    .recurring_mandate_payment_data
+                    .as_ref();
+                let scheme_original_amount = original
+                    .and_then(|data| data.original_payment_authorized_money.as_ref())
+                    .map(|money| utils::convert_amount(item.connector.amount_converter, money))
+                    .transpose()?;
+                let credentials = FiservcommercehubStoredCredentials {
+                    scheduled: Some(false),
+                    sequence: FiservcommercehubStoredCredentialSequence::Subsequent,
+                    scheme_reference_transaction_id: original
+                        .and_then(|data| data.network_transaction_id.clone()),
+                    scheme_original_amount,
+                    ..FiservcommercehubStoredCredentials::new_cit()
+                };
+                (source, Some(credentials), None, None)
+            }
             _ => {
                 return Err(error_stack::report!(
                     errors::IntegrationError::NotImplemented(
                         "Fiserv CommerceHub supports only Card, CardWithNoCvc, \
-                         CardDetailsForNetworkTransactionId, NetworkToken, \
+                         CardDetailsForNetworkTransactionId, NetworkToken, stored card tokens, \
                          ApplePay (pre-decrypted), and GooglePay (pre-decrypted)"
                             .to_string(),
                         errors::IntegrationErrorContext {
@@ -1707,12 +1749,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let connector_metadata = parse_connector_metadata(router_data.request.metadata.as_ref())?;
 
-        // Request inline TRANSARMOR tokenization for wallet CIT mandate payments so the token
-        // returned in `paymentTokens` can be stored and used for subsequent MIT charges.
-        // Restricted to wallets until card TRANSARMOR tokenization is explicitly tested.
+        // Request a TRANSARMOR token only when saving the credential.
         let create_token = (matches!(
             &router_data.request.payment_method_data,
-            PaymentMethodData::Wallet(_)
+            PaymentMethodData::Wallet(_) | PaymentMethodData::Card(_)
         ) && router_data.request.is_customer_initiated_mandate_payment())
         .then_some(true);
 
@@ -3936,10 +3976,10 @@ fn validate_source_charge_authentication<T: PaymentMethodDataTypes>(
     let authentication_data = request.authentication_data.as_ref();
     let authentication_status = authentication_data.and_then(|data| data.trans_status.as_ref());
     let requires_card_authentication = resource.auth_type == AuthenticationType::ThreeDs
-        && matches!(
+        && (matches!(
             &request.payment_method_data,
             PaymentMethodData::Card(_) | PaymentMethodData::CardWithNoCvc(_)
-        );
+        ) || request.is_saved_card_token_cit());
     let has_external_authentication =
         authentication_data.is_some_and(AuthenticationData::has_external_authentication);
     let missing_authentication = requires_card_authentication && !has_external_authentication;

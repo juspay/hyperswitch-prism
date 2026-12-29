@@ -665,6 +665,7 @@ pub enum TokenPaymentMethod {
     ApplePay,
     GooglePay,
     Klarna,
+    Card,
 }
 
 impl TokenPaymentMethod {
@@ -672,7 +673,7 @@ impl TokenPaymentMethod {
         match self {
             Self::Klarna => Some(common_enums::PaymentMethodType::Klarna),
             // Kept `None`: to ensure backward compatibility. As it was sent none and   reporting ApplePay / GooglePay here changes how connectors that branch on it
-            Self::ApplePay | Self::GooglePay => None,
+            Self::ApplePay | Self::GooglePay | Self::Card => None,
         }
     }
 
@@ -680,6 +681,7 @@ impl TokenPaymentMethod {
     pub fn payment_method(self) -> common_enums::PaymentMethod {
         match self {
             Self::Klarna => common_enums::PaymentMethod::PayLater,
+            Self::Card => common_enums::PaymentMethod::Card,
             Self::ApplePay | Self::GooglePay => common_enums::PaymentMethod::Wallet,
         }
     }

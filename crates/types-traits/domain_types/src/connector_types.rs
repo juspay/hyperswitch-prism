@@ -2024,6 +2024,17 @@ impl<T: PaymentMethodDataTypes> PaymentsAuthorizeData<T> {
         matches!(self.payment_method_data, PaymentMethodData::Card(_))
     }
 
+    pub fn is_saved_card_token_cit(&self) -> bool {
+        self.off_session == Some(false)
+            && self.is_stored_credential == Some(true)
+            && self.setup_future_usage.is_none()
+            && matches!(
+                &self.payment_method_data,
+                PaymentMethodData::PaymentMethodToken(token)
+                    if token.token_payment_method_type == Some(payment_method_data::TokenPaymentMethod::Card)
+            )
+    }
+
     pub fn get_payment_method_type(&self) -> Result<PaymentMethodType, Error> {
         self.payment_method_type
             .to_owned()
@@ -5159,6 +5170,8 @@ pub struct SplitSettlementRefundVendor {
 pub struct RecurringMandatePaymentData {
     // Required for recurring payment using a saved payment method through Stripe.
     pub payment_method_type: Option<PaymentMethodType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_transaction_id: Option<String>,
     #[serde(rename = "original_payment_authorized_amount")]
     pub original_payment_authorized_money: Option<Money>,
     pub mandate_metadata: Option<SecretSerdeValue>,

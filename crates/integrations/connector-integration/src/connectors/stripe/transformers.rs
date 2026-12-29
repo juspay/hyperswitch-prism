@@ -113,14 +113,11 @@ fn get_stripe_moto_flag<T: PaymentMethodDataTypes>(
     // hyperswitch tests `payment_method_data.is_card_payment()` while still holding the raw card.
     // By the time prism sees a split-payment Authorize the router has swapped the card for a
     // connector token, so matching only `Card` dropped `moto` on every tokenised MOTO payment.
-    // `token_payment_method_type: None` is the card arm of that token -- Apple Pay / Google Pay
-    // are wallets, which `is_card_payment()` excludes too. Same reading as the Authorize
-    // transformer below. An untyped token is a card only when it is not a tokenized pay later
-    // PaymentMethod (Klarna), see `is_untyped_card_token`.
+    // Legacy tokens omit the card type. Exclude pay later tokens from card options.
     let is_card_payment = match payment_method_data {
         PaymentMethodData::Card(_) | PaymentMethodData::CardWithNoCvc(_) => true,
         PaymentMethodData::PaymentMethodToken(token_data) => {
-            is_untyped_card_token(token_data, payment_method_type)
+            is_card_token(token_data, payment_method_type)
         }
         _ => false,
     };
@@ -2932,16 +2929,18 @@ fn is_pay_later_token(payment_method_type: Option<common_enums::PaymentMethodTyp
     get_pay_later_payment_method_type(payment_method_type).is_some()
 }
 
-/// Whether a connector token is a card: it has no token type (Apple Pay, Google Pay and Klarna
-/// tokens are typed) and is not a pay later PaymentMethod by its requested payment method type.
+/// Accept explicit card tokens and legacy untyped tokens that are not pay later.
 /// Card-only options (`payment_method_options[card][...]`: 3DS request,
 /// MOTO) and the 3DS return URL rule apply to a card token only; hyperswitch, which still holds
 /// the raw payment method data, never applies them to Klarna either.
-fn is_untyped_card_token(
+fn is_card_token(
     token_data: &payment_method_data::PaymentMethodToken,
     payment_method_type: Option<common_enums::PaymentMethodType>,
 ) -> bool {
-    token_data.token_payment_method_type.is_none() && !is_pay_later_token(payment_method_type)
+    matches!(
+        token_data.token_payment_method_type,
+        Some(payment_method_data::TokenPaymentMethod::Card) | None
+    ) && !is_pay_later_token(payment_method_type)
 }
 
 fn has_usable_return_url(router_return_url: Option<&str>) -> bool {
@@ -2970,9 +2969,7 @@ fn validate_three_ds_return_url<T: PaymentMethodDataTypes>(
 ) -> Result<(), IntegrationError> {
     let may_be_challenged = match payment_method_data {
         PaymentMethodData::Card(_) | PaymentMethodData::CardWithNoCvc(_) => true,
-        PaymentMethodData::PaymentMethodToken(token) => {
-            is_untyped_card_token(token, payment_method_type)
-        }
+        PaymentMethodData::PaymentMethodToken(token) => is_card_token(token, payment_method_type),
         _ => false,
     };
     if may_be_challenged
@@ -3118,33 +3115,37 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Stripe reads the wallet off the token itself, so `payment_method_types[0]` follows the
         // wallet rather than the token: Apple Pay sends none, Google Pay sends `card`. Mirrors
         // `get_stripe_payment_method_type_from_wallet_data` on the hyperswitch side.
-        let (card_token, payment_method_id, card_token_pm_type) = match &item
-            .request
-            .payment_method_data
-        {
-            PaymentMethodData::PaymentMethodToken(pmt) => match pmt.token_payment_method_type {
-                Some(payment_method_data::TokenPaymentMethod::ApplePay) => {
-                    (Some(pmt.token.clone()), None, None)
-                }
-                Some(payment_method_data::TokenPaymentMethod::GooglePay) => (
-                    Some(pmt.token.clone()),
-                    None,
-                    Some(StripePaymentMethodType::Card),
-                ),
-                // An untyped token (PaymentService/TokenAuthorize carries no wallet type) that
-                // is a Stripe card token - `tok_...`, minted by `POST /v1/tokens` - is never a
-                // PaymentMethod id: Stripe answers "A token may not be passed in as a
-                // PaymentMethod. Instead, use payment_method_data with type=card and
-                // card[token]". Send it the way Stripe asks.
-                None if is_stripe_card_token(&pmt.token) => (Some(pmt.token.clone()), None, None),
-                // A Klarna PaymentMethod (`pm_...`) is sent as `payment_method`, like an untyped
-                // one; its `payment_method_types[0]=klarna` is set below.
-                Some(payment_method_data::TokenPaymentMethod::Klarna) | None => {
-                    (None, Some(pmt.token.clone()), None)
-                }
-            },
-            _ => (None, None, None),
-        };
+        let (card_token, payment_method_id, card_token_pm_type) =
+            match &item.request.payment_method_data {
+                PaymentMethodData::PaymentMethodToken(pmt) => match pmt.token_payment_method_type {
+                    Some(payment_method_data::TokenPaymentMethod::ApplePay) => {
+                        (Some(pmt.token.clone()), None, None)
+                    }
+                    Some(payment_method_data::TokenPaymentMethod::GooglePay) => (
+                        Some(pmt.token.clone()),
+                        None,
+                        Some(StripePaymentMethodType::Card),
+                    ),
+                    // An untyped token (PaymentService/TokenAuthorize carries no wallet type) that
+                    // is a Stripe card token - `tok_...`, minted by `POST /v1/tokens` - is never a
+                    // PaymentMethod id: Stripe answers "A token may not be passed in as a
+                    // PaymentMethod. Instead, use payment_method_data with type=card and
+                    // card[token]". Send it the way Stripe asks.
+                    Some(payment_method_data::TokenPaymentMethod::Card) | None
+                        if is_stripe_card_token(&pmt.token) =>
+                    {
+                        (Some(pmt.token.clone()), None, None)
+                    }
+                    // A Klarna PaymentMethod (`pm_...`) is sent as `payment_method`, like an untyped
+                    // one; its `payment_method_types[0]=klarna` is set below.
+                    Some(
+                        payment_method_data::TokenPaymentMethod::Klarna
+                        | payment_method_data::TokenPaymentMethod::Card,
+                    )
+                    | None => (None, Some(pmt.token.clone()), None),
+                },
+                _ => (None, None, None),
+            };
         let payment_method_token = card_token.clone().or(payment_method_id.clone());
         // Stripe's split-payment tokenize flow replaces the billing block and browser info with
         // the tokenized payment method (`pm_...`), but only for *card* and *Klarna* PaymentMethods:
@@ -6767,17 +6768,25 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         // TokenSetupRecurring carries no wallet type) that is a Stripe card
                         // token - `tok_...`, minted by `POST /v1/tokens` - is never a
                         // PaymentMethod id, so it goes nested as payment_method_data[card][token].
-                        None if is_stripe_card_token(&token_data.token) => (
-                            None,
-                            Some(StripePaymentMethodData::CardTokenPayment(
-                                StripeCardTokenPayment {
-                                    payment_method_data_type: StripePaymentMethodType::Card,
-                                    token: token_data.token.clone(),
-                                },
-                            )),
-                            Some(StripePaymentMethodType::Card),
-                        ),
-                        Some(payment_method_data::TokenPaymentMethod::Klarna) | None => (
+                        Some(payment_method_data::TokenPaymentMethod::Card) | None
+                            if is_stripe_card_token(&token_data.token) =>
+                        {
+                            (
+                                None,
+                                Some(StripePaymentMethodData::CardTokenPayment(
+                                    StripeCardTokenPayment {
+                                        payment_method_data_type: StripePaymentMethodType::Card,
+                                        token: token_data.token.clone(),
+                                    },
+                                )),
+                                Some(StripePaymentMethodType::Card),
+                            )
+                        }
+                        Some(
+                            payment_method_data::TokenPaymentMethod::Klarna
+                            | payment_method_data::TokenPaymentMethod::Card,
+                        )
+                        | None => (
                             Some(token_data.token.clone()),
                             None,
                             get_pay_later_payment_method_type(
