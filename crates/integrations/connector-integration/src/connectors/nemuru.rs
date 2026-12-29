@@ -48,6 +48,7 @@ const CONNECTOR_ID: &str = "nemuru";
 const CONTENT_TYPE: &str = "application/json";
 const AUTH_TOKEN_PATH: &str = "auth/token";
 const CHECKOUT_PATH: &str = "checkout";
+const PAYMENT_INTENT_PATH: &str = "checkout/payment-intent";
 const BEARER_AUTH_SCHEME: &str = "Bearer";
 
 // =============================================================================
@@ -224,8 +225,15 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
+            let path = if nemuru::is_payment_intent_request(
+                req.request.connector_feature_data.as_ref(),
+            )? {
+                PAYMENT_INTENT_PATH
+            } else {
+                CHECKOUT_PATH
+            };
             Ok(format!(
-                "{}/{CHECKOUT_PATH}/",
+                "{}/{path}/",
                 self.connector_base_url_payments(req).trim_end_matches('/')
             ))
         }

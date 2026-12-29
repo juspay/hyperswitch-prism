@@ -12,6 +12,7 @@ mod psync;
 pub use authentication::{
     NemuruServerAuthenticationTokenRequest, NemuruServerAuthenticationTokenResponse,
 };
+pub(crate) use authorize::is_payment_intent_request;
 pub use authorize::{NemuruAuthorizeRequest, NemuruAuthorizeResponse};
 pub use common::{NemuruAuthType, NemuruErrorResponse};
 pub use psync::NemuruSyncResponse;

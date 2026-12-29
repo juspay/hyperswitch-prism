@@ -1,6 +1,6 @@
 use crate::{connectors::nemuru::NemuruRouterData, types::ResponseRouterData};
 use common_enums::{AttemptStatus, Currency, ProductType};
-use common_utils::Method;
+use common_utils::{pii::SecretSerdeValue, Method};
 use domain_types::{
     connector_flow::Authorize,
     connector_types::{PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, ResponseId},
@@ -11,6 +11,7 @@ use domain_types::{
     router_response_types::RedirectForm,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::ExposeInterface;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -18,6 +19,8 @@ use url::Url;
 pub struct NemuruAuthorizeRequest {
     merchant: NemuruMerchant,
     cart: NemuruCart,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    customer: Option<SecretSerdeValue>,
     ui: NemuruUi,
 }
 
@@ -113,6 +116,67 @@ fn invalid_data(
     })
 }
 
+const PAYMENT_INTENT_FEATURE_KEY: &str = "payment_intent";
+const PAYMENT_INTENT_CUSTOMER_FIELDS: [&str; 10] = [
+    "first_name",
+    "last_name",
+    "email",
+    "phone_number",
+    "document_number",
+    "document_details",
+    "familiar_situation_details",
+    "main_residence_details",
+    "professional_details",
+    "income",
+];
+
+fn payment_intent_customer(
+    connector_feature_data: Option<&SecretSerdeValue>,
+) -> Result<Option<SecretSerdeValue>, error_stack::Report<errors::IntegrationError>> {
+    let Some(feature_data) = connector_feature_data else {
+        return Ok(None);
+    };
+    let exposed = feature_data.clone().expose();
+    let Some(payment_intent) = exposed.get(PAYMENT_INTENT_FEATURE_KEY) else {
+        return Ok(None);
+    };
+    let customer = payment_intent
+        .as_object()
+        .and_then(|intent| intent.get("customer"))
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| {
+            invalid_data(
+                "connector_feature_data.payment_intent.customer",
+                "Nemuru Payment Intent requires customer to be a JSON object",
+            )
+        })?;
+
+    let missing_fields = PAYMENT_INTENT_CUSTOMER_FIELDS
+        .iter()
+        .filter(|field| !customer.contains_key(**field))
+        .copied()
+        .collect::<Vec<_>>();
+    if !missing_fields.is_empty() {
+        return Err(invalid_data(
+            "connector_feature_data.payment_intent.customer",
+            format!(
+                "Nemuru Payment Intent customer is missing required fields: {}",
+                missing_fields.join(", ")
+            ),
+        ));
+    }
+
+    Ok(Some(SecretSerdeValue::new(serde_json::Value::Object(
+        customer.clone(),
+    ))))
+}
+
+pub(crate) fn is_payment_intent_request(
+    connector_feature_data: Option<&SecretSerdeValue>,
+) -> Result<bool, error_stack::Report<errors::IntegrationError>> {
+    payment_intent_customer(connector_feature_data).map(|customer| customer.is_some())
+}
+
 fn map_article_type(
     product_type: &ProductType,
 ) -> Result<NemuruArticleType, error_stack::Report<errors::IntegrationError>> {
@@ -172,6 +236,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
+        let customer =
+            payment_intent_customer(router_data.request.connector_feature_data.as_ref())?;
 
         match &router_data.request.payment_method_data {
             PaymentMethodData::CardRedirect(CardRedirectData::CardRedirect {}) => {}
@@ -383,6 +449,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 total_price_with_tax: cart_total,
                 currency: router_data.request.currency,
             },
+            customer,
             ui: NemuruUi {
                 mode: NemuruUiMode::Hpp,
                 hpp: NemuruHpp {
@@ -469,5 +536,83 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NemuruAuthorizeRespon
             }),
             ..item.router_data
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn payment_intent_feature_data() -> SecretSerdeValue {
+        SecretSerdeValue::new(json!({
+            "payment_intent": {
+                "customer": {
+                    "first_name": "Alba",
+                    "last_name": "Martinez",
+                    "email": "alba@example.com",
+                    "phone_number": "+34600000000",
+                    "document_number": "00000000T",
+                    "document_details": {},
+                    "familiar_situation_details": {},
+                    "main_residence_details": {},
+                    "professional_details": {},
+                    "income": {}
+                }
+            }
+        }))
+    }
+
+    #[test]
+    fn checkout_request_does_not_require_payment_intent_data() {
+        let unrelated = SecretSerdeValue::new(json!({"existing_key": "existing_value"}));
+
+        assert!(!is_payment_intent_request(None).expect("missing metadata is a checkout request"));
+        assert!(!is_payment_intent_request(Some(&unrelated))
+            .expect("unrelated metadata is a checkout request"));
+    }
+
+    #[test]
+    fn complete_customer_selects_payment_intent() {
+        let feature_data = payment_intent_feature_data();
+
+        assert!(is_payment_intent_request(Some(&feature_data))
+            .expect("complete customer selects payment intent"));
+        let customer = payment_intent_customer(Some(&feature_data))
+            .expect("customer is valid")
+            .expect("customer is present")
+            .expose();
+        assert_eq!(customer["first_name"], json!("Alba"));
+        assert!(customer.get("payment_intent").is_none());
+    }
+
+    #[test]
+    fn payment_intent_customer_serializes_as_request_object() {
+        #[derive(Serialize)]
+        struct RequestFragment {
+            customer: SecretSerdeValue,
+        }
+
+        let feature_data = payment_intent_feature_data();
+        let customer = payment_intent_customer(Some(&feature_data))
+            .expect("customer is valid")
+            .expect("customer is present");
+        let serialized = serde_json::to_value(RequestFragment { customer })
+            .expect("customer request serializes");
+
+        assert_eq!(serialized["customer"]["first_name"], json!("Alba"));
+    }
+
+    #[test]
+    fn incomplete_customer_is_rejected() {
+        let feature_data = SecretSerdeValue::new(json!({
+            "payment_intent": {
+                "customer": {
+                    "first_name": "Alba"
+                }
+            }
+        }));
+
+        assert!(is_payment_intent_request(Some(&feature_data)).is_err());
     }
 }
