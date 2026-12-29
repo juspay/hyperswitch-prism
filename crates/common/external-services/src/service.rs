@@ -469,6 +469,33 @@ pub enum ConnectorHttpErrorHandling {
     ReturnInRouterData,
 }
 
+fn log_connector_parse_failure(
+    error: &error_stack::Report<ConnectorError>,
+    response: &Response,
+    params: Option<&EventProcessingParams<'_>>,
+    stage: &'static str,
+) {
+    if matches!(
+        error.current_context(),
+        ConnectorError::ResponseDeserializationFailed { .. }
+    ) {
+        let content_type = response
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get("content-type"))
+            .and_then(|value| value.to_str().ok());
+        let masking_enabled = cfg!(feature = "log-transformations")
+            && params.is_some_and(|params| params.masking_keys.enabled);
+        common_utils::payload_diagnostics::log_parse_failure(
+            stage,
+            Some(response.status_code),
+            &response.response,
+            content_type,
+            !masking_enabled,
+        );
+    }
+}
+
 /// Handles connector responses according to the caller's boundary contract.
 // Déjà call-graph skeleton span; inert unless the `deja` feature is on.
 #[cfg_attr(
@@ -556,7 +583,14 @@ where
                         }
                     }
 
-                    let mut handled_router_data = handle_response_result?;
+                    let mut handled_router_data = handle_response_result.inspect_err(|error| {
+                        log_connector_parse_failure(
+                            error,
+                            &body,
+                            event_params,
+                            "connector_success",
+                        );
+                    })?;
                     // Headers always reach response transformers; they stay on the
                     // response only when the deployment returns raw connector data,
                     // matching the exposure before headers were always captured.
@@ -621,13 +655,16 @@ where
                             body.clone(),
                             event.as_deref_mut(),
                             &updated_router_data.connector_config,
-                        )?,
+                        ),
                         _ => connector.get_error_response_v2(
                             body.clone(),
                             event.as_deref_mut(),
                             &updated_router_data.connector_config,
-                        )?,
-                    };
+                        ),
+                    }
+                    .inspect_err(|error| {
+                        log_connector_parse_failure(error, &body, event_params, "connector_error");
+                    })?;
                     if return_typed_connector_data
                         && error_response.typed_connector_response.is_none()
                     {

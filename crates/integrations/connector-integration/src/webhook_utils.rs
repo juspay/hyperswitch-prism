@@ -11,6 +11,24 @@ use grpc_api_types::payments::{
 
 use crate::types::ConnectorData;
 
+fn log_webhook_parse_failure(
+    request: &domain_types::connector_types::RequestDetails,
+    stage: &'static str,
+) {
+    let content_type = request
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.as_str());
+    common_utils::payload_diagnostics::log_parse_failure(
+        stage,
+        None,
+        &request.body,
+        content_type,
+        true,
+    );
+}
+
 /// Core webhook event processing shared by both the gRPC server and the FFI layer.
 ///
 /// Caller is responsible for:
@@ -53,16 +71,25 @@ pub fn process_webhook_event<
 ) -> error_stack::Result<EventServiceHandleResponse, WebhookError> {
     let event_type = connector_data
         .connector
-        .get_event_type(request_details.clone())?;
+        .get_event_type(request_details.clone())
+        .inspect_err(|error| {
+            if matches!(
+                error.current_context(),
+                WebhookError::WebhookBodyDecodingFailed | WebhookError::WebhookEventTypeNotFound
+            ) {
+                log_webhook_parse_failure(&request_details, "webhook_event_type");
+            }
+        })?;
 
     let api_event_type = WebhookEventType::foreign_try_from(event_type.clone())
-        .change_context(WebhookError::WebhookProcessingFailed)?;
+        .change_context(WebhookError::WebhookProcessingFailed)
+        .inspect_err(|_| log_webhook_parse_failure(&request_details, "webhook_event_type"))?;
 
     let event_content =
         if event_type == domain_types::connector_types::EventType::EndpointVerification {
             None
         } else {
-            Some(if event_type.is_payment_event() {
+            if event_type.is_payment_event() {
                 get_payments_webhook_content(
                     connector_data.clone(),
                     request_details.clone(),
@@ -70,7 +97,7 @@ pub fn process_webhook_event<
                     connector_config.clone(),
                     event_context.clone(),
                     return_typed_connector_data,
-                )?
+                )
             } else if event_type.is_refund_event() {
                 get_refunds_webhook_content(
                     connector_data.clone(),
@@ -78,7 +105,7 @@ pub fn process_webhook_event<
                     webhook_secrets,
                     connector_config.clone(),
                     return_typed_connector_data,
-                )?
+                )
             } else if event_type.is_dispute_event() {
                 get_disputes_webhook_content(
                     connector_data.clone(),
@@ -86,14 +113,14 @@ pub fn process_webhook_event<
                     webhook_secrets,
                     connector_config.clone(),
                     return_typed_connector_data,
-                )?
+                )
             } else if event_type.is_payout_event() {
                 get_payouts_webhook_content(
                     connector_data.clone(),
                     request_details.clone(),
                     webhook_secrets,
                     connector_config.clone(),
-                )?
+                )
             } else {
                 // Default: treat as payment event (mandate, recovery, misc).
                 get_payments_webhook_content(
@@ -103,8 +130,18 @@ pub fn process_webhook_event<
                     connector_config.clone(),
                     event_context,
                     return_typed_connector_data,
-                )?
-            })
+                )
+            }
+            .map(Some)
+            .inspect_err(|error| {
+                if matches!(
+                    error.current_context(),
+                    WebhookError::WebhookBodyDecodingFailed
+                        | WebhookError::WebhookResourceObjectNotFound
+                ) {
+                    log_webhook_parse_failure(&request_details, "webhook_content");
+                }
+            })?
         };
 
     let ack = connector_data.connector.get_webhook_api_response(
@@ -136,10 +173,19 @@ pub fn parse_webhook_event<
 ) -> error_stack::Result<EventServiceParseResponse, WebhookError> {
     let event_type = connector_data
         .connector
-        .get_event_type(request_details.clone())?;
+        .get_event_type(request_details.clone())
+        .inspect_err(|error| {
+            if matches!(
+                error.current_context(),
+                WebhookError::WebhookBodyDecodingFailed | WebhookError::WebhookEventTypeNotFound
+            ) {
+                log_webhook_parse_failure(&request_details, "webhook_event_type");
+            }
+        })?;
 
     let api_event_type = WebhookEventType::foreign_try_from(event_type)
-        .change_context(WebhookError::WebhookProcessingFailed)?;
+        .change_context(WebhookError::WebhookProcessingFailed)
+        .inspect_err(|_| log_webhook_parse_failure(&request_details, "webhook_event_type"))?;
 
     let domain_reference = connector_data
         .connector

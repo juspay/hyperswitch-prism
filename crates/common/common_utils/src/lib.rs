@@ -51,6 +51,7 @@ pub use types::{
 pub mod connector_request_kafka;
 pub mod events;
 pub mod global_id;
+pub mod payload_diagnostics;
 
 pub mod consts;
 #[cfg(feature = "kafka")]
