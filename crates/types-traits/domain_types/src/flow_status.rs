@@ -57,6 +57,7 @@ pub enum ConnectorFlowStatus<Flow: FlowSpec> {
 }
 
 impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
+    /// Returns the mapped status, or `None` when the common status must stay unchanged.
     pub fn status(&self) -> Option<Flow::Status> {
         match self {
             Self::Success(status) => Some((*status).into()),
@@ -66,6 +67,7 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
         }
     }
 
+    /// Consumes the outcome, returning `None` when no common status update is requested.
     pub fn into_status(self) -> Option<Flow::Status> {
         match self {
             Self::Success(status) => Some(status.into()),
@@ -73,35 +75,6 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
             Self::NonTerminal(status) => Some(status.into()),
             Self::NoAttemptStatusUpdate => None,
         }
-    }
-}
-
-impl<Flow: PaymentFlowSpec> From<ConnectorFlowStatus<Flow>> for AttemptStatus {
-    fn from(status: ConnectorFlowStatus<Flow>) -> Self {
-        status
-            .into_status()
-            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to AttemptStatus")
-    }
-}
-impl<Flow: RefundFlowSpec> From<ConnectorFlowStatus<Flow>> for RefundStatus {
-    fn from(status: ConnectorFlowStatus<Flow>) -> Self {
-        status
-            .into_status()
-            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to RefundStatus")
-    }
-}
-impl<Flow: DisputeFlowSpec> From<ConnectorFlowStatus<Flow>> for DisputeStatus {
-    fn from(status: ConnectorFlowStatus<Flow>) -> Self {
-        status
-            .into_status()
-            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to DisputeStatus")
-    }
-}
-impl<Flow: PayoutFlowSpec> From<ConnectorFlowStatus<Flow>> for PayoutStatus {
-    fn from(status: ConnectorFlowStatus<Flow>) -> Self {
-        status
-            .into_status()
-            .expect("an outcome that leaves the common attempt status unchanged cannot be converted to PayoutStatus")
     }
 }
 
