@@ -392,3 +392,48 @@ fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
         }))
     );
 }
+
+#[test]
+fn rate_limit_preserves_status_for_unstructured_bodies(
+) -> common_utils::errors::CustomResult<(), domain_types::errors::ConnectorError> {
+    use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+
+    for body in ["", "Try again later", "<html>Try again later</html>"] {
+        let error = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+            Response {
+                headers: None,
+                response: body.into(),
+                status_code: 429,
+            },
+            None,
+            &ConnectorSpecificConfig::NoKey,
+        )?;
+        assert_eq!(error.status_code, 429);
+        assert_eq!(error.code, "CONNECTOR_RATE_LIMITED");
+        assert!(error.attempt_status.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn rate_limit_preserves_structured_connector_error(
+) -> common_utils::errors::CustomResult<(), domain_types::errors::ConnectorError> {
+    use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+
+    let error = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+        Response {
+            headers: None,
+            response:
+                r#"{"error":[{"type":"API_ERROR","code":"LIMIT","message":"Try again later"}]}"#
+                    .into(),
+            status_code: 429,
+        },
+        None,
+        &ConnectorSpecificConfig::NoKey,
+    )?;
+    assert_eq!(error.status_code, 429);
+    assert_eq!(error.code, "LIMIT");
+    Ok(())
+}
