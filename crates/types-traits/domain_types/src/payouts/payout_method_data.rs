@@ -96,6 +96,7 @@ pub enum Bank {
     PixKey(PixKeyBankTransfer),
     PixEmv(PixEmvBankTransfer),
     Ted(TedBankTransfer),
+    Tes(TesBankTransfer),
     OpenBanking(OpenBanking),
     Trustly(TrustlyBankTransfer),
     Payshap(PayshapBankTransfer),
@@ -191,6 +192,18 @@ pub struct PixBankTransfer {
 pub struct PixKeyBankTransfer {
     /// Unique key for pix customer
     pub pix_key: Secret<String>,
+}
+
+/// Chilean electronic bank transfer. Kept distinct from Brazil's TED and PIX.
+#[derive(Default, Eq, PartialEq, Clone, Debug)]
+pub struct TesBankTransfer {
+    pub bank_account_number: Secret<String>,
+    /// Local bank identifier; preserve leading zeros.
+    pub bank_code: Option<String>,
+    pub bank_account_type: Option<common_enums::BankType>,
+    pub account_holder_name: Option<Secret<String>>,
+    /// Beneficiary identity document (Chilean ID / RUN / RUT).
+    pub tax_id: Option<Secret<String>>,
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug)]

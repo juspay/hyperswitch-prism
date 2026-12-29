@@ -21,6 +21,20 @@ use std::fmt::Debug;
 use super::PinelabsOnlineRouterData;
 use crate::types::ResponseRouterData;
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+use utils::*;
+pub use void::*;
+
 // ========== Newtype Wrappers for Macro ==========
 // The create_all_prerequisites! macro creates unique "Templating" structs for
 // each response type name. Pinelabs uses the same underlying API response format
@@ -29,8 +43,6 @@ use crate::types::ResponseRouterData;
 
 /// Response type for Authorize flow
 pub type PinelabsOnlineAuthorizeResponse = PinelabsOnlineResponse;
-/// Response type for PSync flow
-pub type PinelabsOnlinePSyncResponse = PinelabsOnlineResponse;
 
 /// Newtype wrapper for CreateOrder response — distinct type for macro Templating
 #[derive(Debug, Deserialize, Serialize)]
@@ -39,15 +51,6 @@ pub struct PinelabsOnlineCreateOrderResponse(pub PinelabsOnlineResponse);
 /// Newtype wrapper for Capture response — distinct type for TryFrom impls
 #[derive(Debug, Deserialize, Serialize)]
 pub struct PinelabsOnlineCaptureResponse(pub PinelabsOnlineResponse);
-
-/// Newtype wrapper for Void response — distinct type for TryFrom impls
-#[derive(Debug, Deserialize, Serialize)]
-pub struct PinelabsOnlineVoidResponse(pub PinelabsOnlineResponse);
-
-/// Newtype wrapper for RSync response — reuses refund response format
-/// PineLabs returns the same refund response structure for both Refund and RSync
-#[derive(Debug, Deserialize, Serialize)]
-pub struct PinelabsOnlineRSyncResponse(pub PinelabsOnlineRefundResponse);
 
 // ========== Auth Type ==========
 
@@ -75,14 +78,6 @@ impl TryFrom<&ConnectorSpecificConfig> for PinelabsOnlineAuthType {
             .into()),
         }
     }
-}
-
-// ========== Common Types ==========
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PaymentAmount {
-    pub value: i64,
-    pub currency: String,
 }
 
 // ========== Authorize Request Types ==========
@@ -209,123 +204,12 @@ pub struct PinelabsOnlineCardDetails {
     pub registered_mobile_number: Option<String>,
 }
 
-// ========== Authorize Response Types ==========
-
-/// PineLabs returns either a success or error — untagged deserialization
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum PinelabsOnlineResponse {
-    Success(PinelabsOnlineTransactionResponse),
-    Error(PinelabsOnlineErrorResponse),
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct PinelabsOnlineTransactionResponse {
-    #[serde(rename = "event_type")]
-    pub event_type: Option<String>,
-    #[serde(rename = "data")]
-    pub data: TransactionData,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct TransactionData {
-    pub order_id: Option<String>,
-    pub merchant_order_reference: Option<String>,
-    pub status: Option<String>,
-    pub challenge_url: Option<String>,
-    pub merchant_id: Option<String>,
-    pub order_amount: Option<PaymentAmount>,
-    pub pre_auth: Option<bool>,
-    pub payments: Option<Vec<ResponsePaymentInfo>>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ResponsePaymentInfo {
-    pub id: Option<String>,
-    pub status: Option<String>,
-    pub merchant_payment_reference: Option<String>,
-    pub payment_method: Option<String>,
-    pub payment_amount: Option<PaymentAmount>,
-    pub acquirer_data: Option<AcquirerData>,
-    pub error_detail: Option<PinelabsOnlineErrorResponse>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct AcquirerData {
-    pub approval_code: Option<String>,
-    pub acquirer_reference: Option<String>,
-    pub rrn: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PinelabsOnlineErrorResponse {
-    pub code: Option<String>,
-    pub message: Option<String>,
-}
-
 // ========== Capture Request ==========
 
 #[derive(Debug, Serialize)]
 pub struct PinelabsOnlineCaptureRequest {
     pub capture_amount: PaymentAmount,
     pub merchant_capture_reference: String,
-}
-
-// ========== Refund Request ==========
-
-#[derive(Debug, Serialize)]
-pub struct PinelabsOnlineRefundRequest {
-    pub merchant_order_reference: String,
-    pub order_amount: PaymentAmount,
-}
-
-// ========== Refund Response ==========
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum PinelabsOnlineRefundResponse {
-    Success(PinelabsOnlineRefundSuccessResponse),
-    Error(PinelabsOnlineErrorResponse),
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct PinelabsOnlineRefundSuccessResponse {
-    pub data: RefundResponseData,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct RefundResponseData {
-    pub order_id: Option<String>,
-    pub parent_order_id: Option<String>,
-    pub merchant_order_reference: Option<String>,
-    #[serde(rename = "type")]
-    pub refund_type: Option<String>,
-    pub status: Option<String>,
-    pub merchant_id: Option<String>,
-    pub order_amount: Option<PaymentAmount>,
-    pub payments: Option<Vec<RefundPaymentDetails>>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct RefundPaymentDetails {
-    pub id: Option<String>,
-    pub status: Option<String>,
-    pub payment_amount: Option<PaymentAmount>,
-}
-
-// ========== Status Mapping ==========
-
-fn get_payment_status(status: &str, pre_auth: Option<bool>) -> AttemptStatus {
-    match (status, pre_auth) {
-        // Manual capture: AUTHORIZED means payment is authorized, awaiting capture
-        ("AUTHORIZED", Some(true)) => AttemptStatus::Authorized,
-        // Auto capture: AUTHORIZED means authorization + capture completed
-        ("AUTHORIZED", None | Some(false)) => AttemptStatus::Charged,
-        ("CANCELLED", _) => AttemptStatus::Failure,
-        ("PROCESSED", _) => AttemptStatus::Charged,
-        ("FAILED", _) => AttemptStatus::Failure,
-        _ => AttemptStatus::AuthenticationPending,
-    }
 }
 
 fn get_capture_status(status: &str) -> Option<AttemptStatus> {
@@ -335,23 +219,6 @@ fn get_capture_status(status: &str) -> Option<AttemptStatus> {
         "PENDING" => Some(AttemptStatus::CaptureInitiated),
         "PARTIALLY_CAPTURED" => Some(AttemptStatus::PartialCharged),
         _ => None,
-    }
-}
-
-fn get_void_status(status: &str) -> Option<AttemptStatus> {
-    match status {
-        "FAILED" => Some(AttemptStatus::VoidFailed),
-        "PENDING" => Some(AttemptStatus::VoidInitiated),
-        "CANCELLED" => Some(AttemptStatus::Voided),
-        _ => None,
-    }
-}
-
-fn get_refund_status(status: &str) -> RefundStatus {
-    match status {
-        "PROCESSED" => RefundStatus::Success,
-        "FAILED" => RefundStatus::Failure,
-        _ => RefundStatus::Pending,
     }
 }
 
@@ -811,136 +678,6 @@ impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
     }
 }
 
-// ========== TryFrom: Refund Request ==========
-
-impl<T: PaymentMethodDataTypes + Debug + Send + Sync + 'static + Serialize>
-    TryFrom<
-        PinelabsOnlineRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for PinelabsOnlineRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: PinelabsOnlineRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let amount = item.router_data.request.refund_money.amount().0;
-        let currency = item.router_data.request.currency.to_string();
-
-        Ok(Self {
-            // Use the original payment's connector transaction ID as the merchant order reference.
-            // `connector_transaction_id` is the order_id returned by PineLabs for the original
-            // payment, which is required to associate the refund with the correct order.
-            merchant_order_reference: item.router_data.request.connector_transaction_id.clone(),
-            order_amount: PaymentAmount {
-                value: amount,
-                currency,
-            },
-        })
-    }
-}
-
-// ========== TryFrom: Payment Response (Authorize + PSync) ==========
-
-impl<F, Req> TryFrom<ResponseRouterData<PinelabsOnlineResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PinelabsOnlineResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        match item.response {
-            PinelabsOnlineResponse::Success(response) => {
-                // Prefer per-payment status from payments[0] over order-level status,
-                // as the order may contain multiple payments and the per-payment status
-                // is more accurate for the specific transaction.
-                let payment_status = response
-                    .data
-                    .payments
-                    .as_ref()
-                    .and_then(|payments| payments.first())
-                    .and_then(|p| p.status.as_deref());
-                let status_str = payment_status
-                    .or(response.data.status.as_deref())
-                    .unwrap_or("PENDING");
-                let pre_auth = response.data.pre_auth;
-                let status = get_payment_status(status_str, pre_auth);
-
-                let connector_transaction_id = response.data.order_id.clone();
-
-                let redirection_data = response
-                    .data
-                    .challenge_url
-                    .as_ref()
-                    .and_then(|url_str| url::Url::parse(url_str).ok())
-                    .map(|url| {
-                        Box::new(domain_types::router_response_types::RedirectForm::from((
-                            url,
-                            common_utils::request::Method::Get,
-                        )))
-                    });
-
-                let response = Ok(PaymentsResponseData::TransactionResponse {
-                    resource_id: connector_transaction_id
-                        .map(ResponseId::ConnectorTransactionId)
-                        .unwrap_or(ResponseId::NoResponseId),
-                    redirection_data,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: response.data.merchant_order_reference,
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                });
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response,
-                    ..item.router_data
-                })
-            }
-            PinelabsOnlineResponse::Error(error) => {
-                let response = Err(ErrorResponse {
-                    status_code: item.http_code,
-                    code: error.code.unwrap_or_else(|| "UNKNOWN".to_string()),
-                    message: error.message.unwrap_or_else(|| "Unknown error".to_string()),
-                    reason: None,
-                    attempt_status: Some(FlowStatus::Payment(AttemptStatus::Failure)),
-                    connector_transaction_id: None,
-                    network_advice_code: None,
-                    network_decline_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                });
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status: AttemptStatus::Failure,
-                        ..item.router_data.resource_common_data
-                    },
-                    response,
-                    ..item.router_data
-                })
-            }
-        }
-    }
-}
-
 // ========== TryFrom: Capture Response ==========
 
 impl<F, T> TryFrom<ResponseRouterData<PinelabsOnlineCaptureResponse, Self>>
@@ -1006,190 +743,6 @@ impl<F, T> TryFrom<ResponseRouterData<PinelabsOnlineCaptureResponse, Self>>
                         status: AttemptStatus::CaptureFailed,
                         ..item.router_data.resource_common_data
                     },
-                    response,
-                    ..item.router_data
-                })
-            }
-        }
-    }
-}
-
-// ========== TryFrom: Void Response ==========
-
-impl<F, T> TryFrom<ResponseRouterData<PinelabsOnlineVoidResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PinelabsOnlineVoidResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        match item.response.0 {
-            PinelabsOnlineResponse::Success(response) => {
-                let status_str = response.data.status.as_deref().unwrap_or("PENDING");
-                let status = get_void_status(status_str).unwrap_or(AttemptStatus::VoidInitiated);
-
-                let connector_transaction_id = response.data.order_id.clone();
-
-                let response = Ok(PaymentsResponseData::TransactionResponse {
-                    resource_id: connector_transaction_id
-                        .map(ResponseId::ConnectorTransactionId)
-                        .unwrap_or(ResponseId::NoResponseId),
-                    redirection_data: None,
-                    mandate_reference: None,
-                    connector_metadata: None,
-                    network_txn_id: None,
-                    network_txn_link_id: None,
-                    connector_response_reference_id: response.data.merchant_order_reference,
-                    incremental_authorization_allowed: None,
-                    status_code: item.http_code,
-                    splits: None,
-                    payment_account_reference: None,
-                });
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        ..item.router_data.resource_common_data
-                    },
-                    response,
-                    ..item.router_data
-                })
-            }
-            PinelabsOnlineResponse::Error(error) => {
-                let response = Err(ErrorResponse {
-                    status_code: item.http_code,
-                    code: error.code.unwrap_or_else(|| "UNKNOWN".to_string()),
-                    message: error.message.unwrap_or_else(|| "Unknown error".to_string()),
-                    reason: None,
-                    attempt_status: Some(FlowStatus::Payment(AttemptStatus::VoidFailed)),
-                    connector_transaction_id: None,
-                    network_advice_code: None,
-                    network_decline_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                });
-
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status: AttemptStatus::VoidFailed,
-                        ..item.router_data.resource_common_data
-                    },
-                    response,
-                    ..item.router_data
-                })
-            }
-        }
-    }
-}
-
-// ========== TryFrom: Refund Response ==========
-
-impl<F> TryFrom<ResponseRouterData<PinelabsOnlineRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PinelabsOnlineRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        match item.response {
-            PinelabsOnlineRefundResponse::Success(response) => {
-                let status_str = response.data.status.as_deref().unwrap_or("PENDING");
-                let refund_status = get_refund_status(status_str);
-
-                let connector_refund_id = response.data.order_id;
-
-                let response = Ok(RefundsResponseData {
-                    connector_refund_id: connector_refund_id.unwrap_or_default(),
-                    refund_status,
-                    status_code: item.http_code,
-                    acquirer_reference_number: None,
-                });
-
-                Ok(Self {
-                    response,
-                    ..item.router_data
-                })
-            }
-            PinelabsOnlineRefundResponse::Error(error) => {
-                let response = Err(ErrorResponse {
-                    status_code: item.http_code,
-                    code: error.code.unwrap_or_else(|| "UNKNOWN".to_string()),
-                    message: error.message.unwrap_or_else(|| "Unknown error".to_string()),
-                    reason: None,
-                    attempt_status: None,
-                    connector_transaction_id: None,
-                    network_advice_code: None,
-                    network_decline_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                });
-
-                Ok(Self {
-                    response,
-                    ..item.router_data
-                })
-            }
-        }
-    }
-}
-
-// ========== TryFrom: RSync Response ==========
-// PineLabs uses the same response format for both Refund and RSync
-// (GET /api/pay/v1/orders/reference/{merchant_order_reference})
-
-impl TryFrom<ResponseRouterData<PinelabsOnlineRSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PinelabsOnlineRSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        match item.response.0 {
-            PinelabsOnlineRefundResponse::Success(response) => {
-                let status_str = response.data.status.as_deref().unwrap_or("PENDING");
-                let refund_status = get_refund_status(status_str);
-
-                let connector_refund_id = response.data.order_id;
-
-                let response = Ok(RefundsResponseData {
-                    connector_refund_id: connector_refund_id.unwrap_or_default(),
-                    refund_status,
-                    status_code: item.http_code,
-                    acquirer_reference_number: None,
-                });
-
-                Ok(Self {
-                    response,
-                    ..item.router_data
-                })
-            }
-            PinelabsOnlineRefundResponse::Error(error) => {
-                let response = Err(ErrorResponse {
-                    status_code: item.http_code,
-                    code: error.code.unwrap_or_else(|| "UNKNOWN".to_string()),
-                    message: error.message.unwrap_or_else(|| "Unknown error".to_string()),
-                    reason: None,
-                    attempt_status: None,
-                    connector_transaction_id: None,
-                    network_advice_code: None,
-                    network_decline_code: None,
-                    network_error_message: None,
-                    typed_connector_response: None,
-                    raw_connector_response: None,
-                    raw_connector_request: None,
-                    typed_connector_request: None,
-                });
-
-                Ok(Self {
                     response,
                     ..item.router_data
                 })

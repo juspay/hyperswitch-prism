@@ -312,6 +312,7 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             WalletData::AliPayQr(_)
             | WalletData::AliPayRedirect(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::AmazonPayRedirect(_)
             | WalletData::MomoRedirect(_)
@@ -322,6 +323,7 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::ApplePayRedirect(_)
             | WalletData::ApplePayThirdPartySdk(_)
             | WalletData::DanaRedirect {}
+            | WalletData::LinePayRedirect {}
             | WalletData::GrabpayRedirect {}
             | WalletData::GooglePay(_)
             | WalletData::GooglePayRedirect(_)
@@ -351,7 +353,13 @@ impl TryFrom<&WalletData> for RazorpayWalletType {
             | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 format!("Payment Method {wallet_data:?} not supported for Razorpay"),
                 Default::default(),
             )),
@@ -576,6 +584,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::GiftCard(_)
                 | PaymentMethodData::PaymentMethodToken(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::NetworkToken(_)
                 | PaymentMethodData::CardWithNoCvc(_)

@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
+    labels:
+      - "dependencies"
+      - "github_actions"
+      - "deja-art"
     schedule:
       interval: weekly
     cooldown:

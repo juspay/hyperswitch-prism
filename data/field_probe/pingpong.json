@@ -1,0 +1,881 @@
+{
+  "connector": "pingpong",
+  "flows": {
+    "authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: authenticate flow for pingpong"
+      }
+    },
+    "authorize": {
+      "Ach": {
+        "status": "not_supported",
+        "error": "payment method BankDebit(AchBankDebit { account_number: *** alloc::string::String ***, routing_number: *** alloc::string::String ***, card_holder_name: None, bank_account_holder_name: Some(*** alloc::string::String ***), bank_name: None, bank_type: None, bank_holder_type: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "AchBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(AchBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Affirm": {
+        "status": "not_supported",
+        "error": "payment method PayLater(AffirmRedirect) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Afterpay": {
+        "status": "not_supported",
+        "error": "payment method PayLater(AfterpayClearpayRedirect) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Alfamart": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Alfamart(AlfamartVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "AliPayRedirect": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "ali_pay_redirect": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"Alipay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"0B51699D6791457013FC78B0E6A1ADA7F2BF9584D75066B3EB7EE0ADBC20037B\"}"
+        }
+      },
+      "AmazonPayRedirect": {
+        "status": "not_supported",
+        "error": "wallet AmazonPayRedirect(AmazonPayRedirectData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "wallet ApplePay(ApplePayWalletData { payment_data: Encrypted(\"eyJ2ZXJzaW9uIjoiRUNfdjEiLCJkYXRhIjoicHJvYmUiLCJzaWduYXR1cmUiOiJwcm9iZSIsImhlYWRlciI6eyJlcGhlbWVyYWxQdWJsaWNLZXkiOiJwcm9iZSIsInB1YmxpY0tleUhhc2giOiJwcm9iZSIsInRyYW5zYWN0aW9uSWQiOiJwcm9iZV90eG5faWQifX0=\"), payment_method: ApplepayPaymentMethod { display_name: \"Visa 1111\", network: \"Visa\", pm_type: \"debit\" }, transaction_identifier: \"probe_txn_id\" }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "wallet ApplePay(ApplePayWalletData { payment_data: Decrypted(ApplePayDecryptedData { application_primary_account_number: CardNumber(411111**********), application_expiration_month: *** alloc::string::String ***, application_expiration_year: *** alloc::string::String ***, payment_data: ApplePayCryptogramData { online_payment_cryptogram: *** alloc::string::String ***, eci_indicator: Some(\"05\") }, device_manufacturer_identifier: Some(*** alloc::string::String ***), merchant_token_identifier: Some(*** alloc::string::String ***) }), payment_method: ApplepayPaymentMethod { display_name: \"Visa 1111\", network: \"Visa\", pm_type: \"debit\" }, transaction_identifier: \"probe_txn_id\" }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "wallet ApplePayThirdPartySdk(ApplePayThirdPartySdkData { token: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Bacs": {
+        "status": "not_supported",
+        "error": "payment method BankDebit(BacsBankDebit { account_number: *** alloc::string::String ***, sort_code: *** alloc::string::String ***, bank_account_holder_name: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BacsBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(BacsBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BancontactCard": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(BancontactCard { card_number: Some(CardNumber(411111**********)), card_exp_month: Some(*** alloc::string::String ***), card_exp_year: Some(*** alloc::string::String ***), card_holder_name: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BcaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(BcaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Becs": {
+        "status": "not_supported",
+        "error": "payment method BankDebit(BecsBankDebit { account_number: *** alloc::string::String ***, bsb_number: *** alloc::string::String ***, bank_account_holder_name: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BillDeskRedirect": {
+        "status": "not_supported",
+        "error": "wallet BillDeskRedirect(BillDeskRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Bizum": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Bizum) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Blik": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Blik { blik_code: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Bluecode": {
+        "status": "not_supported",
+        "error": "wallet BluecodeRedirect is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BniVaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(BniVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Boleto": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Boleto(BoletoVoucherData { social_security_number: None, expiration_date: None })) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "BriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(BriVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Card": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"scheme\\\",\\\"cardInfo\\\":{\\\"number\\\":\\\"4111111111111111\\\",\\\"holderFirstName\\\":\\\"John\\\",\\\"holderLastName\\\":\\\"Doe\\\",\\\"expireMonth\\\":\\\"03\\\",\\\"expireYear\\\":\\\"2030\\\",\\\"cvv\\\":\\\"737\\\"}},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"C5E4890D21AB2FF99CC4D5D4604943133B82A70A7AB9608B198ED79523714E37\"}"
+        }
+      },
+      "CashappQr": {
+        "status": "not_supported",
+        "error": "wallet CashappQr(CashappQr) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "CashfreeRedirect": {
+        "status": "not_supported",
+        "error": "wallet CashfreeRedirect(CashfreeRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "CimbVaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(CimbVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "ClassicReward": {
+        "status": "not_supported",
+        "error": "payment method Reward is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Crypto": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Dana": {
+        "status": "not_supported",
+        "error": "wallet DanaRedirect is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "DanamonVaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(DanamonVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "DuitNow": {
+        "status": "not_supported",
+        "error": "payment method RealTimePayment(DuitNow) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "EVoucher": {
+        "status": "not_supported",
+        "error": "payment method Reward is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "EaseBuzzRedirect": {
+        "status": "not_supported",
+        "error": "wallet EaseBuzzRedirect(EaseBuzzRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Efecty": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Efecty) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Eft": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Eft { provider: \"ozow\" }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Eps": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Eps { bank_name: None, country: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "FamilyMart": {
+        "status": "not_supported",
+        "error": "payment method Voucher(FamilyMart(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "GCash": {
+        "status": "not_supported",
+        "error": "wallet GcashRedirect(GcashRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Giropay": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Giropay { bank_account_bic: None, bank_account_iban: None, country: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Givex": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "GoPay": {
+        "status": "not_supported",
+        "error": "wallet GoPayRedirect(GoPayRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "wallet GooglePay(GooglePayWalletData { pm_type: \"CARD\", description: \"Visa 1111\", info: GooglePayPaymentMethodInfo { card_network: \"VISA\", card_details: \"1111\", assurance_details: None }, tokenization_data: Encrypted(GpayEncryptedTokenizationData { token_type: \"PAYMENT_GATEWAY\", token: \"{\\\"id\\\":\\\"tok_probe_gpay\\\",\\\"object\\\":\\\"token\\\",\\\"type\\\":\\\"card\\\"}\" }) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "wallet GooglePay(GooglePayWalletData { pm_type: \"CARD\", description: \"Visa 1111\", info: GooglePayPaymentMethodInfo { card_network: \"VISA\", card_details: \"1111\", assurance_details: None }, tokenization_data: Decrypted(GooglePayDecryptedData { card_exp_month: *** alloc::string::String ***, card_exp_year: *** alloc::string::String ***, application_primary_account_number: CardNumber(411111**********), cryptogram: Some(*** alloc::string::String ***), eci_indicator: Some(\"05\") }) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "GooglePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "wallet GooglePayThirdPartySdk(GooglePayThirdPartySdkData { token: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Ideal": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Ideal { bank_name: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Indomaret": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Indomaret(IndomaretVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "IndonesianBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(IndonesianBankTransfer { bank_name: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "InstantBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(InstantBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "InstantBankTransferFinland": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(InstantBankTransferFinland) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "InstantBankTransferPoland": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(InstantBankTransferPoland) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Interac": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Interac { country: None, email: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "KakaoPay": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "kakao_pay_redirect": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"Kakaopay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"CE4A6445AE26C43A445B02743AF1ED25D8F17A7E2F3B403436AE0AB07CD9548A\"}"
+        }
+      },
+      "Klarna": {
+        "status": "not_supported",
+        "error": "payment method PayLater(KlarnaRedirect) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Lawson": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Lawson(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "LazyPayRedirect": {
+        "status": "not_supported",
+        "error": "wallet LazyPayRedirect(LazyPayRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "LocalBankRedirect": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(LocalBankRedirect) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "LocalBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(LocalBankTransfer { bank_code: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "MandiriVaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(MandiriVaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "MbWay": {
+        "status": "not_supported",
+        "error": "wallet MbWay(MbWayData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Mifinity": {
+        "status": "not_supported",
+        "error": "wallet Mifinity(MifinityData { date_of_birth: *** time::date::Date ***, language_preference: Some(\"en\") }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "MiniStop": {
+        "status": "not_supported",
+        "error": "payment method Voucher(MiniStop(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "MobilePayRedirect": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Momo": {
+        "status": "not_supported",
+        "error": "wallet MomoRedirect(MomoRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "MultibancoBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(MultibancoBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Netbanking": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Netbanking { issuer: HdfcBank }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingCzechRepublic": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingCzechRepublic { issuer: CeskaSporitelna }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingFinland": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingFinland { email: Some(Email(****@example.com)) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingFpx": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingFpx { issuer: Maybank }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingPoland": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingPoland { issuer: BankPekaoSa }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingSlovakia": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingSlovakia { issuer: TatraPay }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OnlineBankingThailand": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OnlineBankingThailand { issuer: BangkokBank }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OpenBanking": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OpenBanking { bank_name: None, account_number: None, sort_code: None, iban: None, account_holder_name: None, additional_details: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "OpenBankingPis": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "OpenBankingUk": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(OpenBankingUk { issuer: None, country: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Oxxo": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Oxxo) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PagoEfectivo": {
+        "status": "not_supported",
+        "error": "payment method Voucher(PagoEfectivo) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PayEasy": {
+        "status": "not_supported",
+        "error": "payment method Voucher(PayEasy(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PaySafeCard": {
+        "status": "not_supported",
+        "error": "payment method GiftCard(PaySafeCard) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PayURedirect": {
+        "status": "not_supported",
+        "error": "wallet PayURedirect(PayURedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PaypalRedirect": {
+        "status": "not_supported",
+        "error": "wallet PaypalRedirect(PaypalRedirection { email: Some(Email(****@example.com)) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PaypalSdk": {
+        "status": "not_supported",
+        "error": "wallet PaypalSdk(PayPalWalletData { token: *** alloc::string::String *** }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Paysera": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "Paze": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+      },
+      "PermataBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(PermataBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "PhonePeRedirect": {
+        "status": "not_supported",
+        "error": "wallet PhonePeRedirect(PhonePeRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Pix": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(Pix { pix_key: None, cpf: None, cnpj: None, source_bank_account_id: None, destination_bank_account_id: None, expiry_date: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Przelewy24": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Przelewy24 { bank_name: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Pse": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(Pse) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "RedCompra": {
+        "status": "not_supported",
+        "error": "payment method Voucher(RedCompra) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "RedPagos": {
+        "status": "not_supported",
+        "error": "payment method Voucher(RedPagos) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "RevolutPay": {
+        "status": "not_supported",
+        "error": "wallet RevolutPay(RevolutPayData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "SamsungPay": {
+        "status": "not_supported",
+        "error": "wallet SamsungPay(SamsungPayWalletData { payment_credential: SamsungPayWalletCredentials { method: Some(\"3DS\"), recurring_payment: Some(false), card_brand: Visa, dpan_last_four_digits: None, card_last_four_digits: \"1234\", token_data: SamsungPayTokenData { three_ds_type: Some(\"S\"), version: \"100\", data: *** alloc::string::String *** } } }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Satispay": {
+        "status": "not_supported",
+        "error": "wallet Satispay(SatispayData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Seicomart": {
+        "status": "not_supported",
+        "error": "payment method Voucher(Seicomart(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Sepa": {
+        "status": "not_supported",
+        "error": "payment method BankDebit(SepaBankDebit { iban: *** alloc::string::String ***, bank_account_holder_name: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "SepaBankTransfer": {
+        "status": "not_supported",
+        "error": "payment method BankTransfer(SepaBankTransfer) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "SepaGuaranteedDebit": {
+        "status": "not_supported",
+        "error": "payment method BankDebit(SepaGuaranteedBankDebit { iban: *** alloc::string::String ***, bank_account_holder_name: Some(*** alloc::string::String ***) }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "SevenEleven": {
+        "status": "not_supported",
+        "error": "payment method Voucher(SevenEleven(JCSVoucherData)) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Skrill": {
+        "status": "not_supported",
+        "error": "wallet Skrill(SkrillData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Sofort": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Sofort { country: None, preferred_language: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Swish": {
+        "status": "not_supported",
+        "error": "wallet SwishQr(SwishQrData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "TouchNGo": {
+        "status": "not_supported",
+        "error": "wallet TouchNGoRedirect(TouchNGoRedirection) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Trustly": {
+        "status": "not_supported",
+        "error": "payment method BankRedirect(Trustly { country: None, account_holder_name: None, bank_name: None, additional_details: None, bank_last_digits: None, connector_instrument_id: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Twint": {
+        "status": "not_supported",
+        "error": "wallet TwintRedirect is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "UpiCollect": {
+        "status": "not_supported",
+        "error": "payment method Upi(UpiCollect(UpiCollectData { vpa_id: Some(****@upi), upi_source: None })) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "UpiIntent": {
+        "status": "not_supported",
+        "error": "payment method Upi(UpiIntent(UpiIntentData { upi_source: None, app_name: None })) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "UpiQr": {
+        "status": "not_supported",
+        "error": "payment method Upi(UpiQr(UpiQrData { upi_source: None })) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Vipps": {
+        "status": "not_supported",
+        "error": "wallet VippsRedirect is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "WeChatPayQr": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "we_chat_pay_qr": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"WeChat Pay\\\"},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"B7A1DB2CA8496A39FFCCBA25687C767C1C85A327A415C86B2F09C82ACCA9D7AA\"}"
+        }
+      },
+      "Webpay": {
+        "status": "not_supported",
+        "error": "payment method CardRedirect(Webpay) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      },
+      "Wero": {
+        "status": "not_supported",
+        "error": "wallet Wero(WeroData) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      }
+    },
+    "capture": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_capture_id": "probe_capture_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount_to_capture": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "merchant_order_id": "probe_order_001"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/capture",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"merchantTransactionId\\\":\\\"probe_order_001\\\",\\\"merchantCaptureId\\\":\\\"probe_capture_001\\\",\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\"}\",\"sign\":\"35D7F097F7AD5234B457081E51FC25952D963373EB22B514367BD3B8DC3B4842\"}"
+        }
+      }
+    },
+    "create_client_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: client_authentication_token flow for pingpong"
+      }
+    },
+    "create_order": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_order flow for pingpong"
+      }
+    },
+    "create_server_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_authentication_token flow for pingpong"
+      }
+    },
+    "create_server_session_authentication_token": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: server_session_authentication_token flow for pingpong"
+      }
+    },
+    "customer_create": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: create_connector_customer flow for pingpong"
+      }
+    },
+    "customer_get": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: get_connector_customer flow for pingpong"
+      }
+    },
+    "dispute_accept": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: accept_dispute flow for pingpong"
+      }
+    },
+    "dispute_defend": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: defend_dispute flow for pingpong"
+      }
+    },
+    "dispute_get": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "dispute_submit_evidence": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: submit_evidence flow for pingpong"
+      }
+    },
+    "eligibility": {
+      "default": {
+        "status": "not_supported",
+        "error": "eligibility flow not supported by pingpong connector"
+      }
+    },
+    "get": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_merchant_txn_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          }
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/query",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"transactionId\\\":\\\"probe_connector_txn_001\\\",\\\"merchantTransactionId\\\":\\\"probe_merchant_txn_001\\\"}\",\"sign\":\"F61C3D87C06491FFEA3C009C50B483C66310BF636FC3C2EDABD0000000000000\"}"
+        }
+      }
+    },
+    "handle_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_event_id": "probe_event_001",
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{\n    \"accId\": \"A1\",\n    \"clientId\": \"C1\",\n    \"code\": \"000000\",\n    \"description\": \"Transaction succeeded\",\n    \"sign\": \"ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\",\n    \"signType\": \"SHA256\",\n    \"bizContent\": {\n        \"notifyType\": \"RECHARGE\",\n        \"status\": \"SUCCESS\",\n        \"transactionId\": \"2024050750046460\",\n        \"merchantTransactionId\": \"PMT-2S7RR3K4LQ1715047351210\",\n        \"amount\": \"10.00\",\n        \"currency\": \"USD\"\n    }\n}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{\n    \"accId\": \"A1\",\n    \"clientId\": \"C1\",\n    \"code\": \"000000\",\n    \"description\": \"Transaction succeeded\",\n    \"sign\": \"ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\",\n    \"signType\": \"SHA256\",\n    \"bizContent\": {\n        \"notifyType\": \"RECHARGE\",\n        \"status\": \"SUCCESS\",\n        \"transactionId\": \"2024050750046460\",\n        \"merchantTransactionId\": \"PMT-2S7RR3K4LQ1715047351210\",\n        \"amount\": \"10.00\",\n        \"currency\": \"USD\"\n    }\n}"
+        }
+      }
+    },
+    "incremental_authorization": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: incremental_authorization flow for pingpong"
+      }
+    },
+    "parse_event": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "request_details": {
+            "method": "HTTP_METHOD_POST",
+            "uri": "https://example.com/webhook",
+            "headers": {},
+            "body": "{\n    \"accId\": \"A1\",\n    \"clientId\": \"C1\",\n    \"code\": \"000000\",\n    \"description\": \"Transaction succeeded\",\n    \"sign\": \"ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\",\n    \"signType\": \"SHA256\",\n    \"bizContent\": {\n        \"notifyType\": \"RECHARGE\",\n        \"status\": \"SUCCESS\",\n        \"transactionId\": \"2024050750046460\",\n        \"merchantTransactionId\": \"PMT-2S7RR3K4LQ1715047351210\",\n        \"amount\": \"10.00\",\n        \"currency\": \"USD\"\n    }\n}"
+          }
+        },
+        "sample": {
+          "url": "",
+          "method": "Post",
+          "headers": {},
+          "body": "{\n    \"accId\": \"A1\",\n    \"clientId\": \"C1\",\n    \"code\": \"000000\",\n    \"description\": \"Transaction succeeded\",\n    \"sign\": \"ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\",\n    \"signType\": \"SHA256\",\n    \"bizContent\": {\n        \"notifyType\": \"RECHARGE\",\n        \"status\": \"SUCCESS\",\n        \"transactionId\": \"2024050750046460\",\n        \"merchantTransactionId\": \"PMT-2S7RR3K4LQ1715047351210\",\n        \"amount\": \"10.00\",\n        \"currency\": \"USD\"\n    }\n}"
+        }
+      }
+    },
+    "payment_method_eligibility": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "post_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: post_authenticate flow for pingpong"
+      }
+    },
+    "pre_authenticate": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: pre_authenticate flow for pingpong"
+      }
+    },
+    "proxy_authorize": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_proxy_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "card_proxy": {
+            "card_number": "4111111111111111",
+            "card_exp_month": "03",
+            "card_exp_year": "2030",
+            "card_cvc": "123",
+            "card_holder_name": "John Doe",
+            "card_network": "VISA"
+          },
+          "address": {
+            "billing_address": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/unifiedPay",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"merchantTransactionId\\\":\\\"probe_proxy_txn_001\\\",\\\"requestId\\\":\\\"IRRELEVANT_ATTEMPT_ID\\\",\\\"captureDelayHours\\\":0,\\\"paymentMethod\\\":{\\\"type\\\":\\\"scheme\\\",\\\"cardInfo\\\":{\\\"number\\\":\\\"{{$card_number}}\\\",\\\"holderFirstName\\\":\\\"John\\\",\\\"holderLastName\\\":\\\"Doe\\\",\\\"expireMonth\\\":\\\"03\\\",\\\"expireYear\\\":\\\"2030\\\",\\\"cvv\\\":\\\"{{$card_cvc}}\\\",\\\"paymentBrand\\\":\\\"visa\\\"}},\\\"device\\\":{\\\"orderTerminal\\\":\\\"02\\\"},\\\"billingAddress\\\":{},\\\"payResultUrl\\\":\\\"https://example.com/return\\\"}\",\"sign\":\"DCDEB80138B14735774DAD834C6254E948B14B7F5060475E5A7A26B35BDD1572\"}"
+        }
+      }
+    },
+    "proxy_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for pingpong"
+      }
+    },
+    "recurring_charge": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: repeat_payment flow for pingpong"
+      }
+    },
+    "recurring_revoke": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: mandate_revoke flow for pingpong"
+      }
+    },
+    "refresh": {
+      "default": {
+        "status": "not_implemented"
+      }
+    },
+    "refund": {
+      "default": {
+        "status": "supported",
+        "proto_request": {
+          "merchant_refund_id": "probe_refund_001",
+          "connector_transaction_id": "probe_connector_txn_001",
+          "payment_amount": 1000,
+          "refund_amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "reason": "customer_request",
+          "connector_order_id": "connector_order_id"
+        },
+        "sample": {
+          "url": "https://sandbox-acquirer-payment.pingpongx.com/v4/payment/refund",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"accId\":\"probe_id\",\"clientId\":\"probe_key\",\"signType\":\"SHA256\",\"version\":\"1.0\",\"bizContent\":\"{\\\"merchantTransactionId\\\":\\\"connector_order_id\\\",\\\"merchantRefundId\\\":\\\"probe_refund_001\\\",\\\"amount\\\":\\\"10.00\\\",\\\"currency\\\":\\\"USD\\\",\\\"remark\\\":\\\"customer_request\\\"}\",\"sign\":\"B3CD325CD2545736FC7DE4968300A543E3599A992D060DE58B7DCE65AAB21B39\"}"
+        }
+      }
+    },
+    "refund_get": {
+      "default": {
+        "status": "error",
+        "error": "Stuck on field: connector_order_id. PingPong requires the original Authorize merchantTransactionId. — Missing required field: connector_order_id. PingPong requires the original Authorize merchantTransactionId."
+      }
+    },
+    "reverse": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: void_post_capture flow for pingpong"
+      }
+    },
+    "setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for pingpong"
+      }
+    },
+    "token_authorize": {
+      "default": {
+        "status": "not_supported",
+        "error": "payment method PaymentMethodToken(PaymentMethodToken { token: *** alloc::string::String ***, token_payment_method_type: None }) is not supported by pingpong. This payment method or card network is outside the implemented PingPong integration scope."
+      }
+    },
+    "token_setup_recurring": {
+      "default": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: setup_mandate flow for pingpong"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for pingpong"
+      }
+    },
+    "verify_redirect": {
+      "default": {
+        "status": "supported"
+      }
+    },
+    "void": {
+      "default": {
+        "status": "not_supported",
+        "error": "Missing required field: amount. PingPong void requires the full authorized amount; partial void is unsupported. Pass `amount` on the void request."
+      }
+    }
+  }
+}

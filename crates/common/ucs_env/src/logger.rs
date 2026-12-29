@@ -5,6 +5,7 @@ pub use setup::setup;
 
 #[cfg(feature = "otel")]
 pub mod metrics;
+pub mod otel_export_health;
 
 pub mod env;
 

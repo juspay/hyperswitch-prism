@@ -28,33 +28,17 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone)]
-pub struct MollieAuthType {
-    pub api_key: Secret<String>,
-    pub profile_token: Option<Secret<String>>,
-}
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod void;
 
-impl TryFrom<&ConnectorSpecificConfig> for MollieAuthType {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(auth_type: &ConnectorSpecificConfig) -> Result<Self, Self::Error> {
-        match auth_type {
-            ConnectorSpecificConfig::Mollie {
-                api_key,
-                profile_token,
-                ..
-            } => Ok(Self {
-                api_key: api_key.to_owned(),
-                profile_token: profile_token.to_owned(),
-            }),
-            _ => Err(error_stack::report!(
-                IntegrationError::FailedToObtainAuthType {
-                    context: Default::default()
-                }
-            )),
-        }
-    }
-}
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use void::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MollieErrorResponse {
@@ -65,20 +49,6 @@ pub struct MollieErrorResponse {
     pub field: Option<String>,
     #[serde(rename = "_links", skip_serializing_if = "Option::is_none")]
     pub links: Option<serde_json::Value>,
-}
-
-// Mollie Amount structure - uses object format with currency and value
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MollieAmount {
-    pub currency: common_enums::Currency,
-    pub value: StringMajorUnit,
-}
-
-// Mollie Metadata structure - used in payments and refunds
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MollieMetadata {
-    pub order_id: String,
 }
 
 // Mollie Payment Request structure
@@ -507,70 +477,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-// Mollie Payment Status enum
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "lowercase")]
-pub enum MolliePaymentStatus {
-    Open,
-    Pending,
-    Authorized,
-    Paid,
-    Canceled,
-    Expired,
-    Failed,
-}
-
-// Mollie Link structure
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MollieLink {
-    pub href: String,
-    #[serde(rename = "type")]
-    pub link_type: String,
-}
-
-// Mollie Links structure
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MollieLinks {
-    #[serde(rename = "self")]
-    pub self_link: MollieLink,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checkout: Option<MollieLink>,
-}
-
-// Mollie Payment Response structure
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MolliePaymentsResponse {
-    pub id: String,
-    pub resource: String,
-    pub mode: String,
-    pub status: MolliePaymentStatus,
-    pub amount: MollieAmount,
-    pub description: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub method: Option<String>,
-    pub created_at: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<String>,
-    #[serde(rename = "_links")]
-    pub links: MollieLinks,
-}
-
-// Status mapping implementation - CRITICAL: NEVER HARDCODE STATUS VALUES
-impl MolliePaymentStatus {
-    fn to_attempt_status(&self) -> common_enums::AttemptStatus {
-        match self {
-            Self::Open => common_enums::AttemptStatus::AuthenticationPending,
-            Self::Pending => common_enums::AttemptStatus::Pending,
-            Self::Authorized => common_enums::AttemptStatus::Authorized,
-            Self::Paid => common_enums::AttemptStatus::Charged,
-            Self::Canceled => common_enums::AttemptStatus::Voided,
-            Self::Expired => common_enums::AttemptStatus::Failure,
-            Self::Failed => common_enums::AttemptStatus::Failure,
-        }
-    }
-}
-
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
@@ -596,227 +502,6 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MolliePaymentsRespons
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
                 redirection_data,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.id),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// PSync Response Transformer - Reuses MolliePaymentsResponse
-impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MolliePaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Map status from Mollie response - NEVER HARDCODE
-        let status = item.response.status.to_attempt_status();
-
-        // Extract redirection URL if available
-        let redirection_data = item.response.links.checkout.as_ref().and_then(|checkout| {
-            url::Url::parse(&checkout.href).ok().map(|url| {
-                Box::new(RedirectForm::from((
-                    url,
-                    common_utils::request::Method::Get,
-                )))
-            })
-        });
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.id),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-// ===== REFUND FLOW TYPES AND TRANSFORMERS =====
-
-// Mollie Refund Request structure
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MollieRefundRequest {
-    pub amount: MollieAmount,
-    pub description: Option<String>,
-    pub metadata: MollieMetadata,
-}
-
-// Mollie Refund Status enum
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MollieRefundStatus {
-    Queued,
-    Pending,
-    Processing,
-    Refunded,
-    Failed,
-    Canceled,
-}
-
-// Mollie Refund Links structure
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MollieRefundLinks {
-    #[serde(rename = "self")]
-    pub self_link: MollieLink,
-    pub payment: MollieLink,
-}
-
-// Mollie Refund Response structure
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MollieRefundResponse {
-    pub id: String,
-    pub resource: String,
-    pub mode: String,
-    pub status: MollieRefundStatus,
-    pub amount: MollieAmount,
-    pub description: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<serde_json::Value>,
-    pub payment_id: String,
-    pub created_at: String,
-    #[serde(rename = "_links")]
-    pub links: MollieRefundLinks,
-}
-
-// Refund status mapping implementation - CRITICAL: NEVER HARDCODE STATUS VALUES
-impl MollieRefundStatus {
-    fn to_refund_status(&self) -> common_enums::RefundStatus {
-        match self {
-            Self::Queued => common_enums::RefundStatus::Pending,
-            Self::Pending => common_enums::RefundStatus::Pending,
-            Self::Processing => common_enums::RefundStatus::Pending,
-            Self::Refunded => common_enums::RefundStatus::Success,
-            Self::Failed => common_enums::RefundStatus::Failure,
-            Self::Canceled => common_enums::RefundStatus::Failure,
-        }
-    }
-}
-
-// Request transformer for Refund flow
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        MollieRouterData<RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>, T>,
-    > for MollieRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: MollieRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let item = item.router_data;
-        // Convert amount to string major unit format (e.g., "10.00" for $10.00)
-        let converter = StringMajorUnitForConnector;
-        let amount_value = converter
-            .convert(&item.request.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self {
-            amount: MollieAmount {
-                currency: item.request.currency,
-                value: amount_value,
-            },
-            description: item.request.reason.to_owned(),
-            metadata: MollieMetadata {
-                order_id: item.request.refund_id.clone(),
-            },
-        })
-    }
-}
-
-// Response transformer for Refund flow
-impl TryFrom<ResponseRouterData<MollieRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<MollieRefundResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status: item.response.status.to_refund_status(),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// Response transformer for RSync flow - reuses MollieRefundResponse
-impl TryFrom<ResponseRouterData<MollieRefundResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<MollieRefundResponse, Self>) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.id.clone(),
-                refund_status: item.response.status.to_refund_status(),
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-// ===== VOID FLOW TRANSFORMER =====
-
-// Void Response Transformer - Reuses MolliePaymentsResponse
-// No request structure needed - DELETE endpoint with path parameter only
-impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
-    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<MolliePaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        // Map status from Mollie response - NEVER HARDCODE
-        // Status "canceled" maps to AttemptStatus::Voided
-        let status = item.response.status.to_attempt_status();
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
-                redirection_data: None,
                 mandate_reference: None,
                 connector_metadata: None,
                 network_txn_id: None,
@@ -1087,9 +772,6 @@ impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
 
 // Type aliases for reused response types to avoid macro redefinition errors
 pub type MollieCaptureResponse = MolliePaymentsResponse;
-pub type MolliePSyncResponse = MolliePaymentsResponse;
-pub type MollieVoidResponse = MolliePaymentsResponse;
-pub type MollieRSyncResponse = MollieRefundResponse;
 
 // ---- ClientAuthenticationToken flow types ----
 

@@ -42,7 +42,8 @@ use crate::{
     connectors::checkout::CheckoutRouterData,
     types::ResponseRouterData,
     utils::{
-        construct_captures_response_hashmap, ErrorCodeAndMessage, MultipleCaptureSyncResponse,
+        construct_captures_response_hashmap, ErrorCodeAndMessage, MaybeUnknown,
+        MultipleCaptureSyncResponse,
     },
 };
 
@@ -3124,13 +3125,13 @@ pub struct Source {
     account_holder: Option<CheckoutAccountHolderResponse>,
     payment_account_reference: Option<String>,
     /// The card's funding type
-    card_type: Option<CheckoutCardType>,
+    card_type: Option<MaybeUnknown<CheckoutCardType>>,
     /// The card's category
-    card_category: Option<CheckoutCardCategory>,
+    card_category: Option<MaybeUnknown<CheckoutCardCategory>>,
     /// The name of the card issuer
     issuer: Option<String>,
     /// The country of the card issuer
-    issuer_country: Option<common_enums::CountryAlpha2>,
+    issuer_country: Option<MaybeUnknown<common_enums::CountryAlpha2>>,
     /// The card's product/subtype, e.g. "Visa Classic"
     product_type: Option<String>,
 }
@@ -4801,16 +4802,21 @@ fn convert_to_additional_payment_method_connector_response(
                 card_bin: None,
                 card_subtype: source.and_then(|source| source.product_type.clone()),
                 card_segment_type: source
-                    .and_then(|source| source.card_category.clone())
+                    .and_then(|source| source.card_category.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::CardSegmentType::from),
                 funding_source: source
-                    .and_then(|source| source.card_type.clone())
+                    .and_then(|source| source.card_type.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::FundingSource::from),
                 card_type: source
                     .and_then(|source| source.card_type.as_ref())
-                    .map(|card_type| common_enums::CardType::from(card_type.clone())),
+                    .and_then(MaybeUnknown::known_cloned)
+                    .map(common_enums::CardType::from),
                 issuer_name: source.and_then(|source| source.issuer.clone()),
-                issuer_country: source.and_then(|source| source.issuer_country),
+                issuer_country: source
+                    .and_then(|source| source.issuer_country.as_ref())
+                    .and_then(MaybeUnknown::known_cloned),
             })
         }
         Some(common_enums::PaymentMethodType::ApplePay) => {
@@ -4821,13 +4827,17 @@ fn convert_to_additional_payment_method_connector_response(
                 card_bin: None,
                 card_subtype: source.and_then(|source| source.product_type.clone()),
                 card_segment_type: source
-                    .and_then(|source| source.card_category.clone())
+                    .and_then(|source| source.card_category.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::CardSegmentType::from),
                 funding_source: source
-                    .and_then(|source| source.card_type.clone())
+                    .and_then(|source| source.card_type.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::FundingSource::from),
                 issuer_name: source.and_then(|source| source.issuer.clone()),
-                issuer_country: source.and_then(|source| source.issuer_country),
+                issuer_country: source
+                    .and_then(|source| source.issuer_country.as_ref())
+                    .and_then(MaybeUnknown::known_cloned),
             })
         }
         _ => Some(AdditionalPaymentMethodConnectorResponse::Card {

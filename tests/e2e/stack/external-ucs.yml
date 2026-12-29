@@ -1,0 +1,8 @@
+services:
+  ucs:
+    profiles:
+      - managed-ucs
+
+  hyperswitch-server:
+    depends_on:
+      ucs: !reset null

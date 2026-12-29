@@ -26,6 +26,16 @@ use domain_types::errors::{
     WebhookError,
 };
 
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
+mod webhooks;
+
+use utils::*;
+pub use webhooks::*;
+
 // Wallet type constants
 const WALLET_TYPE_APPLE_PAY: &str = "APPLE_PAY";
 const WALLET_TYPE_GOOGLE_PAY: &str = "GOOGLE_PAY";
@@ -172,30 +182,6 @@ impl TryFrom<&ConnectorSpecificConfig> for BluesnapAuthType {
                 }
             )),
         }
-    }
-}
-
-// Status mapping function - mimics Hyperswitch's ForeignTryFrom pattern
-// Note: txn_type is optional because ACH/ECP responses don't include cardTransactionType
-fn get_attempt_status_from_bluesnap_status(
-    txn_type: Option<BluesnapTxnType>,
-    processing_status: BluesnapProcessingStatus,
-) -> AttemptStatus {
-    match processing_status {
-        BluesnapProcessingStatus::Success => match txn_type {
-            Some(BluesnapTxnType::AuthOnly) => AttemptStatus::Authorized,
-            Some(BluesnapTxnType::AuthReversal) => AttemptStatus::Voided,
-            Some(BluesnapTxnType::AuthCapture) | Some(BluesnapTxnType::Capture) => {
-                AttemptStatus::Charged
-            }
-            Some(BluesnapTxnType::Refund) => AttemptStatus::Charged,
-            // Default for ACH/ECP (no transaction type) - treat as charged on success
-            None => AttemptStatus::Charged,
-        },
-        BluesnapProcessingStatus::Pending | BluesnapProcessingStatus::PendingMerchantReview => {
-            AttemptStatus::Pending
-        }
-        BluesnapProcessingStatus::Fail => AttemptStatus::Failure,
     }
 }
 
@@ -606,68 +592,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        super::BluesnapRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Void,
-                PaymentFlowData,
-                domain_types::connector_types::PaymentVoidData,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    > for BluesnapVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: super::BluesnapRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Void,
-                PaymentFlowData,
-                domain_types::connector_types::PaymentVoidData,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-
-        Ok(Self {
-            card_transaction_type: BluesnapTxnType::AuthReversal,
-            transaction_id: router_data.request.connector_transaction_id.clone(),
-        })
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        super::BluesnapRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    > for BluesnapRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: super::BluesnapRouterData<
-            RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let router_data = &item.router_data;
-
-        let amount = super::BluesnapAmountConvertor::convert(&router_data.request.refund_money)?;
-
-        Ok(Self {
-            amount: Some(amount),
-            reason: router_data.request.reason.clone(),
-        })
-    }
-}
-
 // ===== RESPONSE TRANSFORMERS =====
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<BluesnapAuthorizeResponse, Self>>
@@ -749,173 +673,6 @@ impl TryFrom<ResponseRouterData<BluesnapCaptureResponse, Self>>
                 status,
                 ..item.router_data.resource_common_data
             },
-            ..item.router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<BluesnapVoidResponse, Self>>
-    for RouterDataV2<
-        domain_types::connector_flow::Void,
-        PaymentFlowData,
-        domain_types::connector_types::PaymentVoidData,
-        PaymentsResponseData,
-    >
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(item: ResponseRouterData<BluesnapVoidResponse, Self>) -> Result<Self, Self::Error> {
-        let status = get_attempt_status_from_bluesnap_status(
-            item.response.card_transaction_type.clone(),
-            item.response.processing_info.processing_status.clone(),
-        );
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(
-                    item.response.transaction_id.clone(),
-                ),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.transaction_id.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<BluesnapPSyncResponse, Self>>
-    for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BluesnapPSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let status = get_attempt_status_from_bluesnap_status(
-            item.response.card_transaction_type.clone(),
-            item.response.processing_info.processing_status.clone(),
-        );
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(
-                    item.response.transaction_id.clone(),
-                ),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: Some(item.response.transaction_id.clone()),
-                incremental_authorization_allowed: None,
-                status_code: item.http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
-            ..item.router_data
-        })
-    }
-}
-
-impl TryFrom<ResponseRouterData<BluesnapRefundResponse, Self>>
-    for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BluesnapRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let refund_status = item.response.refund_status.clone().into();
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.refund_transaction_id.to_string(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
-            ..item.router_data
-        })
-    }
-}
-
-pub fn map_chargeback_status_to_event_type(
-    cb_status: &str,
-) -> CustomResult<domain_types::connector_types::EventType, WebhookError> {
-    use domain_types::connector_types::EventType;
-
-    let status: BluesnapChargebackStatus =
-        serde_json::from_value(serde_json::Value::String(cb_status.to_string()))
-            .change_context(WebhookError::WebhookEventTypeNotFound)?;
-
-    Ok(match status {
-        BluesnapChargebackStatus::New | BluesnapChargebackStatus::Working => {
-            EventType::DisputeOpened
-        }
-        BluesnapChargebackStatus::Closed => EventType::DisputeExpired,
-        BluesnapChargebackStatus::CompletedLost => EventType::DisputeLost,
-        BluesnapChargebackStatus::CompletedPending => EventType::DisputeChallenged,
-        BluesnapChargebackStatus::CompletedWon => EventType::DisputeWon,
-    })
-}
-
-pub fn map_webhook_event_to_incoming_webhook_event(
-    webhook_event: &BluesnapWebhookEvent,
-) -> domain_types::connector_types::EventType {
-    use domain_types::connector_types::EventType;
-
-    match webhook_event {
-        BluesnapWebhookEvent::Decline | BluesnapWebhookEvent::CcChargeFailed => {
-            EventType::PaymentIntentFailure
-        }
-        BluesnapWebhookEvent::Charge => EventType::PaymentIntentSuccess,
-        BluesnapWebhookEvent::Refund => EventType::RefundSuccess,
-        BluesnapWebhookEvent::Chargeback | BluesnapWebhookEvent::ChargebackStatusChanged => {
-            EventType::DisputeOpened
-        }
-        BluesnapWebhookEvent::Unknown => EventType::PaymentIntentFailure,
-    }
-}
-
-impl TryFrom<ResponseRouterData<BluesnapRefundSyncResponse, Self>>
-    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<BluesnapRefundSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let refund_status = match item.response.processing_info.processing_status {
-            BluesnapProcessingStatus::Success => common_enums::RefundStatus::Success,
-            BluesnapProcessingStatus::Pending | BluesnapProcessingStatus::PendingMerchantReview => {
-                common_enums::RefundStatus::Pending
-            }
-            BluesnapProcessingStatus::Fail => common_enums::RefundStatus::Failure,
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.transaction_id.clone(),
-                refund_status,
-                status_code: item.http_code,
-                acquirer_reference_number: None,
-            }),
             ..item.router_data
         })
     }

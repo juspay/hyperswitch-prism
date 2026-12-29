@@ -129,8 +129,8 @@
         "error": "Kgp (Omise) charges require a card token is not supported by kgp. Only card token / card id is accepted on POST /charges."
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Kgp (Omise) charges require a card token is not supported by kgp. Only card token / card id is accepted on POST /charges."
       },
       "EVoucher": {
         "status": "not_supported",

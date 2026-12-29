@@ -10,7 +10,7 @@ use responses::{JpmorganClientAuthResponse, *};
 use std::fmt::Debug;
 
 use bytes::Bytes;
-use common_enums::CurrencyUnit;
+use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
     consts, errors::CustomResult, events, ext_traits::ByteSliceExt, types::MinorUnit,
 };
@@ -28,7 +28,7 @@ use domain_types::{
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
-    router_data::ErrorResponse,
+    router_data::{ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
@@ -157,6 +157,53 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 macros::create_amount_converter_wrapper!(connector_name: Jpmorgan, amount_type: MinorUnit);
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Jpmorgan<T> {
+    fn parse_error_response(
+        &self,
+        res: Response,
+        event_builder: Option<&mut events::Event>,
+        attempt_status: Option<FlowStatus>,
+    ) -> CustomResult<ErrorResponse, ConnectorError> {
+        let response: JpmorganApiErrorResponse = res
+            .response
+            .parse_struct("JpmorganApiErrorResponse")
+            .change_context(
+                crate::utils::response_deserialization_fail(
+                    res.status_code,
+                "jpmorgan: response body did not match the expected format; confirm API version and connector documentation."),
+            )?;
+
+        with_error_response_body!(event_builder, response);
+
+        let (response_code, response_message) = match &response {
+            JpmorganApiErrorResponse::Payment(error) => {
+                (error.response_code.clone(), error.detailed_error_message())
+            }
+            JpmorganApiErrorResponse::OAuth(error) => {
+                (error.error.clone(), error.error_description.clone())
+            }
+        };
+        let response_message =
+            response_message.unwrap_or_else(|| consts::NO_ERROR_MESSAGE.to_string());
+
+        let typed =
+            macros::serialize_typed_connector_payload(&response, "typed_connector_response");
+        Ok(ErrorResponse {
+            status_code: res.status_code,
+            code: response_code,
+            message: response_message.clone(),
+            reason: Some(response_message),
+            attempt_status,
+            connector_transaction_id: None,
+            network_advice_code: None,
+            network_decline_code: None,
+            network_error_message: None,
+            typed_connector_response: typed,
+            raw_connector_response: None,
+            raw_connector_request: None,
+            typed_connector_request: None,
+        })
+    }
+
     /// JPMorgan returns malformed JSON for wallet payments where expiry fields are empty
     /// e.g. `"month": ,` instead of `"month": null`. This sanitizes those cases.
     pub fn preprocess_response_bytes<F, FCD, Req, Res>(
@@ -361,45 +408,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, ConnectorError> {
-        let response: JpmorganApiErrorResponse = res
-            .response
-            .parse_struct("JpmorganApiErrorResponse")
-            .change_context(
-                crate::utils::response_deserialization_fail(
-                    res.status_code,
-                "jpmorgan: response body did not match the expected format; confirm API version and connector documentation."),
-            )?;
-
-        with_error_response_body!(event_builder, response);
-
-        let (response_code, response_message) = match &response {
-            JpmorganApiErrorResponse::Payment(error) => {
-                (error.response_code.clone(), error.response_message.clone())
-            }
-            JpmorganApiErrorResponse::OAuth(error) => {
-                (error.error.clone(), error.error_description.clone())
-            }
-        };
-        let response_message =
-            response_message.unwrap_or_else(|| consts::NO_ERROR_MESSAGE.to_string());
-
-        let typed =
-            macros::serialize_typed_connector_payload(&response, "typed_connector_response");
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: response_code,
-            message: response_message.clone(),
-            reason: Some(response_message),
-            attempt_status: None,
-            connector_transaction_id: None,
-            network_advice_code: None,
-            network_decline_code: None,
-            network_error_message: None,
-            typed_connector_response: typed,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-        })
+        self.parse_error_response(res, event_builder, None)
     }
 }
 
@@ -416,6 +425,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, None)
+        }
         fn get_content_type(&self) -> &'static str {
             "application/x-www-form-urlencoded"
         }
@@ -449,6 +466,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, None)
+        }
         fn get_content_type(&self) -> &'static str {
             "application/x-www-form-urlencoded"
         }
@@ -483,6 +508,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
@@ -510,6 +543,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
@@ -538,6 +579,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::CaptureFailed)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
@@ -569,6 +618,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::VoidFailed)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
@@ -599,6 +656,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Refund(RefundStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
@@ -626,6 +691,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Refund(RefundStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
@@ -658,6 +731,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
@@ -686,6 +767,14 @@ macros::macro_connector_implementation!(
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
+        fn get_5xx_error_response(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            _connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            self.parse_error_response(res, event_builder, Some(FlowStatus::Payment(AttemptStatus::Failure)))
+        }
         fn get_headers(
             &self,
             req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,

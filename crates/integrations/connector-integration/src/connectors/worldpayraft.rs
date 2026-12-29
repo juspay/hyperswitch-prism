@@ -258,6 +258,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Worldpayraft<T>
 {
+    fn requires_authentication_data(&self) -> bool {
+        true
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -568,7 +571,14 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
-            Ok(format!("{base_url}/tokenization/token"))
+            let is_debit = worldpayraft::is_debit_card(&req.request.payment_method_data);
+            let path = match (is_debit, req.request.is_auto_capture()) {
+                (true, true) => "debit/purchase",
+                (true, false) => "debit/preauth",
+                (false, true) => "credit/purchase",
+                (false, false) => "credit/authorization",
+            };
+            Ok(format!("{base_url}/{path}"))
         }
     }
 );

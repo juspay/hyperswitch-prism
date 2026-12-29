@@ -289,10 +289,9 @@ async fn log_transformation_preserves_success_response_and_emits_masked_json() {
 
     for config_override in [
         None,
-        Some(r#"{"proxy":{"idle_pool_connection_timeout":25}}"#),
         Some(r#"{"log":{"console":{"enabled":true,"level":"DEBUG"}}}"#),
         Some(
-            r#"{"log":{"fields":{"incoming":{"patch_marker":{"value":"request_override"}},"outgoing":{"patch_marker":{"value":"request_override"}}}},"proxy":{"idle_pool_connection_timeout":25}}"#,
+            r#"{"log":{"fields":{"incoming":{"patch_marker":{"value":"request_override"}},"outgoing":{"patch_marker":{"value":"request_override"}}}}}"#,
         ),
     ] {
         let (response, records) = payment_sync(&mock, true, config_override).await;
@@ -371,11 +370,10 @@ async fn log_transformation_preserves_connector_error_response() {
 // support the runtime toggle, and still reject internal or unknown config keys.
 fn log_transformation_override_recompiles_fields_without_changing_base_config() {
     let config = Arc::new(load_config(true));
-    let patch = r#"{"log":{"fields":{"enabled":false,"incoming":{"patch_marker":{"value":"request_override"}}}},"proxy":{"idle_pool_connection_timeout":25}}"#;
+    let patch = r#"{"log":{"fields":{"enabled":false,"incoming":{"patch_marker":{"value":"request_override"}}}}}"#;
     let patched =
         extract_and_merge_config(Some(patch), &config).expect("logging override is supported");
     assert!(!patched.log_fields.enabled);
-    assert_eq!(patched.proxy.idle_pool_connection_timeout, Some(25));
     assert!(patched.log.fields.incoming.contains_key("patch_marker"));
     assert_eq!(
         patched.log_fields.incoming.rules.len(),

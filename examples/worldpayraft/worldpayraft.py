@@ -19,6 +19,8 @@ _default_config = sdk_config_pb2.ConnectorConfig(
         worldpayraft=payment_pb2.WorldpayraftConfig(
             license=payment_methods_pb2.SecretString(value="YOUR_LICENSE"),
             merchant_id=payment_methods_pb2.SecretString(value="YOUR_MERCHANT_ID"),
+            stp_bank_id=payment_methods_pb2.SecretString(value="YOUR_STP_BANK_ID"),
+            stp_terminal_id=payment_methods_pb2.SecretString(value="YOUR_STP_TERMINAL_ID"),
             base_url="YOUR_BASE_URL",
         ),
     ),
@@ -59,6 +61,7 @@ def _build_capture_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_get_request(connector_transaction_id: str):
@@ -187,6 +190,7 @@ def _build_refund_request(connector_transaction_id: str):
                 card_network=payment_methods_pb2.CardNetwork.Value("VISA"),
             ),
         ),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_reverse_request(connector_transaction_id: str):
@@ -206,6 +210,7 @@ def _build_reverse_request(connector_transaction_id: str):
             ),
         ),
         capture_method=payment_pb2.CaptureMethod.Value("MANUAL"),  # Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"),  # Connector-specific metadata for the transaction.
     )
 
 def _build_setup_recurring_request():
@@ -246,6 +251,7 @@ def _build_void_request(connector_transaction_id: str):
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
         ),
+        connector_feature_data=payment_methods_pb2.SecretString(value="{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"),  # Connector-specific metadata for the transaction.
     )
 async def process_checkout_autocapture(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
     """One-step Payment (Authorize + Capture)

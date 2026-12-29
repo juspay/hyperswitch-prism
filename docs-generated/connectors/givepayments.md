@@ -316,7 +316,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/givepayments/givepayments.py) · [TypeScript](../../examples/givepayments/givepayments.ts#L305) · [Kotlin](../../examples/givepayments/givepayments.kt#L293) · [Rust](../../examples/givepayments/givepayments.rs)
+**Examples:** [Python](../../examples/givepayments/givepayments.py) · [TypeScript](../../examples/givepayments/givepayments.ts#L305) · [Kotlin](../../examples/givepayments/givepayments.kt#L291) · [Rust](../../examples/givepayments/givepayments.rs)
 
 ### Refunds
 
@@ -329,7 +329,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/givepayments/givepayments.py) · [TypeScript](../../examples/givepayments/givepayments.ts#L314) · [Kotlin](../../examples/givepayments/givepayments.kt#L303) · [Rust](../../examples/givepayments/givepayments.rs)
+**Examples:** [Python](../../examples/givepayments/givepayments.py) · [TypeScript](../../examples/givepayments/givepayments.ts#L314) · [Kotlin](../../examples/givepayments/givepayments.kt#L301) · [Rust](../../examples/givepayments/givepayments.rs)
 
 ### Mandates
 

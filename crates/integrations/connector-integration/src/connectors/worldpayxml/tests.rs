@@ -154,8 +154,38 @@ fn plain_card_without_bin_leaves_optional_attributes_absent() {
     assert_eq!(processor_card_network, Some(CardNetwork::Visa));
     assert_eq!(issuer_name, None);
     assert_eq!(issuer_country, None);
-    // Neither the amount's accounting direction nor the scheme code supplies card_type.
-    assert_eq!(card_type, None);
+    // Without cardBin the scheme code names the card type; the amount's direction never does.
+    assert_eq!(card_type, Some(CardType::Credit));
+    assert_eq!(funding_source, None);
+}
+
+const GOOGLE_PAY_WITHOUT_BIN: &str = r#"
+<paymentService version="1.4" merchantCode="fixture-merchant">
+  <reply>
+    <orderStatus orderCode="google-pay-without-bin">
+      <payment>
+        <paymentMethod>VISA_DEBIT-SSL</paymentMethod>
+        <amount value="5000" currencyCode="USD" exponent="2" debitCreditIndicator="credit" />
+        <lastEvent>AUTHORISED</lastEvent>
+        <AuthorisationId id="123456" />
+      </payment>
+    </orderStatus>
+  </reply>
+</paymentService>
+"#;
+
+#[test]
+fn google_pay_without_bin_takes_card_type_from_the_scheme_code() {
+    let AdditionalPaymentMethodConnectorResponse::GooglePay {
+        card_type,
+        funding_source,
+        ..
+    } = parse_connector_response(GOOGLE_PAY_WITHOUT_BIN, PaymentMethodType::GooglePay)
+    else {
+        panic!("expected Google Pay response");
+    };
+
+    assert_eq!(card_type, Some(CardType::Debit));
     assert_eq!(funding_source, None);
 }
 
@@ -665,5 +695,40 @@ mod sender_party {
         });
         let error = sender_party_xml(Some(&sender), None).expect_err("address is required");
         assert_eq!(missing_field(&error), "sender_details.address");
+    }
+}
+
+mod wallet_proxy {
+    use domain_types::payment_method_data::{
+        WalletProxyApplePay, WalletProxyData, WalletProxyGooglePay,
+    };
+
+    use super::super::transformers::get_worldpayxml_wallet_proxy_payment_method;
+
+    /// The payment method element as it appears inside `paymentDetails`.
+    fn payment_method_xml(wallet_proxy: &WalletProxyData) -> String {
+        quick_xml::se::to_string(&get_worldpayxml_wallet_proxy_payment_method(wallet_proxy))
+            .expect("payment method serializes")
+    }
+
+    /// The vault fills these placeholders in element text and the expiry date attributes.
+    #[test]
+    fn vault_google_pay_is_an_emvco_token_of_placeholders() {
+        let xml = payment_method_xml(&WalletProxyData::GooglePay(WalletProxyGooglePay::new(
+            true, true, None, None,
+        )));
+        assert_eq!(
+            xml,
+            r#"<EMVCO_TOKEN-SSL type="GOOGLEPAY"><tokenNumber>{{$application_primary_account_number}}</tokenNumber><expiryDate><date month="{{$expiry_month}}" year="{{$expiry_year}}"/></expiryDate><cryptogram>{{$cryptogram}}</cryptogram><eciIndicator>{{$eci}}</eciIndicator></EMVCO_TOKEN-SSL>"#
+        );
+    }
+
+    #[test]
+    fn vault_apple_pay_without_eci_leaves_out_eci_indicator() {
+        let xml = payment_method_xml(&WalletProxyData::ApplePay(WalletProxyApplePay::new(
+            false, true, None, None, None,
+        )));
+        assert!(xml.contains(r#"<EMVCO_TOKEN-SSL type="APPLEPAY">"#));
+        assert!(!xml.contains("eciIndicator"));
     }
 }

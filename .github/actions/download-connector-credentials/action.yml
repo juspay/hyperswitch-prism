@@ -1,0 +1,48 @@
+name: Download connector test credentials
+description: Download and decrypt the shared connector test credentials file.
+inputs:
+  aws-access-key-id:
+    description: AWS access key ID for the credentials bucket.
+    required: true
+  aws-secret-access-key:
+    description: AWS secret access key for the credentials bucket.
+    required: true
+  aws-region:
+    description: AWS region for the credentials bucket.
+    required: true
+  bucket-uri:
+    description: S3 URI containing the encrypted connector credentials.
+    required: true
+  passphrase:
+    description: Passphrase for the encrypted credentials.
+    required: true
+  destination:
+    description: Path to the decrypted credentials file.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download and decrypt credentials
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.aws-secret-access-key }}
+        AWS_REGION: ${{ inputs.aws-region }}
+        CONNECTOR_CREDS_S3_BUCKET_URI: ${{ inputs.bucket-uri }}
+        CONNECTOR_AUTH_PASSPHRASE: ${{ inputs.passphrase }}
+        CREDENTIALS_DESTINATION: ${{ inputs.destination }}
+        S3_SOURCE_FILE_NAME: 55605c10-0f34-45d7-b89e-482c6fc7a64f.json.gpg
+      run: |
+        set -euo pipefail
+        umask 077
+        staging_dir="$(mktemp -d)"
+        trap 'rm -rf -- "$staging_dir"' EXIT
+
+        aws s3 cp --only-show-errors "${CONNECTOR_CREDS_S3_BUCKET_URI%/}/${S3_SOURCE_FILE_NAME}" "$staging_dir/creds.json.gpg"
+        printf '%s\n' "$CONNECTOR_AUTH_PASSPHRASE" |
+          gpg --quiet --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --output "$staging_dir/creds.json" --decrypt "$staging_dir/creds.json.gpg"
+
+        test -s "$staging_dir/creds.json"
+        mkdir -p "$(dirname "$CREDENTIALS_DESTINATION")"
+        install -m 600 "$staging_dir/creds.json" "$CREDENTIALS_DESTINATION"

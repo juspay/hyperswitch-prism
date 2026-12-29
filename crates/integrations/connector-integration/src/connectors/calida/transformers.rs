@@ -22,6 +22,14 @@ use serde_json::{Map, Value};
 
 use crate::types::ResponseRouterData;
 
+mod common;
+mod psync;
+mod webhooks;
+
+pub use common::*;
+pub use psync::*;
+pub use webhooks::*;
+
 // Auth
 pub struct CalidaAuthType {
     pub(super) api_key: Secret<String>,
@@ -60,54 +68,6 @@ pub struct CalidaPaymentsRequest {
     pub webhook_url: url::Url,
     pub success_url: url::Url,
     pub failure_url: url::Url,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct CalidaWebhookResponse {
-    pub id: Option<i64>,
-    pub order_id: String,
-    pub user_id: Option<i64>,
-    pub customer_id: Option<String>,
-    pub customer_email: Option<common_utils::Email>,
-    pub customer_phone: Option<Secret<String>>,
-    pub status: CalidaPaymentStatus,
-    pub payment_provider: Option<String>,
-    pub payment_connector: Option<String>,
-    pub payment_method: Option<String>,
-    pub payment_method_type: Option<String>,
-    pub shop_name: Option<String>,
-    pub sender_name: Option<String>,
-    pub sender_email: Option<Secret<String, pii::EmailStrategy>>,
-    pub description: Option<String>,
-    pub amount: FloatMajorUnit,
-    pub currency: enums::Currency,
-    pub charged_amount: Option<FloatMajorUnit>,
-    pub charged_amount_currency: Option<String>,
-    pub charged_fx_amount: Option<FloatMajorUnit>,
-    pub charged_fx_amount_currency: Option<enums::Currency>,
-    pub is_underpaid: Option<bool>,
-    pub billing_amount: Option<FloatMajorUnit>,
-    pub billing_currency: Option<String>,
-    pub language: Option<String>,
-    pub ip_address: Option<Secret<String, pii::IpAddress>>,
-    pub first_name: Option<Secret<String>>,
-    pub last_name: Option<Secret<String>>,
-    pub billing_address_line1: Option<Secret<String>>,
-    pub billing_address_city: Option<Secret<String>>,
-    pub billing_address_postal_code: Option<Secret<String>>,
-    pub billing_address_country: Option<String>,
-    pub billing_address_country_code_iso: Option<enums::CountryAlpha2>,
-    pub shipping_address_country_code_iso: Option<enums::CountryAlpha2>,
-    pub success_url: Option<url::Url>,
-    pub failure_url: Option<url::Url>,
-    pub source: Option<String>,
-    pub bonus_code: Option<String>,
-    pub dob: Option<String>,
-    pub fees_amount: Option<f64>,
-    pub fx_margin_amount: Option<f64>,
-    pub fx_margin_percent: Option<f64>,
-    pub fees_percent: Option<f64>,
-    pub reseller_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -252,38 +212,6 @@ pub struct CalidaPaymentsResponse {
     pub payment_request_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CalidaSyncResponse {
-    pub id: Option<i64>,
-    pub order_id: String,
-    pub status: CalidaPaymentStatus,
-    pub amount: FloatMajorUnit,
-    pub currency: enums::Currency,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum CalidaPaymentStatus {
-    Pending,
-    PaymentInitiated,
-    ManualProcessing,
-    Failed,
-    Completed,
-}
-
-impl From<CalidaPaymentStatus> for AttemptStatus {
-    fn from(item: CalidaPaymentStatus) -> Self {
-        match item {
-            CalidaPaymentStatus::ManualProcessing => Self::Pending,
-            CalidaPaymentStatus::Pending | CalidaPaymentStatus::PaymentInitiated => {
-                Self::AuthenticationPending
-            }
-            CalidaPaymentStatus::Failed => Self::Failure,
-            CalidaPaymentStatus::Completed => Self::Charged,
-        }
-    }
-}
-
 // Response TryFrom implementations
 impl<F, T> TryFrom<ResponseRouterData<CalidaPaymentsResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
@@ -324,91 +252,9 @@ where
     }
 }
 
-impl<F> TryFrom<ResponseRouterData<CalidaSyncResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-    fn try_from(item: ResponseRouterData<CalidaSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        let status = AttemptStatus::from(response.status);
-        let response = if status == AttemptStatus::Failure {
-            Err(ErrorResponse {
-                code: NO_ERROR_CODE.to_string(),
-                message: NO_ERROR_MESSAGE.to_string(),
-                reason: Some(NO_ERROR_MESSAGE.to_string()),
-                attempt_status: Some(FlowStatus::Payment(status)),
-                connector_transaction_id: Some(response.order_id.clone()),
-                status_code: http_code,
-                network_advice_code: None,
-                network_decline_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            })
-        } else {
-            Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.order_id.clone()),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: http_code,
-                splits: None,
-                payment_account_reference: None,
-            })
-        };
-        Ok(Self {
-            response,
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data
-            },
-            ..router_data
-        })
-    }
-}
-
 // Error
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CalidaErrorResponse {
     pub message: String,
     pub context_data: std::collections::HashMap<String, Value>,
-}
-
-// Webhooks, metadata etc.
-pub fn sort_and_minify_json(value: &Value) -> Result<String, IntegrationError> {
-    fn sort_value(val: &Value) -> Value {
-        match val {
-            Value::Object(map) => {
-                let mut entries: Vec<_> = map.iter().collect();
-                entries.sort_by_key(|(k, _)| k.to_owned());
-
-                let sorted_map: Map<String, Value> = entries
-                    .into_iter()
-                    .map(|(k, v)| (k.clone(), sort_value(v)))
-                    .collect();
-
-                Value::Object(sorted_map)
-            }
-            Value::Array(arr) => Value::Array(arr.iter().map(sort_value).collect()),
-            _ => val.clone(),
-        }
-    }
-
-    let sorted_value = sort_value(value);
-    serde_json::to_string(&sorted_value).map_err(|_| {
-        IntegrationError::NotImplemented(
-            "webhook body decoding failed".to_string(),
-            Default::default(),
-        )
-    })
 }

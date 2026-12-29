@@ -176,6 +176,8 @@ impl
             // customer and store-for-later intent the Authorize does.
             customer: item.customer.clone(),
             setup_future_usage: item.setup_future_usage,
+            return_url: item.return_url.clone(),
+            description: item.description.clone(),
         }
     }
 }
@@ -439,6 +441,7 @@ impl
             is_overcapture_enabled: item.is_overcapture_enabled,
             enable_partial_authorization: item.enable_partial_authorization,
             connector_transaction_id: item.connector_transaction_id.clone(),
+            additional_connector_details: item.additional_connector_details.clone(),
             merchant_transaction_id: item.merchant_transaction_id.clone(),
             encoded_data: item.encoded_data.clone(),
             capture_method: item.capture_method,

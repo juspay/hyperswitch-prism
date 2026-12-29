@@ -35,6 +35,8 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
             .setWorldpayraft(WorldpayraftConfig.newBuilder()
                 .setLicense(SecretString.newBuilder().setValue("YOUR_LICENSE").build())
                 .setMerchantId(SecretString.newBuilder().setValue("YOUR_MERCHANT_ID").build())
+                .setStpBankId(SecretString.newBuilder().setValue("YOUR_STP_BANK_ID").build())
+                .setStpTerminalId(SecretString.newBuilder().setValue("YOUR_STP_TERMINAL_ID").build())
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -77,6 +79,7 @@ private fun buildCaptureRequest(connectorTransactionIdStr: String): PaymentServi
             minorAmount = 1000L
             currency = Currency.USD
         }
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -112,6 +115,7 @@ private fun buildRefundRequest(connectorTransactionIdStr: String): PaymentServic
                 cardNetwork = CardNetwork.VISA
             }
         }
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -132,6 +136,7 @@ private fun buildReverseRequest(connectorTransactionIdStr: String): PaymentServi
             }
         }
         captureMethod = CaptureMethod.MANUAL  // Original payment's capture method, not the reversal's disposition. Worldpay RAFT reverses MANUAL completions and AUTOMATIC purchases at different endpoints.
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"},\"original_authorized_amount\":{\"amount\":1000,\"currency\":\"USD\"},\"terminal_data\":{\"EntryMode\":\"KEYED\",\"POSConditionCode\":\"59\",\"TerminalEntryCap\":\"0\"},\"ecommerce_data\":{\"E-commerceIndicator\":\"07\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -143,6 +148,7 @@ private fun buildVoidRequest(connectorTransactionIdStr: String): PaymentServiceV
             minorAmount = 1000L
             currency = Currency.USD
         }
+        connectorFeatureDataBuilder.value = "{\"transaction_type\":\"credit\",\"reference_trace_numbers\":{\"authorization_number\":\"123456\",\"retrieval_ref_number\":\"123456789012\",\"system_trace_number\":\"000001\"}}"  // Connector-specific metadata for the transaction.
     }.build()
 }
 
@@ -370,9 +376,7 @@ fun recurringCharge(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val request = RecurringPaymentServiceChargeRequest.newBuilder().apply {
         connectorRecurringPaymentIdBuilder.apply {  // Reference to existing mandate.
             connectorMandateIdBuilder.apply {  // mandate_id sent by the connector.
-                connectorMandateIdBuilder.apply {
-                    connectorMandateId = "probe-mandate-123"
-                }
+                connectorMandateId = "probe-mandate-123"
             }
         }
         amountBuilder.apply {  // Amount Information.

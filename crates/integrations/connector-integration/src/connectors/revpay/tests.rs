@@ -550,20 +550,29 @@ fn card_type_serializes_to_appendix_h_codes() {
 
 #[test]
 fn issuer_country_maps_to_alpha3() {
-    // Gateway sample sends "MYS" (ISO 3166-1 alpha-3).
+    // The billing-address country is the primary source.
     assert_eq!(
-        issuer_country_alpha3(Some("mys"), None).as_deref(),
+        issuer_country_alpha3(Some(CountryAlpha2::MY), None).as_deref(),
         Some("MYS")
     );
     assert_eq!(
-        issuer_country_alpha3(None, Some(CountryAlpha2::MY)).as_deref(),
-        Some("MYS")
-    );
-    assert_eq!(
-        issuer_country_alpha3(Some("IN"), Some(CountryAlpha2::MY)).as_deref(),
+        issuer_country_alpha3(Some(CountryAlpha2::MY), Some("in")).as_deref(),
         Some("MYS"),
-        "a two-letter card country must fall back to billing"
+        "billing country wins over the card's issuing country"
     );
+    // Fallback is card_issuing_country_alpha2. A three-letter code is passed
+    // through uppercased (gateway sample sends "MYS"), a two-letter code is
+    // normalised to alpha-3.
+    assert_eq!(
+        issuer_country_alpha3(None, Some("mys")).as_deref(),
+        Some("MYS")
+    );
+    assert_eq!(
+        issuer_country_alpha3(None, Some("in")).as_deref(),
+        Some("IND")
+    );
+    assert_eq!(issuer_country_alpha3(None, Some("INDIA")), None);
+    assert_eq!(issuer_country_alpha3(None, Some("  ")), None);
     assert_eq!(issuer_country_alpha3(None, None), None);
 }
 

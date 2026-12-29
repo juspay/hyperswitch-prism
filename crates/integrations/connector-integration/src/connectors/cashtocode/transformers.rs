@@ -17,6 +17,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{connectors::cashtocode::CashtocodeRouterData, types::ResponseRouterData};
 
+mod common;
+mod webhooks;
+
+pub use common::*;
+pub use webhooks::*;
+
 #[derive(Default, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CashtocodePaymentsRequest {
@@ -133,16 +139,6 @@ pub struct CashtocodeAuthType {
     pub auths: HashMap<common_enums::Currency, CashtocodeAuth>,
 }
 
-#[derive(Default, Debug, Deserialize)]
-pub struct CashtocodeAuth {
-    pub password_classic: Option<Secret<String>>,
-    pub password_evoucher: Option<Secret<String>>,
-    pub username_classic: Option<Secret<String>>,
-    pub username_evoucher: Option<Secret<String>>,
-    pub merchant_id_classic: Option<Secret<String>>,
-    pub merchant_id_evoucher: Option<Secret<String>>,
-}
-
 impl TryFrom<&ConnectorSpecificConfig> for CashtocodeAuthType {
     type Error = Report<IntegrationError>; // Assuming ErrorStack is the appropriate error type
 
@@ -170,40 +166,6 @@ impl TryFrom<&ConnectorSpecificConfig> for CashtocodeAuthType {
     }
 }
 
-impl TryFrom<(&ConnectorSpecificConfig, &common_enums::Currency)> for CashtocodeAuth {
-    type Error = Report<IntegrationError>;
-
-    fn try_from(
-        value: (&ConnectorSpecificConfig, &common_enums::Currency),
-    ) -> Result<Self, Self::Error> {
-        let (auth_type, currency) = value;
-
-        match auth_type {
-            ConnectorSpecificConfig::Cashtocode { auth_key_map, .. } => {
-                let identity_auth_key =
-                    auth_key_map
-                        .get(currency)
-                        .ok_or(IntegrationError::CurrencyNotSupported {
-                            message: currency.to_string(),
-                            connector: "CashToCode",
-                            context: Default::default(),
-                        })?;
-
-                identity_auth_key
-                    .to_owned()
-                    .parse_value::<Self>("CashtocodeAuth")
-                    .change_context(IntegrationError::FailedToObtainAuthType {
-                        context: Default::default(),
-                    })
-            }
-            _ => Err(IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            }
-            .into()),
-        }
-    }
-}
-
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CashtocodePaymentStatus {
@@ -221,14 +183,6 @@ impl From<CashtocodePaymentStatus> for common_enums::AttemptStatus {
     }
 }
 
-#[derive(Debug, Deserialize, Clone, Serialize)]
-pub struct CashtocodeErrors {
-    pub message: String,
-    pub path: String,
-    #[serde(rename = "type")]
-    pub event_type: String,
-}
-
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum CashtocodePaymentsResponse {
@@ -240,13 +194,6 @@ pub enum CashtocodePaymentsResponse {
 #[serde(rename_all = "camelCase")]
 pub struct CashtocodePaymentsResponseData {
     pub pay_url: url::Url,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CashtocodePaymentsSyncResponse {
-    pub transaction_id: String,
-    pub amount: FloatMajorUnit,
 }
 
 fn get_redirect_form_data(
@@ -354,13 +301,6 @@ impl<
             ..router_data
         })
     }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct CashtocodeErrorResponse {
-    pub error: serde_json::Value,
-    pub error_description: String,
-    pub errors: Option<Vec<CashtocodeErrors>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,0 +1,8 @@
+{
+  "reason": "requested_by_customer",
+  "refund_type": "instant",
+  "metadata": {
+    "test_suite": "ucs_e2e",
+    "refund_journey": "standard"
+  }
+}

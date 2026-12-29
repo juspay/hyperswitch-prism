@@ -2,6 +2,8 @@
   "connector": "reddot",
   "supported_suites": [
     "PaymentService/Authorize",
+    "PaymentService/Capture",
+    "PaymentService/Void",
     "PaymentService/Get",
     "PaymentService/Refund",
     "RefundService/Get",
@@ -12,11 +14,8 @@
   ],
   "unsupported_scenarios": {
     "PaymentService/Authorize": {
-      "no3ds_manual_capture_incremental_auth": "reddot only implements payment_type = \"S\" (auto-capture); the connector rejects capture_method MANUAL with CaptureMethodNotSupported (reddot/transformers.rs:379-394), and incremental authorization is not supported by RDP's SOP redirect flow at all.",
-      "no3ds_fail_payment": "RDP's SOP initiate call does not validate the card: any card (including the decline card 4000000000000002) returns response_code \"0\" and an AUTHENTICATION_PENDING redirect. The decline only happens after the customer pays on the RDP hosted page, which the harness cannot drive, so no error response can ever be observed at authorize time.",
-      "no3ds_manual_capture_credit_card": "Manual capture is unsupported; RedDot only implements automatic sale payments and rejects manual capture.",
-      "no3ds_manual_capture_debit_card": "Manual capture is unsupported; RedDot only implements automatic sale payments and rejects manual capture.",
-      "threeds_manual_capture_credit_card": "Manual capture is unsupported; RedDot only implements automatic sale payments and rejects manual capture."
+      "no3ds_manual_capture_incremental_auth": "RedDot supports one capture per authorization. Incremental authorization is unsupported.",
+      "no3ds_fail_payment": "RDP's SOP initiate call does not validate the card: any card (including the decline card 4000000000000002) returns response_code \"0\" and an AUTHENTICATION_PENDING redirect. The decline only happens after the customer pays on the RDP hosted page, which the harness cannot drive, so no error response can ever be observed at authorize time."
     },
     "PaymentService/Get": {
       "sync_payment": "reddot is a hosted-redirect (SOP) flow: authorize ends AUTHENTICATION_PENDING and the customer must pay on the RDP hosted page, which the harness cannot drive (the sandbox page reports \"session not found\" even for fresh payment links). PSync on an unpaid session deterministically returns RDP -1009 (\"The transaction has not been paid or it has been expired\") mapped to AUTHENTICATION_FAILED, so no terminal/success status can be observed.",

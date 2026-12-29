@@ -19,16 +19,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::{connectors::powertranz::PowertranzRouterData, types::ResponseRouterData};
 
-// PowerTranz rejects TransactionIdentifier values that are not UUID-shaped
-// (ISO error code 38). When the hyperswitch `connector_request_reference_id`
-// already parses as a UUID we forward it so retries are idempotent at the
-// PowerTranz level; otherwise we fall back to a freshly-minted v4 UUID.
-fn powertranz_transaction_identifier(reference_id: &str) -> String {
-    match uuid::Uuid::parse_str(reference_id) {
-        Ok(u) => u.to_string(),
-        Err(_) => common_utils::fp_utils::generate_uuid_v4(),
-    }
-}
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+mod utils;
+mod void;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+pub use rsync::*;
+pub use utils::*;
+pub use void::*;
 
 // ============================================================================
 // Auth Types
@@ -61,266 +64,18 @@ impl TryFrom<&ConnectorSpecificConfig> for PowertranzAuthType {
     }
 }
 
-// ============================================================================
-// Payment Request Types
-// ============================================================================
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzPaymentsRequest<T: PaymentMethodDataTypes> {
-    pub transaction_identifier: String,
-    pub total_amount: FloatMajorUnit,
-    pub currency_code: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub three_d_secure: Option<bool>,
-    pub source: PowertranzSource<T>,
-    pub order_identifier: String,
-    pub extended_data: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzSource<T: PaymentMethodDataTypes> {
-    pub cardholder_name: Secret<String>,
-    pub card_pan: RawCardNumber<T>,
-    pub card_cvv: Secret<String>,
-    pub card_expiration: Secret<String>,
-}
-
-// Type definition for Capture, Void, Refund Request
-#[derive(Default, Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzBaseRequest {
-    pub transaction_identifier: String,
-    pub total_amount: Option<FloatMajorUnit>,
-    pub refund: Option<bool>,
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PowertranzCaptureRequest {
     #[serde(flatten)]
     pub base: PowertranzBaseRequest,
 }
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzVoidRequest {
-    #[serde(flatten)]
-    pub base: PowertranzBaseRequest,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzRefundRequest {
-    #[serde(flatten)]
-    pub base: PowertranzBaseRequest,
-}
-
-// ============================================================================
-// Payment Response Types
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzPaymentsResponse {
-    pub transaction_type: u8,
-    /// Approved field is present in authorize/capture/void responses but not in sync responses
-    #[serde(default)]
-    pub approved: Option<bool>,
-    pub transaction_identifier: String,
-    #[serde(rename = "IsoResponseCode")]
-    pub iso_response_code: String,
-    pub response_message: String,
-    /// Authorization code (present in sync responses)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub authorization_code: Option<String>,
-    /// RRN - Retrieval Reference Number (present in sync responses)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rrn: Option<String>,
-    pub errors: Option<Vec<PowertranzError>>,
-}
-
-pub type PowertranzPaymentsSyncResponse = PowertranzPaymentsResponse;
 pub type PowertranzCaptureResponse = PowertranzPaymentsResponse;
-pub type PowertranzVoidResponse = PowertranzPaymentsResponse;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzRefundResponse {
-    pub transaction_type: u8,
-    /// Approved field is present in refund responses but not in sync responses
-    #[serde(default)]
-    pub approved: Option<bool>,
-    pub transaction_identifier: String,
-    #[serde(rename = "IsoResponseCode")]
-    pub iso_response_code: String,
-    pub response_message: String,
-    pub errors: Option<Vec<PowertranzError>>,
-}
-
-pub type PowertranzRSyncResponse = PowertranzRefundResponse;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PowertranzError {
-    pub code: String,
-    pub message: String,
-}
-
-// ============================================================================
-// Error Response Types
-// ============================================================================
-
-/// PowerTranz ISO response codes that indicate success
-/// Reference: Hyperswitch powertranz implementation
-const ISO_SUCCESS_CODES: [&str; 7] = [
-    "00",  // Approved or completed successfully
-    "3D0", // 3D Secure authentication successful
-    "3D1", // 3D Secure authentication attempted
-    "HP0", // HostedPay success
-    "TK0", // Token success
-    "SP4", // Split payment success
-    "FC0", // Fraud check success
-];
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PowertranzErrorResponse {
     pub errors: Vec<PowertranzError>,
-}
-
-/// Determine payment status from PowerTranz response
-///
-/// Maps PowerTranz transaction type and approval status to payment status
-/// Transaction types:
-/// 1 = Auth, 2 = Sale, 3 = Capture, 4 = Void, 5 = Refund
-fn get_payment_status(
-    transaction_type: u8,
-    approved: Option<bool>,
-    iso_response_code: &str,
-) -> enums::AttemptStatus {
-    use enums::AttemptStatus;
-
-    // Determine if transaction is approved
-    let is_approved = approved.unwrap_or_else(|| ISO_SUCCESS_CODES.contains(&iso_response_code));
-
-    // Check if this is a 3DS flow
-    let is_3ds = iso_response_code.starts_with("3D");
-
-    match transaction_type {
-        // Auth
-        1 => match is_approved {
-            true => AttemptStatus::Authorized,
-            false => match is_3ds {
-                true => AttemptStatus::AuthenticationPending,
-                false => AttemptStatus::Failure,
-            },
-        },
-        // Sale
-        2 => match is_approved {
-            true => AttemptStatus::Charged,
-            false => match is_3ds {
-                true => AttemptStatus::AuthenticationPending,
-                false => AttemptStatus::Failure,
-            },
-        },
-        // Capture
-        3 => match is_approved {
-            true => AttemptStatus::Charged,
-            false => AttemptStatus::Failure,
-        },
-        // Void
-        4 => match is_approved {
-            true => AttemptStatus::Voided,
-            false => AttemptStatus::VoidFailed,
-        },
-        // Refund
-        5 => match is_approved {
-            true => AttemptStatus::AutoRefunded,
-            false => AttemptStatus::Failure,
-        },
-        // Risk Management or other
-        _ => match is_approved {
-            true => AttemptStatus::Pending,
-            false => AttemptStatus::Failure,
-        },
-    }
-}
-
-pub fn build_powertranz_error_response(
-    errors: &Option<Vec<PowertranzError>>,
-    iso_response_code: &str,
-    response_message: &str,
-    status_code: u16,
-) -> domain_types::router_data::ErrorResponse {
-    use common_utils::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
-
-    if let Some(errors) = errors {
-        if !errors.is_empty() {
-            let first_error = errors.first();
-            return domain_types::router_data::ErrorResponse {
-                status_code,
-                code: first_error
-                    .map(|e| e.code.clone())
-                    .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
-                message: first_error
-                    .map(|e| e.message.clone())
-                    .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-                reason: Some(
-                    errors
-                        .iter()
-                        .map(|error| format!("{} : {}", error.code, error.message))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-                attempt_status: None,
-                connector_transaction_id: None,
-                network_decline_code: None,
-                network_advice_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            };
-        }
-    }
-
-    // ISO Error Case
-    if !ISO_SUCCESS_CODES.contains(&iso_response_code) {
-        return domain_types::router_data::ErrorResponse {
-            status_code,
-            code: iso_response_code.to_string(),
-            message: response_message.to_string(),
-            reason: Some(response_message.to_string()),
-            attempt_status: None,
-            connector_transaction_id: None,
-            network_decline_code: None,
-            network_advice_code: None,
-            network_error_message: None,
-            typed_connector_response: None,
-            raw_connector_response: None,
-            raw_connector_request: None,
-            typed_connector_request: None,
-        };
-    }
-
-    domain_types::router_data::ErrorResponse {
-        status_code,
-        code: NO_ERROR_CODE.to_string(),
-        message: NO_ERROR_MESSAGE.to_string(),
-        reason: None, // or Some("Success".into())
-        attempt_status: None,
-        connector_transaction_id: None,
-        network_decline_code: None,
-        network_advice_code: None,
-        network_error_message: None,
-        typed_connector_response: None,
-        raw_connector_response: None,
-        raw_connector_request: None,
-        typed_connector_request: None,
-    }
 }
 
 // ============================================================================
@@ -456,87 +211,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        PowertranzRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Void,
-                PaymentFlowData,
-                PaymentVoidData,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    > for PowertranzVoidRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: PowertranzRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Void,
-                PaymentFlowData,
-                PaymentVoidData,
-                PaymentsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            base: PowertranzBaseRequest {
-                transaction_identifier: item.router_data.request.connector_transaction_id.clone(),
-                total_amount: None,
-                refund: None,
-            },
-        })
-    }
-}
-
-impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<
-        PowertranzRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Refund,
-                RefundFlowData,
-                RefundsData,
-                RefundsResponseData,
-            >,
-            T,
-        >,
-    > for PowertranzRefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        item: PowertranzRouterData<
-            RouterDataV2<
-                domain_types::connector_flow::Refund,
-                RefundFlowData,
-                RefundsData,
-                RefundsResponseData,
-            >,
-            T,
-        >,
-    ) -> Result<Self, Self::Error> {
-        let request_data = &item.router_data.request;
-        let amount = item
-            .connector
-            .amount_converter
-            .convert(&request_data.refund_money)
-            .change_context(IntegrationError::RequestEncodingFailed {
-                context: Default::default(),
-            })?;
-
-        Ok(Self {
-            base: PowertranzBaseRequest {
-                transaction_identifier: request_data.connector_transaction_id.clone(),
-                total_amount: Some(amount),
-                refund: Some(true),
-            },
-        })
-    }
-}
-
 // ============================================================================
 // Response Transformers
 // ============================================================================
@@ -548,50 +222,6 @@ impl<T: PaymentMethodDataTypes, F> TryFrom<ResponseRouterData<PowertranzPayments
 
     fn try_from(
         item: ResponseRouterData<PowertranzPaymentsResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-
-        // Determine payment status from transaction type and ISO code
-        let status = get_payment_status(
-            response.transaction_type,
-            response.approved,
-            &response.iso_response_code,
-        );
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.transaction_identifier),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data
-            },
-            ..router_data
-        })
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<PowertranzPaymentsSyncResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PowertranzPaymentsSyncResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let ResponseRouterData {
             response,
@@ -668,120 +298,6 @@ impl<F> TryFrom<ResponseRouterData<PowertranzCaptureResponse, Self>>
                 status,
                 ..router_data.resource_common_data
             },
-            ..router_data
-        })
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<PowertranzVoidResponse, Self>>
-    for RouterDataV2<F, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PowertranzVoidResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-
-        // Determine payment status
-        let status = get_payment_status(
-            response.transaction_type,
-            response.approved,
-            &response.iso_response_code,
-        );
-
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(response.transaction_identifier),
-                redirection_data: None,
-                mandate_reference: None,
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                status_code: http_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..router_data.resource_common_data
-            },
-            ..router_data
-        })
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<PowertranzRefundResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PowertranzRefundResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        // Determine approval status: use approved field if present, otherwise check ISO code
-        let is_approved = response
-            .approved
-            .unwrap_or_else(|| ISO_SUCCESS_CODES.contains(&response.iso_response_code.as_str()));
-        let refund_status = if is_approved {
-            enums::RefundStatus::Success
-        } else {
-            enums::RefundStatus::Failure
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.transaction_identifier.clone(),
-                refund_status,
-                status_code: http_code,
-                acquirer_reference_number: None,
-            }),
-            ..router_data
-        })
-    }
-}
-
-impl<F> TryFrom<ResponseRouterData<PowertranzRSyncResponse, Self>>
-    for RouterDataV2<F, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = error_stack::Report<ConnectorError>;
-
-    fn try_from(
-        item: ResponseRouterData<PowertranzRSyncResponse, Self>,
-    ) -> Result<Self, Self::Error> {
-        let ResponseRouterData {
-            response,
-            router_data,
-            http_code,
-        } = item;
-        // Determine approval status: use approved field if present, otherwise check ISO code
-        let is_approved = response
-            .approved
-            .unwrap_or_else(|| ISO_SUCCESS_CODES.contains(&response.iso_response_code.as_str()));
-        let refund_status = if is_approved {
-            enums::RefundStatus::Success
-        } else {
-            enums::RefundStatus::Failure
-        };
-
-        Ok(Self {
-            response: Ok(RefundsResponseData {
-                connector_refund_id: response.transaction_identifier.clone(),
-                refund_status,
-                status_code: http_code,
-                acquirer_reference_number: None,
-            }),
             ..router_data
         })
     }

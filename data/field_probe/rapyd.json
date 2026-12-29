@@ -256,7 +256,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: payment_method. The payment method is not supported by Rapyd"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -923,7 +923,6 @@
             "access_key": "probe_key",
             "content-type": "application/json",
             "salt": "probeSaltVal0001",
-            "signature": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "timestamp": "0000000000",
             "via": "HyperSwitch"
           },
