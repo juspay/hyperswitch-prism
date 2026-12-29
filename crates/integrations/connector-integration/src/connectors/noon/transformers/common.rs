@@ -735,6 +735,15 @@ pub(crate) fn map_noon_payments_response(
     flow_data: &PaymentFlowData,
     http_code: u16,
 ) -> NoonPaymentsResponseOutcome {
+    map_noon_payments_response_for_flow(result, flow_data, http_code, false)
+}
+
+fn map_noon_payments_response_for_flow(
+    result: NoonPaymentsResponseResult,
+    flow_data: &PaymentFlowData,
+    http_code: u16,
+    is_capture: bool,
+) -> NoonPaymentsResponseOutcome {
     let connector_response = build_noon_connector_response(&result, flow_data);
     let amount_captured = noon_amount_captured(&result.order, flow_data, http_code);
     let NoonPaymentsResponseResult {
@@ -744,11 +753,25 @@ pub(crate) fn map_noon_payments_response(
         transaction,
         avs: _,
     } = result;
-    let status = get_payment_status(order.status, flow_data.status);
+    let is_capture_reversal = is_capture
+        && matches!(
+            order.status,
+            NoonPaymentStatus::Reversed | NoonPaymentStatus::PartiallyReversed
+        );
+    let status = if is_capture_reversal {
+        AttemptStatus::CaptureFailed
+    } else {
+        get_payment_status(order.status, flow_data.status)
+    };
     let connector_transaction_id = order.id.to_string();
 
     let response = match status {
-        AttemptStatus::Failure | AttemptStatus::AuthenticationFailed => {
+        _ if is_capture_reversal
+            || matches!(
+                status,
+                AttemptStatus::Failure | AttemptStatus::AuthenticationFailed
+            ) =>
+        {
             let (network_advice_code, network_error_message) = transaction
                 .map(|transaction| (transaction.advice_code, transaction.raw_external_message))
                 .unwrap_or((None, None));
@@ -850,28 +873,64 @@ impl<F, T> TryFrom<ResponseRouterData<NoonPaymentsResponse, Self>>
 {
     type Error = error_stack::Report<ConnectorError>;
     fn try_from(item: ResponseRouterData<NoonPaymentsResponse, Self>) -> Result<Self, Self::Error> {
-        let NoonPaymentsResponseOutcome {
-            status,
-            response,
-            connector_response,
-            amount_captured,
-        } = map_noon_payments_response(
-            item.response.result,
-            &item.router_data.resource_common_data,
+        Ok(convert_noon_payments_response(
+            item.response,
+            item.router_data,
             item.http_code,
-        );
-        let resource_common_data = item.router_data.resource_common_data;
-        Ok(Self {
-            resource_common_data: PaymentFlowData {
-                status,
-                connector_response: connector_response
-                    .or(resource_common_data.connector_response.clone()),
-                captured_money: amount_captured.or(resource_common_data.captured_money.clone()),
-                ..resource_common_data
-            },
-            response,
-            ..item.router_data
-        })
+            false,
+        ))
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct NoonPaymentsCaptureResponse(NoonPaymentsResponse);
+
+impl TryFrom<ResponseRouterData<NoonPaymentsCaptureResponse, Self>>
+    for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<NoonPaymentsCaptureResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        Ok(convert_noon_payments_response(
+            item.response.0,
+            item.router_data,
+            item.http_code,
+            true,
+        ))
+    }
+}
+
+fn convert_noon_payments_response<F, T>(
+    response: NoonPaymentsResponse,
+    router_data: RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>,
+    http_code: u16,
+    is_capture: bool,
+) -> RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData> {
+    let NoonPaymentsResponseOutcome {
+        status,
+        response,
+        connector_response,
+        amount_captured,
+    } = map_noon_payments_response_for_flow(
+        response.result,
+        &router_data.resource_common_data,
+        http_code,
+        is_capture,
+    );
+    let resource_common_data = router_data.resource_common_data;
+    RouterDataV2 {
+        resource_common_data: PaymentFlowData {
+            status,
+            connector_response: connector_response
+                .or(resource_common_data.connector_response.clone()),
+            captured_money: amount_captured.or(resource_common_data.captured_money.clone()),
+            ..resource_common_data
+        },
+        response,
+        ..router_data
     }
 }
 

@@ -137,3 +137,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         Self::try_from(&item.router_data)
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Celero<T>,
+    flow: Void,
+    source: CeleroResponseStatus,
+    mapping: |_status| {
+        CeleroResponseStatus::Success => success(Voided),
+        CeleroResponseStatus::Error => failure(VoidFailed),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: CeleroVoidResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.status.clone()) },
+    },
+}

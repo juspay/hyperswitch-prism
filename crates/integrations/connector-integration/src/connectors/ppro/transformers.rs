@@ -3,19 +3,19 @@ use common_utils::consts;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-use super::PproRouterData;
+use super::{Ppro, PproRouterData};
 use crate::types::ResponseRouterData;
 use crate::utils::GetOptionalPaymentMethodType;
 use domain_types::errors::{
     ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError,
 };
 use domain_types::{
-    connector_flow::{Capture, RSync, Refund, RepeatPayment, SetupMandate, Void},
+    connector_flow::{Capture, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void},
     connector_types::{
         EventType, MandateReference, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
-        PaymentsCaptureData, PaymentsResponseData, RawConnectorStatus, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
-        SetupMandateRequestData,
+        PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RawConnectorStatus,
+        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
+        ResponseId, SetupMandateRequestData,
     },
     mandates::MandateDataType,
     payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
@@ -796,6 +796,34 @@ pub(crate) fn get_ppro_signature_elements_from_header(
     Ok(signature_elements)
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: PSync,
+    source: PproPaymentStatus,
+    mapping: |_status| {
+        PproPaymentStatus::AuthorizationProcessing => non_terminal(Pending),
+        PproPaymentStatus::AuthenticationPending => non_terminal(AuthenticationPending),
+        PproPaymentStatus::AuthorizationAsync
+        | PproPaymentStatus::CapturePending
+        | PproPaymentStatus::CaptureProcessing => non_terminal(Authorized),
+        PproPaymentStatus::Captured
+        | PproPaymentStatus::Success
+        | PproPaymentStatus::RefundSettled
+        | PproPaymentStatus::Refunded => success(Charged),
+        PproPaymentStatus::Failed
+        | PproPaymentStatus::Discarded
+        | PproPaymentStatus::Rejected
+        | PproPaymentStatus::Declined => failure(Failure),
+        PproPaymentStatus::Voided => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: PproPSyncResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl<F, Req, T> TryFrom<ResponseRouterData<PproPaymentsResponse, PproRouterData<Self, T>>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where
@@ -1548,6 +1576,24 @@ fn sanitize_merchant_consumer_reference(customer_id: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric() || "@$%&*-+/.,".contains(*c))
         .take(50)
         .collect()
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: SetupMandate,
+    source: PproAgreementStatus,
+    mapping: |_status| {
+        PproAgreementStatus::Active => success(Charged),
+        PproAgreementStatus::AuthenticationPending
+        | PproAgreementStatus::Initializing => non_terminal(AuthenticationPending),
+        PproAgreementStatus::Failed | PproAgreementStatus::Revoked => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: PproAgreementResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 /// TryFrom to convert a PPRO Agreement response into the RouterDataV2 for SetupMandate.

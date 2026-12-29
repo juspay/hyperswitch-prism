@@ -1,4 +1,29 @@
+use domain_types::connector_flow::PSync;
+
 use super::*;
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    flow: PSync,
+    source: GivepaymentsPaymentProcessingState,
+    mapping: |_status| {
+        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
+        GivepaymentsPaymentProcessingState::Voided => success(Voided),
+        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
+        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Captured => success(Charged),
+        GivepaymentsPaymentProcessingState::Settled => success(Charged),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: GivepaymentsPaymentResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
+}
 
 impl<F> TryFrom<ResponseRouterData<GivepaymentsPaymentResponseData, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>

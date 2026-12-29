@@ -43,3 +43,21 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         })
     }
 }
+
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::super::Betterpayment<T>,
+    flow: Refund,
+    source: BetterpaymentRefundStatus,
+    mapping: |_status| {
+        BetterpaymentRefundStatus::Started => non_terminal(Pending),
+        BetterpaymentRefundStatus::Successful => success(Success),
+        BetterpaymentRefundStatus::Error => failure(Failure),
+        BetterpaymentRefundStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: BetterpaymentRefundResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.status) },
+    },
+}

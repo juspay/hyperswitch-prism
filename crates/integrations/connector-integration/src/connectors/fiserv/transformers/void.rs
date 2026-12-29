@@ -71,7 +71,10 @@ impl<F> TryFrom<ResponseRouterData<FiservVoidResponse, Self>>
         } = item;
 
         let gateway_resp = &response.gateway_response;
-        let status = enums::AttemptStatus::from(gateway_resp.transaction_state.clone());
+        let status = match enums::AttemptStatus::from(gateway_resp.transaction_state.clone()) {
+            enums::AttemptStatus::Charged => enums::AttemptStatus::VoidFailed,
+            status => status,
+        };
 
         // Update the status in router_data
         let mut router_data_out = router_data;
@@ -103,7 +106,10 @@ impl<F> TryFrom<ResponseRouterData<FiservVoidResponse, Self>>
             payment_account_reference: None,
         };
 
-        if status == enums::AttemptStatus::Failure {
+        if matches!(
+            status,
+            enums::AttemptStatus::Failure | enums::AttemptStatus::VoidFailed
+        ) {
             router_data_out.response = Err(ErrorResponse {
                 code: gateway_resp
                     .transaction_processing_details

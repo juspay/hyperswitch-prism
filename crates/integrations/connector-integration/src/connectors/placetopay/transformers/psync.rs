@@ -39,3 +39,24 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         })
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Placetopay<T>,
+    flow: PSync,
+    source: PlacetopayTransactionStatus,
+    mapping: |_status| {
+        PlacetopayTransactionStatus::Approved | PlacetopayTransactionStatus::Ok => success(Charged),
+        PlacetopayTransactionStatus::Failed
+        | PlacetopayTransactionStatus::Rejected
+        | PlacetopayTransactionStatus::Error => failure(Failure),
+        PlacetopayTransactionStatus::Pending
+        | PlacetopayTransactionStatus::PendingValidation
+        | PlacetopayTransactionStatus::PendingProcess => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: PlacetopayPaymentsResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.status.clone()) },
+    },
+}

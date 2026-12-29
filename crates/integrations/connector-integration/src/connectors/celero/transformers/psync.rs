@@ -176,3 +176,33 @@ impl TryFrom<ResponseRouterData<CeleroSyncResponse, Self>>
         })
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Celero<T>,
+    flow: PSync,
+    source: CeleroTransactionStatus,
+    mapping: |_status| {
+        CeleroTransactionStatus::Settled => success(Charged),
+        CeleroTransactionStatus::Declined => failure(Failure),
+        CeleroTransactionStatus::Approved => non_terminal(Authorized),
+        CeleroTransactionStatus::Error => failure(Failure),
+        CeleroTransactionStatus::Pending => non_terminal(Pending),
+        CeleroTransactionStatus::PendingSettlement => non_terminal(Pending),
+        CeleroTransactionStatus::Voided => success(Voided),
+        CeleroTransactionStatus::Reversed => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: CeleroSyncResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(match response.status {
+            CeleroResponseStatus::Success => response
+                .data
+                .first()
+                .map_or(CeleroTransactionStatus::Error, |transaction| {
+                    transaction.status
+                }),
+            CeleroResponseStatus::Error => CeleroTransactionStatus::Error,
+        }) },
+    },
+}

@@ -23,6 +23,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    flow: Void,
+    source: responses::PayloadPaymentStatus,
+    mapping: |_status| {
+        responses::PayloadPaymentStatus::Voided => success(Voided),
+        responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
+        responses::PayloadPaymentStatus::Authorized | responses::PayloadPaymentStatus::Processed => failure(VoidFailed),
+        responses::PayloadPaymentStatus::Declined | responses::PayloadPaymentStatus::Rejected => failure(Failure),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: PayloadPaymentsResponse,
+        source: |_common, _request, response, _http_status_code| {
+            let PayloadPaymentsResponse::PayloadCardsResponse(data) = response;
+            Ok(data.status)
+        },
+    },
+}
+
 // Void response
 impl TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
@@ -32,11 +53,13 @@ impl TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<PayloadPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        Ok(handle_payment_response(
+        let status = item.router_data.resource_common_data.status;
+        Ok(handle_payment_response_with_status(
             item.response,
             item.router_data,
             item.http_code,
             false,
+            status,
         ))
     }
 }

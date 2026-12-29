@@ -45,3 +45,23 @@ impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
     }
 }
 pub type MolliePSyncResponse = MolliePaymentsResponse;
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Mollie<T>,
+    flow: PSync,
+    source: MolliePaymentStatus,
+    mapping: |_status| {
+        MolliePaymentStatus::Authorized => non_terminal(Authorized),
+        MolliePaymentStatus::Failed | MolliePaymentStatus::Expired => failure(Failure),
+        MolliePaymentStatus::Open => non_terminal(AuthenticationPending),
+        MolliePaymentStatus::Pending => non_terminal(Pending),
+        MolliePaymentStatus::Paid => success(Charged),
+        MolliePaymentStatus::Canceled => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: MolliePaymentsResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}

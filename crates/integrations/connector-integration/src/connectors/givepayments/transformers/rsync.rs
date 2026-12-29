@@ -1,5 +1,28 @@
 use super::*;
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    flow: RSync,
+    source: GivepaymentsRefundProcessingState,
+    mapping: |_status| {
+        GivepaymentsRefundProcessingState::Created => non_terminal(Pending),
+        GivepaymentsRefundProcessingState::Pending => non_terminal(Pending),
+        GivepaymentsRefundProcessingState::Failed => failure(Failure),
+        GivepaymentsRefundProcessingState::Declined => failure(Failure),
+        GivepaymentsRefundProcessingState::Canceled => failure(Failure),
+        GivepaymentsRefundProcessingState::Approved => success(Success),
+        GivepaymentsRefundProcessingState::Settled => success(Success),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: GivepaymentsRefundResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
+}
+
 impl TryFrom<ResponseRouterData<GivepaymentsRefundResponseData, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {

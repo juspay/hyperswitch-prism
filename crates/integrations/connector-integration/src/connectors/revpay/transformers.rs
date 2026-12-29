@@ -1367,6 +1367,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Revpay<T>,
+    flow: PSync,
+    source: RevpayResponseCode,
+    mapping: |_code| {
+        RevpayResponseCode::Success => success(Charged),
+        RevpayResponseCode::RedirectRequired | RevpayResponseCode::PendingAuthorization => non_terminal(Pending),
+        code if code.is_inquiry_request_error() => non_terminal(Pending),
+        RevpayResponseCode::TransactionNotFound | RevpayResponseCode::Unknown(_) => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: RevpayPSyncResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.response_code.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<RevpayPSyncResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -1705,6 +1723,22 @@ fn verify_refund_response_signature(
     Ok(())
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Revpay<T>,
+    flow: Refund,
+    source: RevpayResponseCode,
+    mapping: |_code| {
+        RevpayResponseCode::Success => success(Success),
+        RevpayResponseCode::RedirectRequired | RevpayResponseCode::PendingAuthorization | RevpayResponseCode::TransactionNotFound | RevpayResponseCode::Unknown(_) => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: RevpayRefundResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.response_code.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<RevpayRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {
@@ -1957,6 +1991,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         Self::from_router_data(&wrapper.router_data, wrapper.connector.amount_converter)
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Revpay<T>,
+    flow: RSync,
+    source: RevpayResponseCode,
+    mapping: |_code| {
+        RevpayResponseCode::Success => success(Success),
+        RevpayResponseCode::RedirectRequired | RevpayResponseCode::PendingAuthorization => non_terminal(Pending),
+        code if code.is_inquiry_request_error() => non_terminal(Pending),
+        RevpayResponseCode::TransactionNotFound | RevpayResponseCode::Unknown(_) => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: RevpayRSyncResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.response_code.clone()),
+    },
 }
 
 impl TryFrom<ResponseRouterData<RevpayRSyncResponse, Self>>

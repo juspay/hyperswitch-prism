@@ -1058,13 +1058,23 @@ impl<F, T> TryFrom<ResponseRouterData<BraintreeCaptureResponse, Self>>
         match item.response {
             BraintreeCaptureResponse::SuccessResponse(capture_data) => {
                 let transaction_data = capture_data.data.capture_transaction.transaction;
-                let status = enums::AttemptStatus::from(transaction_data.status.clone());
+                let original_status = enums::AttemptStatus::from(transaction_data.status.clone());
+                let status = if original_status == enums::AttemptStatus::Voided {
+                    enums::AttemptStatus::CaptureFailed
+                } else {
+                    original_status
+                };
                 let response = if domain_types::utils::is_payment_failure(status) {
-                    Err(create_failure_error_response(
+                    let mut error = create_failure_error_response(
                         transaction_data.status,
                         Some(transaction_data.id),
                         item.http_code,
-                    ))
+                    );
+                    if status != original_status {
+                        error.attempt_status =
+                            Some(domain_types::router_data::FlowStatus::Payment(status));
+                    }
+                    Err(error)
                 } else {
                     Ok(PaymentsResponseData::TransactionResponse {
                         resource_id: ResponseId::ConnectorTransactionId(transaction_data.id),
@@ -2154,4 +2164,25 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    flow: SetupMandate,
+    source: bool,
+    mapping: |status| {
+        true => success(Charged),
+        false => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: BraintreeSetupMandateResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                BraintreeSetupMandateResponse::TokenResponse(_) => true,
+                BraintreeSetupMandateResponse::ErrorResponse(_) => false,
+            })
+        },
+    },
 }

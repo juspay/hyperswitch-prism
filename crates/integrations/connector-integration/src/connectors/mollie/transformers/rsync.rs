@@ -19,3 +19,20 @@ impl TryFrom<ResponseRouterData<MollieRefundResponse, Self>>
     }
 }
 pub type MollieRSyncResponse = MollieRefundResponse;
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Mollie<T>,
+    flow: RSync,
+    source: MollieRefundStatus,
+    mapping: |_status| {
+        MollieRefundStatus::Queued | MollieRefundStatus::Pending | MollieRefundStatus::Processing => non_terminal(Pending),
+        MollieRefundStatus::Refunded => success(Success),
+        MollieRefundStatus::Failed | MollieRefundStatus::Canceled => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: MollieRefundResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}

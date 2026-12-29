@@ -1,5 +1,23 @@
 use super::*;
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payhound<T>,
+    flow: PSync,
+    source: PayhoundInvoiceStatus,
+    mapping: |_status| {
+        PayhoundInvoiceStatus::Completed | PayhoundInvoiceStatus::Overpaid => success(Charged),
+        PayhoundInvoiceStatus::Pending => non_terminal(AuthenticationPending),
+        PayhoundInvoiceStatus::Underpaid | PayhoundInvoiceStatus::Unknown => non_terminal(Pending),
+        PayhoundInvoiceStatus::Aborted | PayhoundInvoiceStatus::Timeout => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: PayhoundInvoiceResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status),
+    },
+}
+
 impl<F> TryFrom<ResponseRouterData<PayhoundInvoiceResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {

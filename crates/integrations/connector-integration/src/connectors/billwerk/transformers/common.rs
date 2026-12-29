@@ -1,4 +1,6 @@
 use super::*;
+use common_enums::AttemptStatus;
+use domain_types::router_data::FlowStatus;
 
 #[derive(Debug, Clone)]
 pub struct BillwerkAuthType {
@@ -31,7 +33,7 @@ pub struct BillwerkCustomerObject {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BillwerkPaymentsResponse {
-    state: BillwerkPaymentState,
+    pub(super) state: BillwerkPaymentState,
     handle: String,
     error: Option<String>,
     error_state: Option<String>,
@@ -52,7 +54,40 @@ pub struct RefundResponse {
     pub(super) state: RefundState,
 }
 
-impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
+trait BillwerkPaymentFlow {
+    fn correction(_status: AttemptStatus) -> Option<AttemptStatus> {
+        None
+    }
+}
+
+impl BillwerkPaymentFlow for Authorize {}
+impl BillwerkPaymentFlow for PSync {}
+impl BillwerkPaymentFlow for RepeatPayment {}
+
+impl BillwerkPaymentFlow for Capture {
+    fn correction(status: AttemptStatus) -> Option<AttemptStatus> {
+        (status == AttemptStatus::Voided).then_some(AttemptStatus::CaptureFailed)
+    }
+}
+
+impl BillwerkPaymentFlow for Void {
+    fn correction(status: AttemptStatus) -> Option<AttemptStatus> {
+        matches!(status, AttemptStatus::Authorized | AttemptStatus::Charged)
+            .then_some(AttemptStatus::VoidFailed)
+    }
+}
+
+impl BillwerkPaymentFlow for SetupMandate {
+    fn correction(status: AttemptStatus) -> Option<AttemptStatus> {
+        match status {
+            AttemptStatus::Authorized => Some(AttemptStatus::Pending),
+            AttemptStatus::Voided => Some(AttemptStatus::Failure),
+            _ => None,
+        }
+    }
+}
+
+impl<F: BillwerkPaymentFlow, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
@@ -64,19 +99,29 @@ impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
             router_data,
             http_code,
         } = item;
-        let error_response = if response.error.is_some() || response.error_state.is_some() {
+        let original_status = AttemptStatus::from(response.state);
+        let correction = F::correction(original_status);
+        let status = correction.unwrap_or(original_status);
+        let corrected_failure =
+            correction.filter(|status| domain_types::utils::is_payment_failure(*status));
+        let error_response = if corrected_failure.is_some()
+            || response.error.is_some()
+            || response.error_state.is_some()
+        {
             Some(ErrorResponse {
                 code: response
                     .error_state
                     .clone()
                     .unwrap_or(NO_ERROR_CODE.to_string()),
-                message: response
-                    .error
-                    .clone()
-                    .unwrap_or(NO_ERROR_MESSAGE.to_string()),
+                message: response.error.clone().unwrap_or_else(|| {
+                    corrected_failure.map_or_else(
+                        || NO_ERROR_MESSAGE.to_string(),
+                        |_| format!("Unexpected Billwerk payment status: {original_status:?}"),
+                    )
+                }),
                 reason: response.error,
                 status_code: http_code,
-                attempt_status: None,
+                attempt_status: correction.map(FlowStatus::Payment),
                 connector_transaction_id: Some(response.handle.clone()),
                 network_advice_code: None,
                 network_decline_code: None,
@@ -112,7 +157,7 @@ impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
         };
         Ok(Self {
             resource_common_data: PaymentFlowData {
-                status: common_enums::AttemptStatus::from(response.state),
+                status,
                 ..router_data.resource_common_data
             },
             response: error_response.map_or_else(|| Ok(payments_response), Err),
@@ -121,7 +166,7 @@ impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
     }
 }
 
-impl From<BillwerkPaymentState> for common_enums::AttemptStatus {
+impl From<BillwerkPaymentState> for AttemptStatus {
     fn from(item: BillwerkPaymentState) -> Self {
         match item {
             BillwerkPaymentState::Created | BillwerkPaymentState::Pending => Self::Pending,

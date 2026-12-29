@@ -1,4 +1,5 @@
 use super::*;
+use domain_types::connector_flow::PSync;
 
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<CryptopayPaymentsResponse, CryptopayRouterData<Self, T>>>
@@ -92,4 +93,22 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             }),
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::cryptopay::Cryptopay<T>,
+    flow: PSync,
+    source: CryptopayPaymentStatus,
+    mapping: |status| {
+        CryptopayPaymentStatus::New => non_terminal(AuthenticationPending),
+        CryptopayPaymentStatus::Completed => success(Charged),
+        CryptopayPaymentStatus::Unresolved | CryptopayPaymentStatus::Refunded => non_terminal(Unresolved),
+        CryptopayPaymentStatus::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: CryptopayPaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.data.status.clone()),
+    },
 }

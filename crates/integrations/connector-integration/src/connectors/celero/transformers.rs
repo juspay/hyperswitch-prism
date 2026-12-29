@@ -1,3 +1,4 @@
+use super::Celero;
 use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::{pii::Email, MinorUnit};
@@ -255,6 +256,36 @@ pub struct CeleroPaymentsResponse {
     pub data: Option<CeleroTransactionResponseData>,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Celero<T>,
+    flow: Authorize,
+    source: CeleroTransactionStatus,
+    mapping: |_status| {
+        CeleroTransactionStatus::Settled => success(Charged),
+        CeleroTransactionStatus::Declined => failure(Failure),
+        CeleroTransactionStatus::Approved => success(Authorized),
+        CeleroTransactionStatus::Error => failure(Failure),
+        CeleroTransactionStatus::Pending => non_terminal(Pending),
+        CeleroTransactionStatus::PendingSettlement => non_terminal(Pending),
+        CeleroTransactionStatus::Voided => non_terminal(Voided),
+        CeleroTransactionStatus::Reversed => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: CeleroPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(match response.status {
+            CeleroResponseStatus::Success => response.data.as_ref().map_or(
+                CeleroTransactionStatus::Error,
+                |data| match data.response {
+                    CeleroPaymentMethodResponse::Card(ref card) => card.status,
+                },
+            ),
+            CeleroResponseStatus::Error => CeleroTransactionStatus::Error,
+        }) },
+    },
+}
+
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<CeleroPaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
@@ -464,6 +495,23 @@ impl TryFrom<&RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, Paymen
 }
 
 // Response transformation for Capture
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Celero<T>,
+    flow: Capture,
+    source: CeleroResponseStatus,
+    mapping: |_status| {
+        CeleroResponseStatus::Success => success(Charged),
+        CeleroResponseStatus::Error => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: CeleroCaptureResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl TryFrom<ResponseRouterData<CeleroCaptureResponse, Self>>
     for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
 {

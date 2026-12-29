@@ -9,7 +9,7 @@ use common_utils::{
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer, RSync, Refund,
-        SetupMandate, Void,
+        RepeatPayment, SetupMandate, Void,
     },
     connector_types::{
         BillingDescriptor, ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
@@ -34,7 +34,7 @@ use hyperswitch_masking::{ExposeOptionInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::{requests, responses};
-use crate::connectors::payload::{PayloadAmountConvertor, PayloadRouterData};
+use crate::connectors::payload::{Payload, PayloadAmountConvertor, PayloadRouterData};
 use crate::types::ResponseRouterData;
 
 pub use super::requests::{
@@ -407,7 +407,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     TryFrom<
         PayloadRouterData<
             RouterDataV2<
-                domain_types::connector_flow::RepeatPayment,
+                RepeatPayment,
                 PaymentFlowData,
                 domain_types::connector_types::RepeatPaymentData<T>,
                 PaymentsResponseData,
@@ -421,7 +421,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     fn try_from(
         item: PayloadRouterData<
             RouterDataV2<
-                domain_types::connector_flow::RepeatPayment,
+                RepeatPayment,
                 PaymentFlowData,
                 domain_types::connector_types::RepeatPaymentData<T>,
                 PaymentsResponseData,
@@ -495,6 +495,29 @@ impl From<responses::PayloadPaymentStatus> for common_enums::AttemptStatus {
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    flow: Authorize,
+    source: responses::PayloadPaymentStatus,
+    mapping: |_status| {
+        responses::PayloadPaymentStatus::Authorized => success(Authorized),
+        responses::PayloadPaymentStatus::Declined => failure(Failure),
+        responses::PayloadPaymentStatus::Processed => success(Charged),
+        responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
+        responses::PayloadPaymentStatus::Rejected => failure(Failure),
+        responses::PayloadPaymentStatus::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: PayloadPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            let PayloadPaymentsResponse::PayloadCardsResponse(data) = response;
+            Ok(data.status)
+        },
+    },
+}
+
 // Authorize response
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
@@ -531,13 +554,42 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         item: ResponseRouterData<PayloadPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
         // SetupMandate is always a mandate payment
-        Ok(handle_payment_response(
+        let PayloadPaymentsResponse::PayloadCardsResponse(data) = &item.response;
+        let status = match data.status {
+            responses::PayloadPaymentStatus::Voided => common_enums::AttemptStatus::Failure,
+            status => status.into(),
+        };
+        Ok(handle_payment_response_with_status(
             item.response,
             item.router_data,
             item.http_code,
             true,
+            status,
         ))
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    flow: RepeatPayment,
+    source: responses::PayloadPaymentStatus,
+    mapping: |_status| {
+        responses::PayloadPaymentStatus::Authorized => non_terminal(Authorized),
+        responses::PayloadPaymentStatus::Declined => failure(Failure),
+        responses::PayloadPaymentStatus::Processed => success(Charged),
+        responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
+        responses::PayloadPaymentStatus::Rejected => failure(Failure),
+        responses::PayloadPaymentStatus::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: domain_types::connector_types::RepeatPaymentData<T>,
+        response: PayloadPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            let PayloadPaymentsResponse::PayloadCardsResponse(data) = response;
+            Ok(data.status)
+        },
+    },
 }
 
 // RepeatPayment response - for recurring/mandate payments
@@ -545,7 +597,7 @@ impl<
         T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize + Serialize,
     > TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     for RouterDataV2<
-        domain_types::connector_flow::RepeatPayment,
+        RepeatPayment,
         PaymentFlowData,
         domain_types::connector_types::RepeatPaymentData<T>,
         PaymentsResponseData,
@@ -561,13 +613,36 @@ impl<
         // See: hyperswitch/crates/router/src/core/payments/operations/payment_response.rs:3330
         // (HS legacy treats RepeatPayment as Authorize-with-mandate and extracts
         // `response.connector_payment_method_id` into MandateReference — we mirror that here).
-        Ok(handle_payment_response(
+        let status = item.router_data.resource_common_data.status;
+        Ok(handle_payment_response_with_status(
             item.response,
             item.router_data,
             item.http_code,
             true,
+            status,
         ))
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    flow: Capture,
+    source: responses::PayloadPaymentStatus,
+    mapping: |_status| {
+        responses::PayloadPaymentStatus::Processed => success(Charged),
+        responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
+        responses::PayloadPaymentStatus::Declined | responses::PayloadPaymentStatus::Rejected => failure(Failure),
+        responses::PayloadPaymentStatus::Voided | responses::PayloadPaymentStatus::Authorized => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: PayloadPaymentsResponse,
+        source: |_common, _request, response, _http_code| {
+            let PayloadPaymentsResponse::PayloadCardsResponse(data) = response;
+            Ok(data.status)
+        },
+    },
 }
 
 // Capture response
@@ -579,11 +654,13 @@ impl TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<PayloadPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        Ok(handle_payment_response(
+        let status = item.router_data.resource_common_data.status;
+        Ok(handle_payment_response_with_status(
             item.response,
             item.router_data,
             item.http_code,
             false,
+            status,
         ))
     }
 }
