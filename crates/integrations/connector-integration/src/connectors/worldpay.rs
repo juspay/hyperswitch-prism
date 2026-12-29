@@ -138,8 +138,8 @@ pub(crate) mod headers {
 }
 
 // https://docs.worldpay.com/access/products/reference/supported-countries-currencies
-pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
-    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
+    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),
@@ -149,40 +149,50 @@ pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConver
     });
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod amount_conversion_tests {
     use common_enums::Currency;
-    use common_utils::types::{AmountConvertor, MinorUnit, Money};
+    use common_utils::types::{MinorUnit, Money};
 
-    use super::AMOUNT_CONVERTER;
+    use super::WorldpayAmountConvertor;
 
     #[test]
-    fn processor_minor_units_round_trip() {
+    fn connector_minor_units_round_trip() {
         for (currency, domain, wire) in [
             (Currency::HUF, 2000000, 20000),
             (Currency::IDR, 1200, 12),
             (Currency::USD, 1234, 1234),
         ] {
-            let converted = AMOUNT_CONVERTER
-                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
-                .expect("encode processor amount");
+            let converted = WorldpayAmountConvertor::convert(&Money::from_minor_unit(
+                MinorUnit::new(domain),
+                currency,
+            ))
+            .expect("encode connector amount");
             assert_eq!(
                 serde_json::to_value(converted).expect("serialize amount"),
                 wire
             );
-            let decoded = AMOUNT_CONVERTER
-                .convert_back(converted, currency)
-                .expect("decode processor amount");
+            let decoded = WorldpayAmountConvertor::convert_back(converted, currency)
+                .expect("decode connector amount");
             assert_eq!(decoded.amount(), MinorUnit::new(domain));
         }
     }
 
     #[test]
     fn rejects_precision_loss() {
-        assert!(AMOUNT_CONVERTER
-            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::HUF))
-            .is_err());
+        assert!(WorldpayAmountConvertor::convert(&Money::from_minor_unit(
+            MinorUnit::new(123),
+            Currency::HUF
+        ))
+        .is_err());
     }
 }
+
+macros::create_amount_converter_wrapper!(
+    connector_name: Worldpay,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
 
 macros::create_all_prerequisites!(
     connector_name: Worldpay,

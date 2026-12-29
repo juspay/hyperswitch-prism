@@ -59,3 +59,32 @@ fn parser_rejects_malformed_and_overflowing_amounts() {
         );
     }
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn fixed_two_decimal_string_preserves_the_full_minor_unit_range() {
+    let converter = StringTwoDecimalUnitForConnector;
+    let currency = enums::Currency::JPY;
+    for (minor, expected) in [
+        (i64::MAX, "922337203685477580700"),
+        (i64::MIN, "-922337203685477580800"),
+    ] {
+        let money = Money::from_minor_unit(MinorUnit::new(minor), currency);
+        let wire = converter
+            .convert(&money)
+            .expect("encode fixed-scale amount");
+        assert_eq!(
+            serde_json::to_value(&wire).expect("encode amount"),
+            expected
+        );
+        assert_eq!(
+            converter
+                .convert_back(wire, currency)
+                .expect("decode amount"),
+            money
+        );
+    }
+    assert!(converter
+        .convert_back(StringTwoDecimalUnit::new("101".to_string()), currency)
+        .is_err());
+}

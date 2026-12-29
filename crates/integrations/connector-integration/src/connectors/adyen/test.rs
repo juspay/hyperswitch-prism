@@ -634,3 +634,44 @@ mod webhook_additional_data_tests {
         assert!(item.additional_data.hmac_signature.is_none());
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod amount_conversion {
+    use common_enums::Currency;
+    use common_utils::types::{MinorUnit, Money};
+
+    use super::super::AdyenAmountConvertor;
+
+    #[test]
+    fn connector_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::CVE, 1200, 12),
+            (Currency::IDR, 1200, 12),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AdyenAmountConvertor::convert(&Money::from_minor_unit(
+                MinorUnit::new(domain),
+                currency,
+            ))
+            .expect("encode connector amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AdyenAmountConvertor::convert_back(converted, currency)
+                .expect("decode connector amount");
+            assert_eq!(decoded.amount(), MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AdyenAmountConvertor::convert(&Money::from_minor_unit(
+            MinorUnit::new(123),
+            Currency::CVE
+        ))
+        .is_err());
+    }
+}

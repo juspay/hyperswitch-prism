@@ -1671,10 +1671,7 @@ fn get_amount_data<
 ) -> Result<Amount, Error> {
     Ok(Amount {
         currency: item.router_data.request.currency,
-        value: domain_types::utils::convert_amount(
-            &super::AMOUNT_CONVERTER,
-            &item.router_data.request.money,
-        )?,
+        value: super::AdyenAmountConvertor::convert(&item.router_data.request.money)?,
     })
 }
 
@@ -6847,8 +6844,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: domain_types::utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
+                value: super::AdyenAmountConvertor::convert(
                     &item.router_data.request.refund_money,
                 )?,
             },
@@ -6935,8 +6931,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             reference,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: domain_types::utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
+                value: super::AdyenAmountConvertor::convert(
                     &item.router_data.request.capture_money,
                 )?,
             },
@@ -7539,7 +7534,7 @@ fn get_amount_data_for_setup_mandate<
             .request
             .money
             .as_ref()
-            .map(|money| domain_types::utils::convert_amount(&super::AMOUNT_CONVERTER, money))
+            .map(super::AdyenAmountConvertor::convert)
             .transpose()?
             .unwrap_or_else(MinorUnit::zero),
     })
@@ -7714,10 +7709,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let mandate_ref_id = item.router_data.request.mandate_reference.clone();
         let amount = Amount {
             currency: item.router_data.request.currency,
-            value: domain_types::utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &item.router_data.request.money,
-            )?,
+            value: super::AdyenAmountConvertor::convert(&item.router_data.request.money)?,
         };
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         // Like the recurring model, an unset off_session is treated as merchant-initiated.
@@ -8711,8 +8703,7 @@ fn get_line_items<
             .iter()
             .enumerate()
             .map(|(i, data)| {
-                let amount = domain_types::utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
+                let amount = super::AdyenAmountConvertor::convert(
                     &common_utils::types::Money::from_minor_unit(
                         data.amount,
                         item.router_data.request.currency,
@@ -8729,10 +8720,7 @@ fn get_line_items<
             })
             .collect(),
         None => {
-            let amount = domain_types::utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &item.router_data.request.money,
-            )?;
+            let amount = super::AdyenAmountConvertor::convert(&item.router_data.request.money)?;
             let line_item = LineItem {
                 amount_including_tax: Some(amount),
                 amount_excluding_tax: Some(amount),
@@ -8873,8 +8861,7 @@ fn get_adyen_split_request(
             let amount = split_item
                 .amount
                 .map(|value| {
-                    domain_types::utils::convert_amount(
-                        &super::AMOUNT_CONVERTER,
+                    super::AdyenAmountConvertor::convert(
                         &common_utils::types::Money::from_minor_unit(value, currency),
                     )
                 })
@@ -8945,10 +8932,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: domain_types::utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &router_data.request.money,
-            )?,
+            value: super::AdyenAmountConvertor::convert(&router_data.request.money)?,
         };
 
         let reference = router_data
@@ -9082,10 +9066,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: domain_types::utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &router_data.request.money,
-            )?,
+            value: super::AdyenAmountConvertor::convert(&router_data.request.money)?,
         };
 
         let reference = router_data
@@ -9230,10 +9211,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: domain_types::utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
-                    &item.router_data.request.money,
-                )?,
+                value: super::AdyenAmountConvertor::convert(&item.router_data.request.money)?,
             },
             reference: Some(reference),
         })

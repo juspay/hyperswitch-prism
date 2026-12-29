@@ -466,3 +466,43 @@ fn source_with_unmodelled_card_values_still_parses() {
     assert_eq!(unknown, MaybeUnknown::Unknown(json!("FLEET")));
     assert_eq!(unknown.known_cloned(), None);
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod amount_conversion {
+    use common_enums::Currency;
+    use common_utils::types::{MinorUnit, Money};
+
+    use super::super::CheckoutAmountConvertor;
+
+    #[test]
+    fn connector_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::ISK, 50000, 500),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = CheckoutAmountConvertor::convert(&Money::from_minor_unit(
+                MinorUnit::new(domain),
+                currency,
+            ))
+            .expect("encode connector amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = CheckoutAmountConvertor::convert_back(converted, currency)
+                .expect("decode connector amount");
+            assert_eq!(decoded.amount(), MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(CheckoutAmountConvertor::convert(&Money::from_minor_unit(
+            MinorUnit::new(123),
+            Currency::ISK
+        ))
+        .is_err());
+    }
+}

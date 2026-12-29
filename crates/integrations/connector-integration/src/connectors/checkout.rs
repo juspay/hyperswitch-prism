@@ -202,8 +202,8 @@ fn get_checkout_client_id(connector_config: &ConnectorSpecificConfig) -> Option<
 // Type alias for non-generic trait implementations
 
 // https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
-pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
-    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
+    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),
@@ -212,43 +212,11 @@ pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConver
         }
     });
 
-#[cfg(test)]
-mod amount_conversion_tests {
-    use common_enums::Currency;
-    use common_utils::types::{AmountConvertor, MinorUnit, Money};
-
-    use super::AMOUNT_CONVERTER;
-
-    #[test]
-    fn processor_minor_units_round_trip() {
-        for (currency, domain, wire) in [
-            (Currency::CLP, 50000, 5000000),
-            (Currency::ISK, 50000, 500),
-            (Currency::USD, 1234, 1234),
-        ] {
-            let converted = AMOUNT_CONVERTER
-                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
-                .expect("encode processor amount");
-            assert_eq!(
-                serde_json::to_value(converted).expect("serialize amount"),
-                wire
-            );
-            let decoded = AMOUNT_CONVERTER
-                .convert_back(converted, currency)
-                .expect("decode processor amount");
-            assert_eq!(decoded.amount(), MinorUnit::new(domain));
-        }
-    }
-
-    #[test]
-    fn rejects_precision_loss() {
-        assert!(AMOUNT_CONVERTER
-            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::ISK))
-            .is_err());
-    }
-}
-
-macros::create_amount_converter_wrapper!(connector_name: Checkout, amount_type: MinorUnit);
+macros::create_amount_converter_wrapper!(
+    connector_name: Checkout,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
 
 macros::macro_connector_payout_implementation!(
     connector: Checkout,

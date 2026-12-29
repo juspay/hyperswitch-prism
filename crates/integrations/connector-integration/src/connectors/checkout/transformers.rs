@@ -798,8 +798,7 @@ fn convert_order_amounts(
     let convert = |amount: &mut Option<MinorUnit>| {
         *amount = amount
             .map(|value| {
-                utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
+                super::CheckoutAmountConvertor::convert(
                     &common_utils::types::Money::from_minor_unit(value, currency),
                 )
             })
@@ -2141,10 +2140,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let request = Self {
             source: source_var,
-            amount: utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &item.router_data.request.money,
-            )?,
+            amount: super::CheckoutAmountConvertor::convert(&item.router_data.request.money)?,
             currency: item.router_data.request.currency.to_string(),
             processing_channel_id,
             three_ds,
@@ -2596,10 +2592,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let request = Self {
             source: source_var,
-            amount: utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
-                &item.router_data.request.money,
-            )?,
+            amount: super::CheckoutAmountConvertor::convert(&item.router_data.request.money)?,
             currency: item.router_data.request.currency.to_string(),
             processing_channel_id,
             three_ds,
@@ -4520,8 +4513,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_ref()
             .map(|multiple_capture_data| multiple_capture_data.capture_reference.clone());
         Ok(Self {
-            amount: Some(utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
+            amount: Some(super::CheckoutAmountConvertor::convert(
                 &item.router_data.request.capture_money,
             )?),
             capture_type: Some(capture_type),
@@ -4621,8 +4613,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     ) -> Result<Self, Self::Error> {
         let reference = item.router_data.request.refund_id.clone();
         Ok(Self {
-            amount: Some(utils::convert_amount(
-                &super::AMOUNT_CONVERTER,
+            amount: Some(super::CheckoutAmountConvertor::convert(
                 &item.router_data.request.refund_money,
             )?),
             reference,

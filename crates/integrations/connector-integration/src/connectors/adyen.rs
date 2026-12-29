@@ -80,11 +80,9 @@ pub(crate) mod headers {
     pub(crate) const X_API_KEY: &str = "X-Api-Key";
 }
 
-// Type alias for non-generic trait implementations
-
 // https://docs.adyen.com/development-resources/currency-codes/
-pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
-    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
+    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),
@@ -93,44 +91,11 @@ pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConver
         }
     });
 
-#[cfg(test)]
-mod amount_conversion_tests {
-    use common_enums::Currency;
-    use common_utils::types::{AmountConvertor, MinorUnit, Money};
-
-    use super::AMOUNT_CONVERTER;
-
-    #[test]
-    fn processor_minor_units_round_trip() {
-        for (currency, domain, wire) in [
-            (Currency::CLP, 50000, 5000000),
-            (Currency::CVE, 1200, 12),
-            (Currency::IDR, 1200, 12),
-            (Currency::USD, 1234, 1234),
-        ] {
-            let converted = AMOUNT_CONVERTER
-                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
-                .expect("encode processor amount");
-            assert_eq!(
-                serde_json::to_value(converted).expect("serialize amount"),
-                wire
-            );
-            let decoded = AMOUNT_CONVERTER
-                .convert_back(converted, currency)
-                .expect("decode processor amount");
-            assert_eq!(decoded.amount(), MinorUnit::new(domain));
-        }
-    }
-
-    #[test]
-    fn rejects_precision_loss() {
-        assert!(AMOUNT_CONVERTER
-            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::CVE))
-            .is_err());
-    }
-}
-
-macros::create_amount_converter_wrapper!(connector_name: Adyen, amount_type: MinorUnit);
+macros::create_amount_converter_wrapper!(
+    connector_name: Adyen,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Adyen<T>

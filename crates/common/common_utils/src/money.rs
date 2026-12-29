@@ -162,13 +162,13 @@ impl AmountConvertor for ConnectorMinorUnitForConnector {
     }
 }
 
-/// Converts integer minor units between the domain and a processor's API.
+/// Converts integer minor units between the domain and a connector's API.
 #[derive(Debug)]
-pub struct ProcessorMinorUnitConverter {
+pub struct MinorUnitForConnectorWithOverrides {
     exponent_override: fn(enums::Currency) -> Option<u8>,
 }
 
-impl ProcessorMinorUnitConverter {
+impl MinorUnitForConnectorWithOverrides {
     /// Supply only currencies whose API exponent differs from the domain exponent.
     pub const fn new(exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
         Self { exponent_override }
@@ -178,21 +178,20 @@ impl ProcessorMinorUnitConverter {
         &self,
         currency: enums::Currency,
     ) -> Result<(u8, u8), error_stack::Report<ParsingError>> {
-        let domain = currency
-            .number_of_digits_after_decimal_point()
-            .change_context(ParsingError::StructParseFailure(
-                "currency decimal configuration",
-            ))?;
+        let domain = currency_exponent(currency)?;
         Ok((domain, (self.exponent_override)(currency).unwrap_or(domain)))
     }
 }
 
-impl AmountConvertor for ProcessorMinorUnitConverter {
+impl AmountConvertor for MinorUnitForConnectorWithOverrides {
     type Output = MinorUnit;
 
     fn convert(&self, money: &Money) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, processor) = self.exponents(money.currency)?;
-        scale_minor_units(money.amount, domain, processor)
+        let (domain, connector) = self.exponents(money.currency)?;
+        let amount =
+            scale_minor_units(i128::from(money.amount.0), domain.into(), connector.into())?;
+        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
+        Ok(MinorUnit::new(minor))
     }
 
     fn convert_back(
@@ -200,30 +199,27 @@ impl AmountConvertor for ProcessorMinorUnitConverter {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<Money, error_stack::Report<ParsingError>> {
-        let (domain, processor) = self.exponents(currency)?;
-        Ok(Money::from_minor_unit(
-            scale_minor_units(amount, processor, domain)?,
-            currency,
-        ))
+        let (domain, connector) = self.exponents(currency)?;
+        let amount = scale_minor_units(i128::from(amount.0), connector.into(), domain.into())?;
+        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
+        Ok(Money::from_minor_unit(MinorUnit::new(minor), currency))
     }
 }
 
 fn scale_minor_units(
-    amount: MinorUnit,
-    source: u8,
-    target: u8,
-) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-    let factor = 10_i64
-        .checked_pow(u32::from(source.abs_diff(target)))
+    amount: i128,
+    source: u32,
+    target: u32,
+) -> Result<i128, error_stack::Report<ParsingError>> {
+    let factor = 10_i128
+        .checked_pow(source.abs_diff(target))
         .ok_or(ParsingError::IntegerOverflow)?;
     if target >= source {
         amount
-            .0
             .checked_mul(factor)
-            .map(MinorUnit)
             .ok_or_else(|| error_stack::report!(ParsingError::IntegerOverflow))
-    } else if amount.0 % factor == 0 {
-        Ok(MinorUnit(amount.0 / factor))
+    } else if amount % factor == 0 {
+        Ok(amount / factor)
     } else {
         Err(error_stack::report!(ParsingError::StructParseFailure(
             "amount cannot be represented exactly in the target minor unit",
@@ -525,13 +521,16 @@ const TWO_DECIMAL_EXPONENT: u32 = 2;
 
 /// `10^exponent` for a currency's own ISO 4217 exponent (0, 2, 3 or 4). Errors for a
 /// currency with no decimal configuration rather than assuming two.
-fn currency_scale(currency: enums::Currency) -> Result<i128, error_stack::Report<ParsingError>> {
-    let exponent = currency
+fn currency_exponent(currency: enums::Currency) -> Result<u8, error_stack::Report<ParsingError>> {
+    currency
         .number_of_digits_after_decimal_point()
         .change_context(ParsingError::StructParseFailure(
             "currency decimal configuration",
-        ))?;
-    Ok(10_i128.pow(u32::from(exponent)))
+        ))
+}
+
+fn currency_scale(currency: enums::Currency) -> Result<i128, error_stack::Report<ParsingError>> {
+    Ok(10_i128.pow(u32::from(currency_exponent(currency)?)))
 }
 
 /// An amount fixed at **exactly two** implied decimal places, whatever the currency's own
@@ -603,19 +602,14 @@ impl StringTwoDecimalUnit {
                 .attach_printable(format!("`{}` is not an integer", self.0))
         })?;
 
-        let scaled = wire * currency_scale(currency)?;
-        let divisor = 10_i128.pow(TWO_DECIMAL_EXPONENT);
-        if scaled % divisor != 0 {
-            return Err(error_stack::report!(ParsingError::StructParseFailure(
-                "two-decimal amount"
-            ))
-            .attach_printable(format!(
-                "`{wire}` is not a whole number of {currency:?} minor units"
-            )));
-        }
-
-        let minor = i64::try_from(scaled / divisor)
-            .map_err(|_| ParsingError::DecimalToI64ConversionFailure)?;
+        let exponent = currency_exponent(currency)?;
+        let amount = scale_minor_units(wire, TWO_DECIMAL_EXPONENT, exponent.into())
+            .change_context(ParsingError::StructParseFailure("two-decimal amount"))
+            .attach_printable_lazy(|| {
+                format!("`{wire}` cannot be represented in {currency:?} minor units")
+            })?;
+        let minor =
+            i64::try_from(amount).map_err(|_| ParsingError::DecimalToI64ConversionFailure)?;
         Ok(MinorUnit::new(minor))
     }
 }
@@ -632,22 +626,13 @@ impl AmountConvertor for StringTwoDecimalUnitForConnector {
     fn convert(&self, money: &Money) -> Result<Self::Output, error_stack::Report<ParsingError>> {
         let minor = i128::from(money.amount.get_amount_as_i64());
         let currency = money.currency;
-        let scale = currency_scale(currency)?;
-        let scaled = minor * 10_i128.pow(TWO_DECIMAL_EXPONENT);
-        // A currency with more than two decimals cannot always be expressed with two
-        // implied ones, so refuse rather than silently dropping the sub-unit digits.
-        // Unlike a length or sign limit this is intrinsic to the encoding, so no caller
-        // can meaningfully opt out of it.
-        if scaled % scale != 0 {
-            return Err(error_stack::report!(ParsingError::StructParseFailure(
-                "two-decimal amount"
-            ))
-            .attach_printable(format!(
-                "{currency:?} minor amount {minor} has non-zero digits below the two \
-                 decimals this format can represent"
-            )));
-        }
-        Ok(StringTwoDecimalUnit::new((scaled / scale).to_string()))
+        let exponent = currency_exponent(currency)?;
+        let scaled = scale_minor_units(minor, exponent.into(), TWO_DECIMAL_EXPONENT)
+            .change_context(ParsingError::StructParseFailure("two-decimal amount"))
+            .attach_printable_lazy(|| {
+                format!("{currency:?} minor amount {minor} cannot be represented with two decimals")
+            })?;
+        Ok(StringTwoDecimalUnit::new(scaled.to_string()))
     }
 
     fn convert_back(

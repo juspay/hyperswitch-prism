@@ -544,8 +544,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     line1: merchant_name.expose(),
                 },
                 value: PaymentValue {
-                    amount: utils::convert_amount(
-                        &super::AMOUNT_CONVERTER,
+                    amount: super::WorldpayAmountConvertor::convert(
                         &item.router_data.request.money,
                     )?,
                     currency: item.router_data.request.currency,
@@ -701,8 +700,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     line1: merchant_name.expose(),
                 },
                 value: PaymentValue {
-                    amount: utils::convert_amount(
-                        &super::AMOUNT_CONVERTER,
+                    amount: super::WorldpayAmountConvertor::convert(
                         &item.router_data.request.money,
                     )?,
                     currency: item.router_data.request.currency,
@@ -1108,8 +1106,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .connector_request_reference_id
                 .replace('_', "-"),
             value: PaymentValue {
-                amount: utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
+                amount: super::WorldpayAmountConvertor::convert(
                     &item.router_data.request.capture_money,
                 )?,
                 currency: item.router_data.request.currency,
@@ -1387,10 +1384,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             value: PaymentValue {
-                amount: utils::convert_amount(
-                    &super::AMOUNT_CONVERTER,
-                    &item.router_data.request.money,
-                )?,
+                amount: super::WorldpayAmountConvertor::convert(&item.router_data.request.money)?,
                 currency: item.router_data.request.currency,
             },
         })
