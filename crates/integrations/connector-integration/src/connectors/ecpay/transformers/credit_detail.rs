@@ -43,8 +43,24 @@ pub struct EcpayCreditDetailResponse {
     /// Empty on success; otherwise why the query failed (`error_nopay`, a wrong CreditCheckCode, …).
     #[serde(rename = "RtnMsg", default)]
     pub rtn_msg: String,
-    #[serde(rename = "RtnValue")]
+    /// The docs say a failed query returns an "empty value"; stage answered null.
+    #[serde(rename = "RtnValue", deserialize_with = "detail_or_empty")]
     pub rtn_value: Option<EcpayCreditDetail>,
+}
+
+/// Reads null and `""` as no detail. The key itself stays required: it is what tells this
+/// answer from a QueryTradeInfo one in `EcpayPSyncResponse`.
+fn detail_or_empty<'de, D>(deserializer: D) -> Result<Option<EcpayCreditDetail>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(text) if text.is_empty() => Ok(None),
+        detail => serde_json::from_value(detail)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -124,12 +124,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum EcpayPSyncResponse {
+    /// The QueryTrade/V2 answer. It is tried first because the variant below reads any object
+    /// of strings; only this answer has an `RtnValue`.
+    CreditDetail(EcpayCreditDetailResponse),
     /// The QueryTradeInfo answer: a signed `name=value&…` body, re-encoded as a JSON object of
     /// strings by `preprocess_response_bytes` before it reaches this type.
     TradeInfo(EcpayFields),
-    /// The QueryTrade/V2 answer. Its `RtnValue` is an object or null, never a string, so it
-    /// cannot be read as the variant above.
-    CreditDetail(EcpayCreditDetailResponse),
 }
 
 /// `TradeStatus` (https://developers.ecpay.com.tw/?p=2890; codes the doc does not list were

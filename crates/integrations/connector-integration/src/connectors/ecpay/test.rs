@@ -354,6 +354,7 @@ const DO_ACTION_REFUND_BEFORE_CAPTURE: &str = "MerchantID=3002607&Merchant=30026
 const DO_ACTION_VOID_AFTER_CAPTURE: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSHYuq69P9zxj5XWhMFT&TradeNo=2612082213375866&RtnCode=10000002&RtnMsg=更新失敗.(error_closed)";
 const DO_ACTION_CAPTURE_AFTER_21_DAYS: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSFCRdzzcfi2k912DOsM&TradeNo=2612010949016314&RtnCode=10000002&RtnMsg=更新失敗.(error_overDAY)";
 const DO_ACTION_CAPTURE_AFTER_VOID: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&TradeNo=2611302310035644&RtnCode=10000002&RtnMsg=更新失敗.(error_nopay)";
+const DO_ACTION_VOID_AGAIN: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=45aa5475c89579748a60&TradeNo=2612211336161047&RtnCode=10000002&RtnMsg=更新失敗.(error_nopay)";
 const DO_ACTION_ORDER_NOT_FOUND: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=HSIJ0deG60y9WqsjeXVY&TradeNo=2612082215025872&RtnCode=0&RtnMsg=訂單不存在";
 const DO_ACTION_EMPTY_TRADE_NO: &str = "MerchantID=3002607&Merchant=3002607&MerchantTradeNo=&TradeNo=&RtnCode=10200027&RtnMsg=TradeNo Error.";
 
@@ -749,6 +750,8 @@ fn authorize_returns_a_signed_checkout_form() {
     assert_eq!(form["ChoosePayment"], "Credit");
     assert_eq!(form["EncryptType"], "1");
     assert_eq!(form["NeedExtraPaidInfo"], "Y");
+    // ECPay captures a UnionPay payment at once, so the option is hidden.
+    assert_eq!(form["UnionPay"], "2");
     assert_eq!(
         form["ReturnURL"],
         "https://hs.example.test/webhooks/merchant_1/mca_1"
@@ -764,7 +767,7 @@ fn authorize_returns_a_signed_checkout_form() {
     // The form carries a CheckMacValue over exactly its own fields.
     let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert!(check_mac_value_matches(&pairs, &stage_keys()));
-    assert_eq!(form.len(), 14);
+    assert_eq!(form.len(), 15);
 }
 
 /// A retried payment, or a second merchant on the same ECPay account, can repeat the
@@ -1236,6 +1239,20 @@ fn psync_of_a_paid_order_shows_why_the_detail_query_failed() {
     assert_eq!(result.response.unwrap_err().message, "商家檢查碼錯誤");
 }
 
+/// The docs say a failed query returns an "empty value", without saying which one. Stage
+/// answered null; an empty string has to read the same.
+#[test]
+fn a_failed_detail_query_may_answer_an_empty_string() {
+    let answer = r#"{"RtnMsg":"error_nopay","RtnValue":""}"#;
+
+    let payment = sync_answer(&paid_sync_router("14815341"), answer).unwrap();
+    assert_eq!(payment.response.unwrap_err().message, "error_nopay");
+
+    let refund = rsync(answer);
+    assert_eq!(refund.resource_common_data.status, RefundStatus::Pending);
+    assert_eq!(refund.response.unwrap_err().message, "error_nopay");
+}
+
 #[test]
 fn psync_rejects_an_answer_to_another_query() {
     // Another authorization.
@@ -1432,7 +1449,17 @@ fn rate_limited_capture_and_void_keep_the_payment_authorized() {
         error_response::<Void, PaymentVoidData>(403).attempt_status,
         authorized
     );
+    // Reported as 429: Hyperswitch does not read the status of a non-2xx answer, and ends the
+    // payment as failed when a capture answers 403.
+    assert_eq!(
+        error_response::<Capture, PaymentsCaptureData>(403).status_code,
+        429
+    );
     // A server error leaves the outcome unknown: no status, so the caller syncs.
+    assert_eq!(
+        error_response::<Capture, PaymentsCaptureData>(500).status_code,
+        500
+    );
     assert_eq!(
         error_response::<Capture, PaymentsCaptureData>(500).attempt_status,
         None
@@ -1498,6 +1525,16 @@ fn accepted_void_is_voided() {
         void(DO_ACTION_SUCCEEDED).resource_common_data.status,
         AttemptStatus::Voided
     );
+}
+
+/// The first answer was lost, so the merchant voids again: ECPay holds nothing any more, which
+/// is what the void asked for.
+#[test]
+fn void_of_a_released_authorization_is_voided() {
+    let repeated = void(DO_ACTION_VOID_AGAIN);
+
+    assert_eq!(repeated.resource_common_data.status, AttemptStatus::Voided);
+    assert!(repeated.response.is_ok());
 }
 
 /// `error_closed`: ECPay has already captured the order, for example by the account's daily

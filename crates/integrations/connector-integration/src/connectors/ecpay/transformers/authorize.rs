@@ -55,6 +55,8 @@ pub struct EcpayCheckoutParams {
     encrypt_type: EcpayEncryptType,
     #[serde(rename = "NeedExtraPaidInfo")]
     need_extra_paid_info: EcpayNeedExtraPaidInfo,
+    #[serde(rename = "UnionPay")]
+    union_pay: EcpayUnionPay,
 }
 
 pub type EcpayCheckoutRequest = EcpaySigned<EcpayCheckoutParams>;
@@ -97,6 +99,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&AuthorizeRouterData<T>> for EcpayChecko
             choose_payment: EcpayChoosePayment::Credit,
             encrypt_type: EcpayEncryptType::Sha256,
             need_extra_paid_info: EcpayNeedExtraPaidInfo::Yes,
+            union_pay: EcpayUnionPay::Hidden,
         };
         Self::sign(params, &auth.signing_keys)
     }

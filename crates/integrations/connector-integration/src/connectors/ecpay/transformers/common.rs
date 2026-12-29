@@ -126,8 +126,7 @@ fn form_pairs<S: Serialize>(
 /// afterwards, by a Capture call (DoAction `C`) or by ECPay itself: the merchant account's
 /// daily auto-close is on by default — at 23:59 per the help center
 /// (https://support.ecpay.com.tw/7238/), at 20:15 per the API docs and ECPay support
-/// (https://developers.ecpay.com.tw/?p=9073) — and UnionPay orders are always closed by ECPay
-/// (https://developers.ecpay.com.tw/?p=2885).
+/// (https://developers.ecpay.com.tw/?p=9073).
 pub(crate) const PAID_ATTEMPT_STATUS: AttemptStatus = AttemptStatus::Authorized;
 pub(crate) const PAID_EVENT_TYPE: EventType = EventType::PaymentIntentAuthorizationSuccess;
 
@@ -312,6 +311,16 @@ pub enum EcpayPaymentType {
 pub enum EcpayChoosePayment {
     #[serde(rename = "Credit")]
     Credit,
+}
+
+/// `UnionPay=2` hides the UnionPay option (https://developers.ecpay.com.tw/?p=2866). ECPay
+/// captures a UnionPay payment at once, whatever the account's settings
+/// (https://support.ecpay.com.tw/7238/), so manual capture cannot be honoured for it. Without
+/// the field the option is offered (seen on stage).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum EcpayUnionPay {
+    #[serde(rename = "2")]
+    Hidden,
 }
 
 /// `EncryptType`: always `1`, SHA-256 (https://developers.ecpay.com.tw/?p=2862).

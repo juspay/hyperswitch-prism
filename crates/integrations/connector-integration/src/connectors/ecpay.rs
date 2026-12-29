@@ -56,6 +56,10 @@ const QUERY_CREDIT_DETAIL_PATH: &str = "/CreditDetail/QueryTrade/V2";
 /// ECPay answers HTTP 403 when its API is called too often, and asks the caller to slow
 /// down and wait 30 minutes before calling again (https://developers.ecpay.com.tw/?p=2858).
 const RATE_LIMITED_STATUS: u16 = 403;
+/// The status the rate limit is reported as. Hyperswitch does not read the attempt status of a
+/// non-2xx answer: it goes by the HTTP status, keeps a payment as it is when a capture answers
+/// 429, and ends it as failed when a capture answers 403.
+const TOO_MANY_REQUESTS_STATUS: u16 = 429;
 const RATE_LIMITED_MESSAGE: &str =
     "ECPay rate limit: API calls were too frequent; ECPay asks to wait 30 minutes";
 
@@ -191,11 +195,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         // transport or request-level fault — a bad request signature (HTTP 500 with
         // `TradeStatus=10200073`) or the rate limit (HTTP 403). It proves nothing about the
         // payment or refund, and this path is shared by every flow: no attempt status.
-        let message = response.message.clone().or_else(|| {
-            (res.status_code == RATE_LIMITED_STATUS).then(|| RATE_LIMITED_MESSAGE.to_string())
-        });
+        let rate_limited = res.status_code == RATE_LIMITED_STATUS;
+        let message = response
+            .message
+            .clone()
+            .or_else(|| rate_limited.then(|| RATE_LIMITED_MESSAGE.to_string()));
         Ok(ErrorResponse {
-            status_code: res.status_code,
+            status_code: if rate_limited {
+                TOO_MANY_REQUESTS_STATUS
+            } else {
+                res.status_code
+            },
             code: response
                 .code
                 .clone()
@@ -224,7 +234,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Ecpa
         connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, ConnectorError> {
         let mut error = self.build_error_response(res, event_builder, connector_config)?;
-        if error.status_code == RATE_LIMITED_STATUS {
+        if error.status_code == TOO_MANY_REQUESTS_STATUS {
             error.attempt_status = Some(FlowStatus::Payment(AttemptStatus::Authorized));
         }
         Ok(error)
