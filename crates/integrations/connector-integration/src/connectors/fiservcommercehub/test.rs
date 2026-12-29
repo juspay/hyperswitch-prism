@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use super::transformers::*;
 use common_utils::FloatMajorUnit;
 use hyperswitch_masking::Secret;
@@ -16,7 +18,7 @@ fn vault_eci_modifier_matches_the_eci_mapping() {
         .flat_map(|table| table.split(','))
         .for_each(|entry| {
             let (eci, indicator) = entry.split_once(':').unwrap_or((entry, ""));
-            let mapped = FiservcommercehubEciIndicator::try_from(eci)
+            let mapped = FiservcommercehubEciIndicator::from_str(eci)
                 .ok()
                 .and_then(|mapped| serde_json::to_value(mapped).ok());
             assert_eq!(
