@@ -5,7 +5,14 @@ mod test;
 
 use base64::Engine;
 use common_utils::{
-    crypto::VerifySignature, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    crypto::VerifySignature,
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    request::{
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignEncoding, ProxySignScheme,
+        ProxyTransformInstruction, ProxyTransformation,
+    },
     StringMajorUnit,
 };
 use domain_types::{
@@ -20,10 +27,11 @@ use domain_types::{
         PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
         PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
         RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
-        RequestDetails, SetupMandateRequestData, WebhookDetailsResponse, WebhookResourceReference,
+        RequestDetails, ResponseId, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
-    payment_method_data::PaymentMethodDataTypes,
+    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
@@ -60,6 +68,8 @@ pub(crate) mod headers {
 pub const BASE64_ENGINE_URL_SAFE: base64::engine::GeneralPurpose =
     base64::engine::general_purpose::URL_SAFE;
 
+const AUTHORIZE_PATH: &str = "/v1/payments";
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Rapyd<T>
 {
@@ -79,15 +89,48 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentAuthorizeV2<T> for Rapyd<T>
 {
 }
+
+enum SyncLookup<'a> {
+    Payment(&'a str),
+    Reference {
+        wallet: Option<&'a str>,
+        reference: &'a str,
+    },
+}
+
+fn sync_lookup<'a>(
+    data: &'a PaymentsSyncData,
+    flow: &'a PaymentFlowData,
+) -> CustomResult<SyncLookup<'a>, IntegrationError> {
+    if let ResponseId::ConnectorTransactionId(id) = &data.connector_transaction_id {
+        return Ok(SyncLookup::Payment(id));
+    }
+
+    let reference = &flow.connector_request_reference_id;
+    if reference.trim().is_empty() {
+        return Err(IntegrationError::MissingConnectorTransactionID {
+            context: Default::default(),
+        }
+        .into());
+    }
+    let wallet = data
+        .additional_connector_details
+        .as_ref()
+        .and_then(|details| details.ewallet.as_ref())
+        .map(|wallet| wallet.peek().as_str())
+        .filter(|wallet| !wallet.trim().is_empty());
+    Ok(SyncLookup::Reference { wallet, reference })
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for Rapyd<T>
 {
     fn validate_psync_reference_id(
         &self,
         data: &PaymentsSyncData,
-        _payment_flow_data: &PaymentFlowData,
+        payment_flow_data: &PaymentFlowData,
     ) -> CustomResult<(), IntegrationError> {
-        connector_types::validate_psync_connector_transaction_id(data)
+        sync_lookup(data, payment_flow_data).map(|_| ())
     }
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -529,23 +572,20 @@ macros::create_all_prerequisites!(
             let auth = RapydAuthType::try_from(&req.connector_config)?;
             let timestamp = common_utils::date_time::now_unix_timestamp();
             let salt = common_utils::crypto::generate_cryptographically_secure_random_string(12);
-
-            let signature = self.generate_signature(
-                &auth,
-                http_method,
-                url_path,
-                body,
-                timestamp,
-                &salt,
-            )?;
-
-            let headers = vec![
+            let signature = if self.get_vault_proxy_transformation(req)?.is_some() {
+                None
+            } else {
+                Some(self.generate_signature(&auth, http_method, url_path, body, timestamp, &salt)?)
+            };
+            let mut headers = vec![
                 (headers::CONTENT_TYPE.to_string(), "application/json".to_string().into()),
                 ("access_key".to_string(), auth.access_key.into_masked()),
                 ("salt".to_string(), salt.into()),
                 ("timestamp".to_string(), timestamp.to_string().into()),
-                ("signature".to_string(), signature.into()),
             ];
+            if let Some(signature) = signature {
+                headers.push(("signature".to_string(), signature.into()));
+            }
             Ok(headers)
         }
 
@@ -614,20 +654,50 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            let url = self.get_url(req)?;
-            let url_path = url.strip_prefix(self.connector_base_url_payments(req))
-                .unwrap_or(&url);
             // Get the exact request body that will be sent
             let body = self.get_request_body(req)?
                 .map(|content| content.content.get_inner_value().expose())
                 .unwrap_or_default();
-            self.build_headers(req, "post", url_path, &body)
+            self.build_headers(req, "post", AUTHORIZE_PATH, &body)
+        }
+
+        fn get_vault_proxy_transformation(
+            &self,
+            req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Option<ProxyTransformation>, IntegrationError> {
+            if !T::IS_VAULT_TOKEN || !matches!(&req.request.payment_method_data, PaymentMethodData::Card(_)) {
+                return Ok(None);
+            }
+            // Match generate_signature, but sign the bytes after the vault replaces the card.
+            let auth = RapydAuthType::try_from(&req.connector_config)?;
+            Ok(Some(ProxyTransformation {
+                steps: vec![
+                    ProxyTransformInstruction::Serialize { format: ProxySerializeFormat::Json },
+                    ProxyTransformInstruction::Sign {
+                        message: vec![
+                            ProxyMessagePart::Literal(format!("post{AUTHORIZE_PATH}")),
+                            ProxyMessagePart::Header("salt".to_owned()),
+                            ProxyMessagePart::Header("timestamp".to_owned()),
+                            ProxyMessagePart::Header("access_key".to_owned()),
+                            ProxyMessagePart::SigningKey,
+                            ProxyMessagePart::Body,
+                        ],
+                        scheme: ProxySignScheme::HmacSha256,
+                        key: auth.secret_key,
+                        encoding: ProxySignEncoding::Multiple(vec![
+                            ProxyEncoding::LowerHex,
+                            ProxyEncoding::Base64UrlPadded,
+                        ]),
+                        header: "signature".to_owned(),
+                    },
+                ],
+            }))
         }
         fn get_url(
             &self,
             req: &RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            Ok(format!("{}/v1/payments", self.connector_base_url_payments(req)))
+            Ok(format!("{}{AUTHORIZE_PATH}", self.connector_base_url_payments(req)))
         }
     }
 );
@@ -658,8 +728,22 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
         ) -> CustomResult<String, IntegrationError> {
-            let id = req.request.get_connector_transaction_id()?;
-            Ok(format!("{}/v1/payments/{}", self.connector_base_url_payments(req), id))
+            let base = self.connector_base_url_payments(req);
+            Ok(match sync_lookup(&req.request, &req.resource_common_data)? {
+                SyncLookup::Payment(id) => format!("{base}/v1/payments/{id}"),
+                SyncLookup::Reference { wallet: Some(wallet), reference } => format!(
+                    "{base}/v1/payments?ewallet={}&merchant_reference_id={}",
+                    urlencoding::encode(wallet),
+                    urlencoding::encode(reference),
+                ),
+                SyncLookup::Reference { wallet: None, reference } => format!(
+                    "{base}/v1/payments?merchant_reference_id={}",
+                    urlencoding::encode(reference),
+                ),
+            })
+        }
+        fn sanitize_url_for_logs<'a>(&self, url: &'a str) -> std::borrow::Cow<'a, str> {
+            std::borrow::Cow::Borrowed(url.split_once('?').map_or(url, |(path, _)| path))
         }
     }
 );

@@ -382,6 +382,7 @@ fn create_payment_authorize_request(
 // Helper function to create a payment sync request
 fn create_payment_get_request(transaction_id: &str) -> PaymentServiceGetRequest {
     PaymentServiceGetRequest {
+        additional_connector_details: None,
         enable_partial_authorization: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,

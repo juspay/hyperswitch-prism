@@ -260,7 +260,7 @@ Authorize a payment amount on a payment method. This reserves funds without capt
 | Interac | ⚠ |
 | Bizum | ⚠ |
 | EFT | ⚠ |
-| DuitNow | ⚠ |
+| DuitNow | x |
 | ACH | ⚠ |
 | SEPA | ⚠ |
 | BACS | ⚠ |

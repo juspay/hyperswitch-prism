@@ -4,9 +4,11 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
+use base64::Engine;
 use bytes::Bytes;
 use common_utils::{
-    errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMajorUnit,
+    consts::BASE64_ENGINE, errors::CustomResult, events, ext_traits::ByteSliceExt,
+    types::StringMajorUnit,
 };
 use domain_types::{
     connector_flow::{
@@ -14,12 +16,15 @@ use domain_types::{
         RSync, Refund, RepeatPayment, ServerAuthenticationToken, SetupMandate, Void, VoidPC,
     },
     connector_types::{
-        ConnectorSpecifications, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
+        ConnectorSpecifications, ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData,
+        PaymentVoidData, PaymentWebhookReference, PaymentsAuthorizeData,
         PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
         PaymentsPostAuthenticateData, PaymentsPreAuthenticateData, PaymentsResponseData,
-        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
-        RepeatPaymentData, ServerAuthenticationTokenRequestData,
-        ServerAuthenticationTokenResponseData, SetupMandateRequestData,
+        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
+        RefundWebhookReference, RefundsData, RefundsResponseData, RepeatPaymentData,
+        RequestDetails, ResponseId, ServerAuthenticationTokenRequestData,
+        ServerAuthenticationTokenResponseData, SetupMandateRequestData, WebhookDetailsResponse,
+        WebhookResourceReference,
     },
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::PaymentMethodDataTypes,
@@ -51,6 +56,8 @@ use crate::{
 };
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
+use domain_types::errors::WebhookError;
+use error_stack::{Report, ResultExt};
 
 pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
@@ -182,6 +189,123 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Elavon<T>
 {
+    /// The Export Script has no signature; its only credential is the optional basic auth set
+    /// on the terminal, stored as the webhook secret `username:password`. No secret or no
+    /// `Authorization` header is `Ok(false)`, so the payment is synced rather than trusted.
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<bool, Report<WebhookError>> {
+        let Some(secrets) = connector_webhook_secret.filter(|s| !s.secret.is_empty()) else {
+            return Ok(false);
+        };
+        let Some(authorization) = request.headers.get("authorization") else {
+            return Ok(false);
+        };
+        let expected = format!("Basic {}", BASE64_ENGINE.encode(&secrets.secret));
+        // Same constant-time compare as Elavon PG; ring 0.17 only renamed the module.
+        #[allow(deprecated)]
+        Ok(ring::constant_time::verify_slices_are_equal(
+            expected.as_bytes(),
+            authorization.trim().as_bytes(),
+        )
+        .is_ok())
+    }
+
+    fn get_event_type(&self, request: RequestDetails) -> Result<EventType, Report<WebhookError>> {
+        Ok(parse_elavon_export(&request)?.event_type())
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+        Ok(match (export.event_type(), export.transaction_type()) {
+            (EventType::IncomingWebhookEventUnspecified, _) => None,
+            (_, elavon::ElavonExportTransactionType::Return) => {
+                Some(WebhookResourceReference::Refund(RefundWebhookReference {
+                    connector_refund_id: Some(export.transaction_id()?),
+                    merchant_refund_id: None,
+                    connector_transaction_id: None,
+                    merchant_transaction_id: None,
+                }))
+            }
+            _ => Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                connector_transaction_id: Some(export.transaction_id()?),
+                merchant_transaction_id: None,
+                connector_preprocessing_id: None,
+            })),
+        })
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> Result<WebhookDetailsResponse, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+
+        Ok(WebhookDetailsResponse {
+            raw_connector_status: None,
+            amount: None,
+            resource_id: Some(ResponseId::ConnectorTransactionId(export.transaction_id()?)),
+            status: export.payment_status()?,
+            connector_response_reference_id: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            error_code: None,
+            error_message: None,
+            error_reason: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+            captured_money: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> Result<RefundWebhookDetailsResponse, Report<WebhookError>> {
+        let export = parse_elavon_export(&request)?;
+
+        Ok(RefundWebhookDetailsResponse {
+            raw_connector_status: None,
+            connector_refund_id: Some(export.transaction_id()?),
+            merchant_transaction_id: None,
+            status: export.refund_status()?,
+            connector_response_reference_id: None,
+            error_code: None,
+            error_message: None,
+            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        b"ssl_txn_id=141226C2B-A79F3CA6-ACF9-42E2-BB46-A3F3CB9BA4A9&ssl_transaction_type=SALE&ssl_result=0&ssl_result_message=APPROVAL&ssl_amount=5.00"
+    }
+}
+
+/// Converge's Export Script posts form-encoded ISO-8859-1; bytes that are not UTF-8 are
+/// decoded lossily, which leaves the ASCII `ssl_*` fields read here intact.
+fn parse_elavon_export(
+    request: &RequestDetails,
+) -> Result<elavon::ElavonExportWebhook, Report<WebhookError>> {
+    serde_urlencoded::from_bytes(&request.body)
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::VerifyRedirectResponse for Elavon<T>

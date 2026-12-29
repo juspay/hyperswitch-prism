@@ -103,7 +103,38 @@ enum WorldpayXmlPaymentMethodCode {
 }
 
 impl WorldpayXmlPaymentMethodCode {
-    /// The scheme code supplies the network; BIN attributes come from `<cardBin>`.
+    /// Only the Visa and Mastercard credit/debit codes name the card type; it is the fallback for
+    /// replies without `<cardBin>`, which Worldpay returns only with extended BIN data enabled.
+    fn card_type(self) -> Option<common_enums::CardType> {
+        match self {
+            Self::VisaCredit
+            | Self::VisaCommercialCredit
+            | Self::EcmcCredit
+            | Self::EcmcCommercialCredit => Some(common_enums::CardType::Credit),
+            Self::VisaDebit
+            | Self::VisaCommercialDebit
+            | Self::EcmcDebit
+            | Self::EcmcCommercialDebit => Some(common_enums::CardType::Debit),
+            Self::AnyCard
+            | Self::Amex
+            | Self::Visa
+            | Self::Ecmc
+            | Self::AirPlus
+            | Self::Aurore
+            | Self::CarteBancaire
+            | Self::Diners
+            | Self::Discover
+            | Self::EftposAu
+            | Self::GeCapital
+            | Self::Maestro
+            | Self::Jcb
+            | Self::Uatp
+            | Self::UnionPay
+            | Self::VisaElectron => None,
+        }
+    }
+
+    /// The scheme code supplies the network; the other BIN attributes come from `<cardBin>`.
     fn card_network(self) -> Option<common_enums::CardNetwork> {
         match self {
             Self::Amex => Some(common_enums::CardNetwork::AmericanExpress),
@@ -173,7 +204,13 @@ pub(in crate::connectors::worldpayxml) fn get_worldpayxml_connector_response(
     let card_class = card_bin
         .and_then(|card_bin| card_bin.card_class.as_deref())
         .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlCardClass>);
-    let card_type = card_class.map(WorldpayXmlCardClass::as_card_type);
+    let payment_method_code = payment
+        .payment_method
+        .as_deref()
+        .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>);
+    let card_type = card_class
+        .map(WorldpayXmlCardClass::as_card_type)
+        .or_else(|| payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_type));
     let funding_source = card_class.map(WorldpayXmlCardClass::as_funding_source);
     let card_segment_type = card_bin
         .and_then(|card_bin| card_bin.product_type.as_deref())
@@ -211,11 +248,8 @@ pub(in crate::connectors::worldpayxml) fn get_worldpayxml_connector_response(
             }
         }
         _ => {
-            let processor_card_network = payment
-                .payment_method
-                .as_deref()
-                .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>)
-                .and_then(WorldpayXmlPaymentMethodCode::card_network);
+            let processor_card_network =
+                payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_network);
 
             AdditionalPaymentMethodConnectorResponse::Card {
                 authentication_data: None,

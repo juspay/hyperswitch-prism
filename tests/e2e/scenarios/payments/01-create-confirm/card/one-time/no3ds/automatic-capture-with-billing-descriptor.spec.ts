@@ -20,14 +20,18 @@ const scenario = scenarioFromFile(import.meta.url, {
 test.use({ scenario });
 
 test("Capture a card payment with a billing descriptor", async ({
-  connector, customer, merchant, payments, databaseEvidence, report,
+  connector, customer, merchant, payments, databaseEvidence, report, expected,
 }) => {
-  const auditFields = connector.sandboxCardFixtures?.billingDescriptor;
+  const auditFields = connector.sandboxCardFixtures?.billingDescriptor?.auditFields;
   if (!auditFields) throw new Error("Configure the connector's descriptor field mapping");
   const billingDescriptor = {
     statement_descriptor: "QA-BillingDesc",
     statement_descriptor_suffix: "SUFFIX1",
   };
+  const descriptorFields = expected("billing-descriptor-fields", {
+    fields: Object.entries(billingDescriptor),
+  }).fields;
+  const expectedDescriptor = Object.fromEntries(descriptorFields);
   const created = await report.step("Create the payment with a billing descriptor", () =>
     payments.createPayment("descriptor-payment", request("payments/card-payment.json", {
       profile_id: merchant.profileId,
@@ -62,14 +66,13 @@ test("Capture a card payment with a billing descriptor", async ({
       method: "POST",
       path: `/payments/${created.payment_id}/confirm`,
       flow: "Authorize",
-      requestFields: [auditFields.auditNameField, auditFields.auditSuffixField],
+      requestFields: auditFields,
     },
     {
       found: true,
-      requestFields: {
-        [auditFields.auditNameField]: billingDescriptor.statement_descriptor,
-        [auditFields.auditSuffixField]: billingDescriptor.statement_descriptor_suffix,
-      },
+      requestFields: Object.fromEntries(Object.entries(auditFields).map(([field, mapping]) => [
+        field, mapping.presenceOnly ? true : expectedDescriptor[field],
+      ])),
     },
     ({ actual, expected }) => expect(actual).toEqual(expected),
   );
@@ -81,7 +84,7 @@ test("Capture a card payment with a billing descriptor", async ({
         billing_descriptor: response.billing_descriptor,
       },
       expected: {
-        status: "succeeded", amount_received: 6540, billing_descriptor: billingDescriptor,
+        status: "succeeded", amount_received: 6540, billing_descriptor: expectedDescriptor,
       },
     }, ({ actual, expected }) => expect(actual).toMatchObject(expected));
   });

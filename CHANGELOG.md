@@ -19,6 +19,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.24.1
+
+### Features
+
+- **connector:** [ClearSaleBR] add ELO card network support ([#3117](https://github.com/juspay/connector-service/pull/3117)) ([`e6797e9`](https://github.com/juspay/connector-service/commit/e6797e94e2dc9ab239f8a05093662f65d9e8a6f9))
+
+### Bug Fixes
+
+- **e2e:** Preserve the Hyperswitch API base path ([#3094](https://github.com/juspay/connector-service/pull/3094)) ([`162a71d`](https://github.com/juspay/connector-service/commit/162a71d3857da2ded477fb0fdb227d957f121709))
+- **grabpay:** Set terminal attempt_status on Authenticate HTTP errors ([#3123](https://github.com/juspay/connector-service/pull/3123)) ([`7a17518`](https://github.com/juspay/connector-service/commit/7a17518c72d62524fcdce2ae692a6e2a386a8230))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.24.1`](https://github.com/juspay/connector-service/compare/2026.12.24.0...2026.12.24.1)
+
+- - -
+
+## 2026.12.24.0
+
+### Features
+
+- **connector:** [RedDot] acquirer CYBERSOURCE/OTHERS enum list ([#3115](https://github.com/juspay/connector-service/pull/3115)) ([`e18288b`](https://github.com/juspay/connector-service/commit/e18288b9b9720334513a644e3e510ce70a93b2ba))
+
+### Bug Fixes
+
+- **connector:** [checkout] accept unknown card_type, card_category and issuer_country in payment responses ([#3111](https://github.com/juspay/connector-service/pull/3111)) ([`febbfb6`](https://github.com/juspay/connector-service/commit/febbfb6110db5bc951e139a0a1f5eeb104a3221e))
+
+### Testing
+
+- **e2e:** Add Fiserv Commerce Hub card coverage ([#3101](https://github.com/juspay/connector-service/pull/3101)) ([`67acd5f`](https://github.com/juspay/connector-service/commit/67acd5f217807c3f991b2dce4821a8a142588da2))
+
+### Miscellaneous Tasks
+
+- **deps:** Refresh build metadata dependencies ([#3109](https://github.com/juspay/connector-service/pull/3109)) ([`563856a`](https://github.com/juspay/connector-service/commit/563856ab0f1036dd00389e7c792a4a8ed6ec7842))
+
+**Full Changelog:** [`2026.12.23.0...2026.12.24.0`](https://github.com/juspay/connector-service/compare/2026.12.23.0...2026.12.24.0)
+
+- - -
+
+## 2026.12.23.0
+
+### Features
+
+- **connector:** Add reddot preauthorization ([#3079](https://github.com/juspay/connector-service/pull/3079)) ([`a9541be`](https://github.com/juspay/connector-service/commit/a9541bed45596365b8215b4c5d5b61dc867fac3e))
+
+### Bug Fixes
+
+- **santander:**
+  - Add source account and routing fields to TED payouts ([#3108](https://github.com/juspay/connector-service/pull/3108)) ([`452ec78`](https://github.com/juspay/connector-service/commit/452ec7819781ee583f64322ef3bf12e27359520c))
+  - Avoid inferring payout failure from HTTP errors ([#3113](https://github.com/juspay/connector-service/pull/3113)) ([`dbcae36`](https://github.com/juspay/connector-service/commit/dbcae3696139f47836f58d1c2bc65a7061a66a4b))
+
+### Testing
+
+- **e2e:** Add Checkout card payment coverage ([#3083](https://github.com/juspay/connector-service/pull/3083)) ([`c2c1a42`](https://github.com/juspay/connector-service/commit/c2c1a42b38ea97d47a76ed3572b68b719d4b401c))
+
+**Full Changelog:** [`2026.12.21.1...2026.12.23.0`](https://github.com/juspay/connector-service/compare/2026.12.21.1...2026.12.23.0)
+
+- - -
+
+## 2026.12.21.1
+
+### Bug Fixes
+
+- **connector:**
+  - [Rapyd] Sign vault card authorizations after substitution ([#3061](https://github.com/juspay/connector-service/pull/3061)) ([`af4bb4e`](https://github.com/juspay/connector-service/commit/af4bb4e8258f800171a8611b3b04eeddcffd1621))
+  - [AsiaPay] remove refund sync money checks ([#3099](https://github.com/juspay/connector-service/pull/3099)) ([`45edd19`](https://github.com/juspay/connector-service/commit/45edd197c9ef972555fb3ba1dc3947bb713df733))
+- **tamara:** Locale support for tamara ([#3090](https://github.com/juspay/connector-service/pull/3090)) ([`5289f12`](https://github.com/juspay/connector-service/commit/5289f12bf37b43c432c6a0678cad493a87ed2776))
+
+**Full Changelog:** [`2026.12.21.0...2026.12.21.1`](https://github.com/juspay/connector-service/compare/2026.12.21.0...2026.12.21.1)
+
+- - -
+
+## 2026.12.21.0
+
+### Features
+
+- **connector:** Add Pingpong integration ([#3067](https://github.com/juspay/connector-service/pull/3067)) ([`c8dd83d`](https://github.com/juspay/connector-service/commit/c8dd83d96856d4b4664301b6874465bed774535c))
+
+**Full Changelog:** [`2026.12.20.0...2026.12.21.0`](https://github.com/juspay/connector-service/compare/2026.12.20.0...2026.12.21.0)
+
+- - -
+
+## 2026.12.20.0
+
+### Features
+
+- **connector:** [AsiaPay] add card and LINE Pay integration ([#2907](https://github.com/juspay/connector-service/pull/2907)) ([`b4f44e7`](https://github.com/juspay/connector-service/commit/b4f44e72b9a6b62e1ef862d776ccb31b6da5acd2))
+
+### Bug Fixes
+
+- Accept blank optional 3DS message versions ([#3096](https://github.com/juspay/connector-service/pull/3096)) ([`70c0130`](https://github.com/juspay/connector-service/commit/70c0130d86a3e0d7486da8e0c9c4964e787ea754))
+
+**Full Changelog:** [`2026.12.19.0...2026.12.20.0`](https://github.com/juspay/connector-service/compare/2026.12.19.0...2026.12.20.0)
+
+- - -
+
+## 2026.12.19.0
+
+### Features
+
+- **connector:**
+  - Adding GPAY for [TRAVELHUB] ([#2966](https://github.com/juspay/connector-service/pull/2966)) ([`50c1ef2`](https://github.com/juspay/connector-service/commit/50c1ef253ba526442e401008e811f8b01212b258))
+  - [Elavon] handle Converge Export Script webhooks ([#3072](https://github.com/juspay/connector-service/pull/3072)) ([`1a2919d`](https://github.com/juspay/connector-service/commit/1a2919d807f4f3cb4b4b4628b0023fd86ec265bd))
+  - [Rapyd] Sync payments by attempt reference ([#3085](https://github.com/juspay/connector-service/pull/3085)) ([`675d725`](https://github.com/juspay/connector-service/commit/675d725363315bdd18447bc2de75d83725f6baae))
+  - [Eron] handle deposit notifications ([#3075](https://github.com/juspay/connector-service/pull/3075)) ([`684e512`](https://github.com/juspay/connector-service/commit/684e512995f17d8a599785646013ea436d1a311b))
+
+### Bug Fixes
+
+- **connector:**
+  - [Ilixium] PSync keeps status when payment is not in history ([#3066](https://github.com/juspay/connector-service/pull/3066)) ([`f972ab6`](https://github.com/juspay/connector-service/commit/f972ab60066ebfafcbf8df30d48c22df25fb9515))
+  - Adding DUITNOW PM for REVPAY ([#3089](https://github.com/juspay/connector-service/pull/3089)) ([`a617f0d`](https://github.com/juspay/connector-service/commit/a617f0dcb70ef1640d697286a327e7ff4687de93))
+  - Forward 3DS for Rapyd Google Pay PAN_ONLY ([#3092](https://github.com/juspay/connector-service/pull/3092)) ([`4127437`](https://github.com/juspay/connector-service/commit/41274375c6561d5112c46172531f97e9b1c85bd7))
+  - [Worldpayxml] read card type from the scheme code when cardBin is absent ([#3091](https://github.com/juspay/connector-service/pull/3091)) ([`5a0347d`](https://github.com/juspay/connector-service/commit/5a0347d04b13cde4e2ca6e45e625b6bf46a220dc))
+
+**Full Changelog:** [`2026.12.16.1...2026.12.19.0`](https://github.com/juspay/connector-service/compare/2026.12.16.1...2026.12.19.0)
+
+- - -
+
 ## 2026.12.16.1
 
 ### Features

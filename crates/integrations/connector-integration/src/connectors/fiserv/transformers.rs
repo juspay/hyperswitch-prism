@@ -8,7 +8,7 @@ use common_enums::enums;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     request::{
-        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignEncoding, ProxySignScheme,
         ProxyTransformInstruction, ProxyTransformation,
     },
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
@@ -261,7 +261,7 @@ pub(super) fn vault_proxy_transformation<T: PaymentMethodDataTypes>(
                         ],
                         scheme: ProxySignScheme::HmacSha256,
                         key: auth.api_secret,
-                        encoding: ProxyEncoding::Base64,
+                        encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
                         header: super::headers::AUTHORIZATION.to_owned(),
                     },
                 ],
@@ -794,9 +794,10 @@ mod wallet_proxy_tests {
 
     use super::{
         vault_proxy_transformation, DecryptedWalletDetails, ProxyEncoding, ProxyMessagePart,
-        ProxySerializeFormat, ProxySignScheme, ProxyTransformInstruction, Source,
-        TransactionInteraction, TransactionInteractionEciIndicator, TransactionInteractionOrigin,
-        TransactionInteractionPosConditionCode, FISERV_VAULT_ECI_MODIFIER,
+        ProxySerializeFormat, ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction,
+        Source, TransactionInteraction, TransactionInteractionEciIndicator,
+        TransactionInteractionOrigin, TransactionInteractionPosConditionCode,
+        FISERV_VAULT_ECI_MODIFIER,
     };
 
     fn vault_wallet_interaction_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
@@ -907,23 +908,17 @@ mod wallet_proxy_tests {
             message,
             scheme: ProxySignScheme::HmacSha256,
             key,
-            encoding: ProxyEncoding::Base64,
+            encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
             header,
         }] = transformation.steps.as_slice()
         else {
             panic!("expected a JSON serialize step then an HMAC sign step: {transformation:?}");
         };
-        let message: Vec<&str> = message
-            .iter()
-            .map(|part| match part {
-                ProxyMessagePart::Header(name) => name.as_str(),
-                ProxyMessagePart::Body => "body",
-            })
-            .collect();
-        assert_eq!(
-            message,
-            ["Api-Key", "Client-Request-Id", "Timestamp", "body"]
-        );
+        assert!(matches!(
+            message.as_slice(),
+            [ProxyMessagePart::Header(api_key), ProxyMessagePart::Header(request_id), ProxyMessagePart::Header(timestamp), ProxyMessagePart::Body]
+                if api_key == "Api-Key" && request_id == "Client-Request-Id" && timestamp == "Timestamp"
+        ));
         assert_eq!(key.peek(), "api-secret");
         assert_eq!(header, "Authorization");
     }

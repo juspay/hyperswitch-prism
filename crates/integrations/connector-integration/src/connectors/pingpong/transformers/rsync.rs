@@ -1,0 +1,255 @@
+//! PingPong `POST /v4/refund/query`.
+//!
+//! Refund sync. Keyed on `merchantRefundId` + `merchantTransactionId` — the
+//! same two references the refund call sent.
+//!
+//! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`
+//! §8.
+
+use common_enums::RefundStatus;
+use domain_types::{
+    connector_flow::RSync,
+    connector_types::{RefundFlowData, RefundSyncData, RefundsResponseData},
+    errors::{
+        ConnectorError, IntegrationError, IntegrationErrorContext,
+        ResponseTransformationErrorContext,
+    },
+    payment_method_data::PaymentMethodDataTypes,
+    router_data::ErrorResponse,
+    router_data_v2::RouterDataV2,
+};
+use serde::{Deserialize, Serialize};
+
+use super::common::{
+    serialize_biz_content, FlexibleBizContent, PingpongAuthType, PingpongOperationStatus,
+    PingpongRequestEnvelope, PingpongResponseEnvelope,
+};
+use crate::{connectors::pingpong::PingpongRouterData, types::ResponseRouterData};
+
+/// Wire request body for `POST /v4/refund/query`. Outer envelope alias.
+pub type PingpongRefundQueryRequest = PingpongRequestEnvelope;
+
+/// Wire response body for `POST /v4/refund/query`. Outer envelope alias.
+pub type PingpongRefundQueryResponse = PingpongResponseEnvelope;
+
+/// Request `bizContent` for `/v4/refund/query`. Both keys are required.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PingpongRefundQueryBiz {
+    #[serde(rename = "merchantRefundId")]
+    pub merchant_refund_id: String,
+    #[serde(rename = "merchantTransactionId")]
+    pub merchant_transaction_id: String,
+}
+
+/// Response `bizContent` for `/v4/refund/query` — the refund response plus
+/// `resultCode` / `resultMessage`.
+pub type PingpongRefundQueryBizResponse = super::refund::PingpongRefundBizResponse;
+
+/// Map a PingPong refund-shaped envelope onto UCS.
+///
+/// Shared by Refund and RSync. Accepted responses must include PingPong refundId;
+/// a merchantRefundId must never be substituted for the gateway refund ID.
+pub(super) fn map_refund_envelope(
+    envelope: &PingpongResponseEnvelope,
+    http_code: u16,
+    status_on_rejection: RefundStatus,
+) -> Result<
+    (RefundStatus, Result<RefundsResponseData, ErrorResponse>),
+    error_stack::Report<ConnectorError>,
+> {
+    if !envelope.is_accepted() {
+        let (code, message) = (envelope.code.clone(), envelope.description.clone());
+        return Ok((
+            status_on_rejection,
+            Err(ErrorResponse {
+                code,
+                message: message.clone(),
+                reason: Some(message),
+                status_code: http_code,
+                attempt_status: Some(domain_types::router_data::FlowStatus::Refund(
+                    status_on_rejection,
+                )),
+                connector_transaction_id: None,
+                ..Default::default()
+            }),
+        ));
+    }
+
+    let biz = match envelope.biz_content.as_ref() {
+        Some(flexible) => parse_refund_biz(flexible, http_code)?,
+        None => {
+            return Err(ConnectorError::ResponseDeserializationFailed {
+                context: ResponseTransformationErrorContext {
+                    http_status_code: Some(http_code),
+                    additional_context: Some(
+                        "PingPong refund response is missing bizContent".to_string(),
+                    ),
+                },
+            }
+            .into())
+        }
+    };
+
+    use PingpongOperationStatus as S;
+
+    // A `PROCESSING` refund is not a failure: poll again. `UNKNOWN` is treated
+    // the same way so a vendor-added status does not flip a live refund to
+    // Failure.
+    let status = match biz.status {
+        S::Success => RefundStatus::Success,
+        S::Failed => RefundStatus::Failure,
+        S::Processing | S::Unknown => RefundStatus::Pending,
+    };
+
+    let connector_refund_id = biz.refund_id.clone();
+
+    let response = if status == RefundStatus::Failure {
+        Err(ErrorResponse {
+            code: biz
+                .result_code
+                .clone()
+                .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+            message: biz
+                .result_msg
+                .clone()
+                .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+            // Merchant remarks are freeform PII, not safe diagnostic messages.
+            reason: biz.result_msg.clone(),
+            status_code: http_code,
+            attempt_status: None,
+            connector_transaction_id: Some(biz.transaction_id.clone()),
+            ..Default::default()
+        })
+    } else {
+        Ok(RefundsResponseData {
+            connector_refund_id,
+            refund_status: status,
+            status_code: http_code,
+            acquirer_reference_number: None,
+        })
+    };
+
+    Ok((status, response))
+}
+
+fn parse_refund_biz(
+    biz: &FlexibleBizContent,
+    http_code: u16,
+) -> Result<PingpongRefundQueryBizResponse, error_stack::Report<ConnectorError>> {
+    biz.parse_as::<PingpongRefundQueryBizResponse>(http_code)
+}
+
+impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>>
+    for PingpongRefundQueryBiz
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+    ) -> Result<Self, Self::Error> {
+        let request = &item.request;
+
+        let merchant_transaction_id = super::common::resolve_original_merchant_transaction_id(
+            request.connector_order_id.as_deref(),
+            "connector_order_id",
+        )?;
+
+        // On RSync the framework supplies `merchant_refund_id` as the request
+        // reference. `connector_refund_id` is PingPong's own `refundId` and is
+        // not what this endpoint keys on.
+        let merchant_refund_id = item
+            .resource_common_data
+            .connector_request_reference_id
+            .trim()
+            .to_string();
+        if merchant_refund_id.is_empty() {
+            return Err(error_stack::report!(
+                IntegrationError::MissingRequiredField {
+                    field_name: "merchant_refund_id",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "PingPong refund/query requires merchantRefundId + \
+                            merchantTransactionId"
+                            .to_string(),
+                        ),
+                        suggested_action: Some("Provide the named field. Preserve original payment references and reuse operation IDs on exact retries.".to_string()),
+                        doc_url: Some("https://acquirer-api-docs-v4-en.pingpongx.com/en/notes/checkout/api/uniformly/".to_string()),
+                    },
+                }
+            ));
+        }
+
+        Ok(Self {
+            merchant_refund_id,
+            merchant_transaction_id,
+        })
+    }
+}
+
+impl TryFrom<&RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>>
+    for PingpongRequestEnvelope
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        item: &RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+    ) -> Result<Self, Self::Error> {
+        let auth = PingpongAuthType::try_from(&item.connector_config)?;
+        let biz = PingpongRefundQueryBiz::try_from(item)?;
+        let biz_content = serialize_biz_content(&biz)?;
+        Self::new_signed(&auth, biz_content)
+    }
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<
+        PingpongRouterData<
+            RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+            T,
+        >,
+    > for PingpongRefundQueryRequest
+{
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(
+        wrapper: PingpongRouterData<
+            RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>,
+            T,
+        >,
+    ) -> Result<Self, Self::Error> {
+        Self::try_from(&wrapper.router_data)
+    }
+}
+
+// The `for` target cannot be `Self` (it defines what `Self` is).
+#[allow(clippy::use_self)]
+impl TryFrom<ResponseRouterData<PingpongRefundQueryResponse, Self>>
+    for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<PingpongRefundQueryResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response: envelope,
+            router_data,
+            http_code,
+        } = item;
+
+        let (status, response) = map_refund_envelope(
+            &envelope,
+            http_code,
+            router_data.resource_common_data.status,
+        )?;
+
+        Ok(Self {
+            response,
+            resource_common_data: RefundFlowData {
+                status,
+                ..router_data.resource_common_data
+            },
+            ..router_data
+        })
+    }
+}

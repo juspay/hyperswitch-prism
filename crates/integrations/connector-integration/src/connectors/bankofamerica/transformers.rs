@@ -231,6 +231,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+                | WalletData::AliPayHkQr(_)
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::MomoRedirect(_)
@@ -240,6 +241,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::ApplePayRedirect(_)
                 | WalletData::ApplePayThirdPartySdk(_)
                 | WalletData::DanaRedirect {}
+                | WalletData::LinePayRedirect {}
                 | WalletData::GrabpayRedirect {}
                 | WalletData::GooglePayRedirect(_)
                 | WalletData::GooglePayThirdPartySdk(_)
@@ -275,7 +277,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::PayhereRedirect {}
                 | WalletData::QwikcilverWalletDirect(_)
                 | WalletData::Skrill(_)
-                | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+                | WalletData::Neteller(_)
+                | WalletData::PaypayRedirect(_)
+                | WalletData::NaverpayRedirect(_)
+                | WalletData::TruemoneyWalletRedirect(_)
+                | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePayRedirect(_)
+                | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                     domain_types::utils::get_unimplemented_payment_method_error_message(
                         "Bank of America",
                     ),
@@ -796,6 +804,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+                | WalletData::AliPayHkQr(_)
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::MomoRedirect(_)
@@ -805,6 +814,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::ApplePayRedirect(_)
                 | WalletData::ApplePayThirdPartySdk(_)
                 | WalletData::DanaRedirect {}
+                | WalletData::LinePayRedirect {}
                 | WalletData::GrabpayRedirect {}
                 | WalletData::GooglePayRedirect(_)
                 | WalletData::GooglePayThirdPartySdk(_)
@@ -840,7 +850,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::PayhereRedirect {}
                 | WalletData::QwikcilverWalletDirect(_)
                 | WalletData::Skrill(_)
-                | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+                | WalletData::Neteller(_)
+                | WalletData::PaypayRedirect(_)
+                | WalletData::NaverpayRedirect(_)
+                | WalletData::TruemoneyWalletRedirect(_)
+                | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePayRedirect(_)
+                | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                     utils::get_unimplemented_payment_method_error_message("BankOfAmerica"),
                     Default::default(),
                 ))?,

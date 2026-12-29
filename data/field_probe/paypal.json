@@ -225,8 +225,8 @@
         "error": "This feature is not implemented: Selected payment method through Paypal"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through Paypal is not supported by Paypal"
       },
       "EVoucher": {
         "status": "not_supported",

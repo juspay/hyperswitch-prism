@@ -6,6 +6,8 @@ edition = "2021"
 [lib]
 name = "connector_service_ffi"
 crate-type = ["cdylib", "rlib"]
+# FFI behavior is covered by the SDK and regression suites.
+test = false
 
 [dependencies]
 # First-party dependencies

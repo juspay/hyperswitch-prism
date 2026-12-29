@@ -154,8 +154,38 @@ fn plain_card_without_bin_leaves_optional_attributes_absent() {
     assert_eq!(processor_card_network, Some(CardNetwork::Visa));
     assert_eq!(issuer_name, None);
     assert_eq!(issuer_country, None);
-    // Neither the amount's accounting direction nor the scheme code supplies card_type.
-    assert_eq!(card_type, None);
+    // Without cardBin the scheme code names the card type; the amount's direction never does.
+    assert_eq!(card_type, Some(CardType::Credit));
+    assert_eq!(funding_source, None);
+}
+
+const GOOGLE_PAY_WITHOUT_BIN: &str = r#"
+<paymentService version="1.4" merchantCode="fixture-merchant">
+  <reply>
+    <orderStatus orderCode="google-pay-without-bin">
+      <payment>
+        <paymentMethod>VISA_DEBIT-SSL</paymentMethod>
+        <amount value="5000" currencyCode="USD" exponent="2" debitCreditIndicator="credit" />
+        <lastEvent>AUTHORISED</lastEvent>
+        <AuthorisationId id="123456" />
+      </payment>
+    </orderStatus>
+  </reply>
+</paymentService>
+"#;
+
+#[test]
+fn google_pay_without_bin_takes_card_type_from_the_scheme_code() {
+    let AdditionalPaymentMethodConnectorResponse::GooglePay {
+        card_type,
+        funding_source,
+        ..
+    } = parse_connector_response(GOOGLE_PAY_WITHOUT_BIN, PaymentMethodType::GooglePay)
+    else {
+        panic!("expected Google Pay response");
+    };
+
+    assert_eq!(card_type, Some(CardType::Debit));
     assert_eq!(funding_source, None);
 }
 

@@ -48,6 +48,7 @@ pub enum CardNetworkLowercase {
     EftposAustralia,
     GeCapital,
     Uatp,
+    Elo,
 }
 
 #[derive(Debug, Serialize)]

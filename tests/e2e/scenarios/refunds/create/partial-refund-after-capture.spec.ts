@@ -115,7 +115,39 @@ test(
       return response;
     });
 
-    await report.step("Refund the remaining captured balance", async () => {
+    const recordedOutcome = expected("partial-refund-recorded-outcome", {
+      status: "success",
+      connectorRefundIdPresent: true,
+      paymentIdMatches: true,
+    });
+
+    async function verifyRefund(submitted: typeof refund, amount: number) {
+      if (submitted.status === "pending" && recordedOutcome.status === "success") {
+        await report.step(`Verify the ${amount}-unit refund completes`, async () => {
+          await expect.poll(
+            async () => {
+              const response = await refunds.retrieveRefund(submitted.refund_id, { force_sync: true });
+              return {
+                status: response.status,
+                sameRefund: response.refund_id === submitted.refund_id,
+                samePayment: response.payment_id === payment.payment_id,
+                amount: response.amount,
+              };
+            },
+            { timeout: 30_000, intervals: [2_000] },
+          ).toEqual({ status: "succeeded", sameRefund: true, samePayment: true, amount });
+        });
+      }
+
+      await report.check(`Recorded ${amount}-unit refund outcome`, {
+        actual: await databaseEvidence.readRefund(submitted.refund_id, payment.payment_id),
+        expected: recordedOutcome,
+      }, ({ actual, expected }) => expect(actual).toEqual(expected));
+    }
+
+    await verifyRefund(refund, 2500);
+
+    const remainingRefund = await report.step("Refund the remaining captured balance", async () => {
       const balance = 6000 - 2500;
       const response = await refunds.createRefund("remaining-refund", request("refunds/create.json", {
         payment_id: payment.payment_id,
@@ -128,24 +160,12 @@ test(
         ...expected("remaining-refund-status", { status: "succeeded" }),
       });
       expect(response.refund_id === refund.refund_id, "A second refund was created").toBe(false);
+      return response;
     });
 
-    const recorded = await databaseEvidence.readRefund(
-      refund.refund_id,
-      payment.payment_id,
-    );
-    await report.check(
-      "Recorded partial-refund outcome",
-      {
-        actual: recorded,
-        expected: expected("partial-refund-recorded-outcome", {
-          status: "success",
-          connectorRefundIdPresent: true,
-          paymentIdMatches: true,
-        }),
-      },
-      ({ actual, expected }) => expect(actual).toEqual(expected),
-    );
+    if (recordedOutcome.status === "success") {
+      await verifyRefund(remainingRefund, 3500);
+    }
   },
 );
 

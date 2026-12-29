@@ -129,8 +129,8 @@
         "error": "Stuck on field: merchant_request_id — Missing required field: merchant_request_id"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Stuck on field: merchant_request_id — Missing required field: merchant_request_id"
       },
       "EVoucher": {
         "status": "error",

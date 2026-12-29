@@ -49,10 +49,14 @@ export type ConnectorAccountConfiguration = {
   paymentMethodsEnabled: readonly JsonObject[];
 };
 
+export type AuditField = {
+  path: readonly string[];
+  presenceOnly?: true;
+};
+
 type SandboxCardFixtures = {
   billingDescriptor?: {
-    auditNameField: string;
-    auditSuffixField: string;
+    auditFields: Readonly<Record<string, AuditField>>;
   };
 };
 
