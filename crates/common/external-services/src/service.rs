@@ -486,7 +486,7 @@ fn log_connector_parse_failure(
             .and_then(|value| value.to_str().ok());
         let masking_enabled = cfg!(feature = "log-transformations")
             && params.is_some_and(|params| params.masking_keys.enabled);
-        common_utils::payload_diagnostics::log_parse_failure(
+        common_utils::payload_structure::log_payload_structure(
             stage,
             Some(response.status_code),
             &response.response,

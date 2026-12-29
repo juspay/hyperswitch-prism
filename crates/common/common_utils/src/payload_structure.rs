@@ -6,38 +6,27 @@ const MAX_INSPECT_BYTES: usize = 16 * 1024;
 const MAX_FIELDS: usize = 24;
 const MAX_DEPTH: usize = 4;
 
-// Only emit fixed schema vocabulary. Map keys and XML names can be supplied by callers.
-const FIELD_NAMES: &[&str] = &[
-    "Envelope",
-    "Body",
-    "Fault",
-    "code",
-    "data",
-    "detail",
-    "details",
-    "error",
-    "errors",
-    "event",
-    "eventType",
-    "event_type",
-    "faultcode",
-    "faultstring",
-    "field",
-    "gatewayResponse",
-    "id",
-    "message",
-    "reason",
-    "response",
-    "status",
-    "timestamp",
-    "transactionId",
-    "type",
-];
+const MAX_FIELD_NAME_BYTES: usize = 64;
+
+// Field names are untrusted too. Keep conventional names without a connector-specific
+// schema and suppress names that look like identifiers or contain arbitrary text.
+fn field_name(name: &[u8]) -> Option<&str> {
+    if name.len() > MAX_FIELD_NAME_BYTES
+        || !name.iter().any(u8::is_ascii_alphabetic)
+        || !name
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    {
+        return None;
+    }
+    let name = std::str::from_utf8(name).ok()?;
+    uuid::Uuid::parse_str(name).is_err().then_some(name)
+}
 
 #[derive(Debug, Default)]
 struct Fields {
-    known: Vec<String>,
-    unknown: usize,
+    paths: Vec<String>,
+    redacted: usize,
     inspected: usize,
 }
 
@@ -47,13 +36,13 @@ impl Fields {
             return None;
         }
         self.inspected += 1;
-        let Some(key) = FIELD_NAMES.iter().find(|key| key.as_bytes() == name) else {
-            self.unknown += 1;
+        let Some(key) = field_name(name) else {
+            self.redacted += 1;
             return None;
         };
         let path = format!("{prefix}{key}");
-        if !self.known.contains(&path) {
-            self.known.push(path.clone());
+        if !self.paths.contains(&path) {
+            self.paths.push(path.clone());
         }
         Some(path)
     }
@@ -68,7 +57,7 @@ impl Fields {
                     let key_path = self.record(key.as_bytes(), prefix);
                     let nested = key_path
                         .map(|path| format!("{path}."))
-                        .unwrap_or_else(|| format!("{prefix}<unknown>."));
+                        .unwrap_or_else(|| format!("{prefix}<redacted>."));
                     self.json(child, &nested, depth + 1);
                     if self.inspected == MAX_FIELDS {
                         break;
@@ -155,9 +144,9 @@ fn fields_for(body: &[u8], format: &str) -> Option<Fields> {
     Some(fields)
 }
 
-/// Emit a diagnostic on the existing request span. The caller can skip structure inspection
+/// Log a payload structure summary on the existing request span. The caller can skip structure inspection
 /// when response masking already records it for the same payload.
-pub fn log_parse_failure(
+pub fn log_payload_structure(
     stage: &'static str,
     http_status: Option<u16>,
     body: &[u8],
@@ -181,8 +170,8 @@ pub fn log_parse_failure(
         payload_format = format,
         payload_bytes = body_bytes,
         structure_inspected = fields.is_some(),
-        known_fields = ?fields.as_ref().map(|summary| &summary.known),
-        unknown_field_count = fields.as_ref().map(|summary| summary.unknown),
+        field_paths = ?fields.as_ref().map(|summary| &summary.paths),
+        redacted_field_count = fields.as_ref().map(|summary| summary.redacted),
         "Payload parsing failed"
     );
 }
@@ -192,26 +181,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn json_reports_only_known_names() {
+    fn json_preserves_new_field_names_without_values() {
         let fields = fields_for(
-            br#"{"error":{"message":"example","dynamic-key":false}}"#,
+            br#"{"response":[{"providerExtension":{"nextActionHint":"example"}}]}"#,
             "json",
         )
         .expect("valid JSON");
-        assert_eq!(fields.known, ["error", "error.message"]);
-        assert_eq!(fields.unknown, 1);
+        assert_eq!(
+            fields.paths,
+            [
+                "response",
+                "response.providerExtension",
+                "response.providerExtension.nextActionHint"
+            ]
+        );
+        assert_eq!(fields.redacted, 0);
+    }
+
+    #[test]
+    fn suppresses_non_schema_keys_without_losing_child_names() {
+        let fields = fields_for(
+            br#"{"someone@example.test":{"new_field":true},"1111222233334444":false}"#,
+            "json",
+        )
+        .expect("valid JSON");
+        assert_eq!(fields.paths, ["<redacted>.new_field"]);
+        assert_eq!(fields.redacted, 2);
     }
 
     #[test]
     fn xml_and_form_report_names_without_values() {
         let xml = fields_for(
-            br#"<error id="example"><code>example</code></error>"#,
+            br#"<providerExtension newAttribute="example"><customStatus>example</customStatus></providerExtension>"#,
             "xml",
         )
         .expect("valid XML");
-        let form = fields_for(b"error=example&message=example", "form").expect("valid form");
-        assert_eq!(xml.known, ["error", "@id", "code"]);
-        assert_eq!(form.known, ["error", "message"]);
+        let form = fields_for(b"newParameter=example&anotherParameter=example", "form")
+            .expect("valid form");
+        assert_eq!(
+            xml.paths,
+            ["providerExtension", "@newAttribute", "customStatus"]
+        );
+        assert_eq!(form.paths, ["newParameter", "anotherParameter"]);
     }
 
     #[test]

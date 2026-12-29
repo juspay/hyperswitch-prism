@@ -20,7 +20,7 @@ fn log_webhook_parse_failure(
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
         .map(|(_, value)| value.as_str());
-    common_utils::payload_diagnostics::log_parse_failure(
+    common_utils::payload_structure::log_payload_structure(
         stage,
         None,
         &request.body,
