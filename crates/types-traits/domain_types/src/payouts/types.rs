@@ -1212,8 +1212,8 @@ impl ForeignTryFrom<grpc_api_types::payouts::SkrillOneTap>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
             consumer_id: wallet_recipient_identifier(
-                value.consumer_id,
-                "payout_method_data.skrill_one_tap.consumer_id",
+                value.connector_consumer_id,
+                "payout_method_data.skrill_one_tap.connector_consumer_id",
             )?,
         })
     }

@@ -414,7 +414,7 @@ const _SECRET_STRING_FIELDS: Record<string, readonly string[]> = {
   Paypal: ["email", "telephoneNumber", "paypalId"],
   Venmo: ["telephoneNumber"],
   Skrill: ["email"],
-  SkrillOneTap: ["consumerId"],
+  SkrillOneTap: ["connectorConsumerId"],
   Neteller: ["email"],
   Mifinity: ["destinationAccount"],
   InteracPayout: ["email"],

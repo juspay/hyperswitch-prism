@@ -1,5 +1,5 @@
 use common_utils::types::MinorUnit;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,9 +17,25 @@ pub struct PaysafePaymentsResponse {
     pub gateway_reconciliation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Error>,
-    // Processor-specific and free-form, so it is kept untyped.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gateway_response: Option<serde_json::Value>,
+    pub gateway_response: Option<PaysafeGatewayResponse>,
+}
+
+/// Processor payload; only the paying wallet account is read from it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaysafeGatewayResponse {
+    /// Skrill account that paid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pay_from_email: Option<Secret<String>>,
+    /// Neteller account that paid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<PaysafeGatewayProfile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaysafeGatewayProfile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<Secret<String>>,
 }
 
 impl PaysafePaymentsResponse {
@@ -28,10 +44,15 @@ impl PaysafePaymentsResponse {
     pub fn sender_payment_instrument_id(&self) -> Option<String> {
         let gateway_response = self.gateway_response.as_ref()?;
         gateway_response
-            .get("pay_from_email")
-            .or_else(|| gateway_response.pointer("/profile/email"))
-            .and_then(serde_json::Value::as_str)
-            .map(ToOwned::to_owned)
+            .pay_from_email
+            .as_ref()
+            .or_else(|| {
+                gateway_response
+                    .profile
+                    .as_ref()
+                    .and_then(|profile| profile.email.as_ref())
+            })
+            .map(|email| email.peek().clone())
     }
 }
 

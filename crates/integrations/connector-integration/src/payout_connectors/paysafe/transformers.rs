@@ -54,16 +54,15 @@ fn missing_field(field_name: &'static str, flow: &str) -> Report<IntegrationErro
 
 fn build_status_failure_response(
     status_code: u16,
-    gateway_response: Option<&PaysafeGatewayResponse>,
+    code: Option<String>,
+    message: Option<String>,
     connector_transaction_id: String,
 ) -> ErrorResponse {
-    let code = gateway_response
-        .and_then(|gateway_response| gateway_response.code.clone())
+    let code = code
         .filter(|code| !code.is_empty())
         .unwrap_or_else(|| NO_ERROR_CODE.to_owned());
-    let message = gateway_response
-        .and_then(|gateway_response| gateway_response.description.clone())
-        .filter(|description| !description.is_empty())
+    let message = message
+        .filter(|message| !message.is_empty())
         .unwrap_or_else(|| NO_ERROR_MESSAGE.to_owned());
     ErrorResponse {
         status_code,
@@ -540,9 +539,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         let response = if payout_status == common_enums::PayoutStatus::Failure {
+            let gateway_response = item.response.gateway_response.as_ref();
             Err(build_status_failure_response(
                 item.http_code,
-                item.response.gateway_response.as_ref(),
+                gateway_response.and_then(|response| response.code.clone()),
+                gateway_response.and_then(|response| response.description.clone()),
                 item.response.id.clone(),
             ))
         } else {
@@ -641,6 +642,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .billing_descriptor
             .as_ref()
             .and_then(|descriptor| descriptor.statement_descriptor.as_ref())
+            // A blank descriptor carries nothing, so it is not sent.
+            .filter(|descriptor| !descriptor.trim().is_empty())
             .map(|descriptor| {
                 if descriptor.chars().count() > 20 {
                     return Err(IntegrationError::InvalidDataFormat {
@@ -663,7 +666,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             merchant_ref_num,
             amount: item.request.money.amount(),
-            currency_code: item.request.destination_currency,
+            // Same currency as the amount; the credit must match its payment handle.
+            currency_code: item.request.money.currency(),
             payment_handle_token: handle_meta.payment_handle_token,
             description: item.resource_common_data.description.clone(),
             merchant_descriptor,
@@ -677,6 +681,31 @@ pub struct PaysafeStandaloneCreditResponse {
     pub id: String,
     pub status: PaysafeTransactionRequestStatus,
     pub gateway_reconciliation_id: Option<String>,
+    pub error: Option<PaysafeStandaloneCreditError>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct PaysafeStandaloneCreditError {
+    pub code: Option<String>,
+    pub message: Option<String>,
+}
+
+impl PaysafeStandaloneCreditResponse {
+    /// Error to return for a credit that Paysafe reports as failed.
+    fn failure_response(&self, status_code: u16) -> Option<ErrorResponse> {
+        matches!(
+            self.status,
+            PaysafeTransactionRequestStatus::Failed | PaysafeTransactionRequestStatus::Error
+        )
+        .then(|| {
+            build_status_failure_response(
+                status_code,
+                self.error.as_ref().and_then(|error| error.code.clone()),
+                self.error.as_ref().and_then(|error| error.message.clone()),
+                self.id.clone(),
+            )
+        })
+    }
 }
 
 // Separate name keeps the macro-generated Get response template distinct from Transfer.
@@ -688,7 +717,10 @@ pub enum PaysafeTransactionRequestStatus {
     Received,
     Initiated,
     Pending,
+    Processing,
+    Held,
     Failed,
+    Error,
     Cancelled,
     Expired,
     Completed,
@@ -699,9 +731,13 @@ impl From<PaysafeTransactionRequestStatus> for common_enums::PayoutStatus {
         match item {
             PaysafeTransactionRequestStatus::Received
             | PaysafeTransactionRequestStatus::Initiated => Self::Initiated,
-            PaysafeTransactionRequestStatus::Pending => Self::Pending,
+            PaysafeTransactionRequestStatus::Pending
+            | PaysafeTransactionRequestStatus::Processing
+            | PaysafeTransactionRequestStatus::Held => Self::Pending,
             PaysafeTransactionRequestStatus::Completed => Self::Success,
-            PaysafeTransactionRequestStatus::Failed => Self::Failure,
+            PaysafeTransactionRequestStatus::Failed | PaysafeTransactionRequestStatus::Error => {
+                Self::Failure
+            }
             PaysafeTransactionRequestStatus::Cancelled => Self::Cancelled,
             PaysafeTransactionRequestStatus::Expired => Self::Expired,
         }
@@ -722,13 +758,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn try_from(
         item: ResponseRouterData<PaysafeStandaloneCreditResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(PayoutTransferResponse {
+        let response = match item.response.failure_response(item.http_code) {
+            Some(error_response) => Err(error_response),
+            None => Ok(PayoutTransferResponse {
                 merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
                 payout_status: common_enums::PayoutStatus::from(item.response.status),
                 connector_payout_id: Some(item.response.id),
                 status_code: item.http_code,
             }),
+        };
+
+        Ok(Self {
+            response,
             ..item.router_data
         })
     }
@@ -742,13 +783,18 @@ impl TryFrom<ResponseRouterData<PaysafeStandaloneCreditResponse, Self>>
     fn try_from(
         item: ResponseRouterData<PaysafeStandaloneCreditResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(PayoutGetResponse {
+        let response = match item.response.failure_response(item.http_code) {
+            Some(error_response) => Err(error_response),
+            None => Ok(PayoutGetResponse {
                 merchant_payout_id: item.router_data.request.merchant_payout_id.clone(),
                 payout_status: common_enums::PayoutStatus::from(item.response.status),
                 connector_payout_id: Some(item.response.id),
                 status_code: item.http_code,
             }),
+        };
+
+        Ok(Self {
+            response,
             ..item.router_data
         })
     }

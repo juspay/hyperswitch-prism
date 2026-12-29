@@ -342,17 +342,22 @@ message Venmo {
   optional SecretString telephone_number = 1;
 }
 
-// Recipient wallet email. Notification fields are deferred pending sandbox verification.
+// Skrill wallet payout, sent by the merchant.
 message Skrill {
+  // Email of the recipient's Skrill account
   SecretString email = 1;
 }
 
-// Existing Skrill 1-Tap subscription identifier; it is not necessarily an email.
+// Skrill 1-Tap wallet payout, sent by the merchant.
 message SkrillOneTap {
-  SecretString consumer_id = 1;
+  // Consumer identifier the connector holds for the recipient's existing
+  // Skrill 1-Tap subscription; it is not necessarily an email
+  SecretString connector_consumer_id = 1;
 }
 
+// Neteller wallet payout, sent by the merchant.
 message Neteller {
+  // Email of the recipient's Neteller account
   SecretString email = 1;
 }
 
