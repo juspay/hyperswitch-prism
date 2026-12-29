@@ -1,98 +1,49 @@
 //! Typed connector-status mapping declarations.
 
+/// Counts only parsed outcome declarations, never arbitrary Rust expressions.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __flow_mapping_success_count {
-    () => { 0usize };
-    (success ! $arguments:tt $($remaining:tt)*) => {
-        1usize + $crate::__flow_mapping_success_count!($($remaining)*)
-    };
-    (($($nested:tt)*) $($remaining:tt)*) => {
-        $crate::__flow_mapping_success_count!($($nested)*)
-            + $crate::__flow_mapping_success_count!($($remaining)*)
-    };
-    ([$($nested:tt)*] $($remaining:tt)*) => {
-        $crate::__flow_mapping_success_count!($($nested)*)
-            + $crate::__flow_mapping_success_count!($($remaining)*)
-    };
-    ({$($nested:tt)*} $($remaining:tt)*) => {
-        $crate::__flow_mapping_success_count!($($nested)*)
-            + $crate::__flow_mapping_success_count!($($remaining)*)
-    };
-    ($_token:tt $($remaining:tt)*) => {
-        $crate::__flow_mapping_success_count!($($remaining)*)
+macro_rules! __flow_mapping_outcome_count {
+    (@is success; success) => { 1usize };
+    (@is failure; failure) => { 1usize };
+    (@is non_terminal; non_terminal) => { 1usize };
+    (@is no_attempt_status_update; no_attempt_status_update) => { 1usize };
+    (@is $expected:ident; $actual:ident) => { 0usize };
+    ($expected:ident; $($outcome:ident($($target:ident)?)),* $(,)?) => {
+        0usize $(+ $crate::__flow_mapping_outcome_count!(@is $expected; $outcome))*
     };
 }
 
+/// Builds the same typed outcome that is used for declaration validation.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __flow_mapping_failure_count {
-    () => { 0usize };
-    (failure ! $arguments:tt $($remaining:tt)*) => {
-        1usize + $crate::__flow_mapping_failure_count!($($remaining)*)
+macro_rules! __flow_mapping_outcome {
+    ($flow:ident, success, $target:ident) => {
+        $crate::paste::paste! {
+            Ok($crate::flow_status::ConnectorFlowStatus::Success(
+                $crate::flow_status::__status_mapping::[<$flow SuccessStatus>]::$target,
+            ))
+        }
     };
-    (($($nested:tt)*) $($remaining:tt)*) => {
-        $crate::__flow_mapping_failure_count!($($nested)*)
-            + $crate::__flow_mapping_failure_count!($($remaining)*)
+    ($flow:ident, failure, $target:ident) => {
+        $crate::paste::paste! {
+            Ok($crate::flow_status::ConnectorFlowStatus::Failure(
+                $crate::flow_status::__status_mapping::[<$flow FailureStatus>]::$target,
+            ))
+        }
     };
-    ([$($nested:tt)*] $($remaining:tt)*) => {
-        $crate::__flow_mapping_failure_count!($($nested)*)
-            + $crate::__flow_mapping_failure_count!($($remaining)*)
+    ($flow:ident, non_terminal, $target:ident) => {
+        $crate::paste::paste! {
+            Ok($crate::flow_status::ConnectorFlowStatus::NonTerminal(
+                $crate::flow_status::__status_mapping::[<$flow NonTerminalStatus>]::$target,
+            ))
+        }
     };
-    ({$($nested:tt)*} $($remaining:tt)*) => {
-        $crate::__flow_mapping_failure_count!($($nested)*)
-            + $crate::__flow_mapping_failure_count!($($remaining)*)
+    ($flow:ident, no_attempt_status_update) => {
+        Ok($crate::flow_status::ConnectorFlowStatus::NoAttemptStatusUpdate(()))
     };
-    ($_token:tt $($remaining:tt)*) => {
-        $crate::__flow_mapping_failure_count!($($remaining)*)
-    };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __flow_mapping_non_terminal_count {
-    () => { 0usize };
-    (non_terminal ! $arguments:tt $($remaining:tt)*) => {
-        1usize + $crate::__flow_mapping_non_terminal_count!($($remaining)*)
-    };
-    (($($nested:tt)*) $($remaining:tt)*) => {
-        $crate::__flow_mapping_non_terminal_count!($($nested)*)
-            + $crate::__flow_mapping_non_terminal_count!($($remaining)*)
-    };
-    ([$($nested:tt)*] $($remaining:tt)*) => {
-        $crate::__flow_mapping_non_terminal_count!($($nested)*)
-            + $crate::__flow_mapping_non_terminal_count!($($remaining)*)
-    };
-    ({$($nested:tt)*} $($remaining:tt)*) => {
-        $crate::__flow_mapping_non_terminal_count!($($nested)*)
-            + $crate::__flow_mapping_non_terminal_count!($($remaining)*)
-    };
-    ($_token:tt $($remaining:tt)*) => {
-        $crate::__flow_mapping_non_terminal_count!($($remaining)*)
-    };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __flow_mapping_no_attempt_status_update_count {
-    () => { 0usize };
-    (no_attempt_status_update ! () $($remaining:tt)*) => {
-        1usize + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
-    };
-    (($($nested:tt)*) $($remaining:tt)*) => {
-        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
-            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
-    };
-    ([$($nested:tt)*] $($remaining:tt)*) => {
-        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
-            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
-    };
-    ({$($nested:tt)*} $($remaining:tt)*) => {
-        $crate::__flow_mapping_no_attempt_status_update_count!($($nested)*)
-            + $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
-    };
-    ($_token:tt $($remaining:tt)*) => {
-        $crate::__flow_mapping_no_attempt_status_update_count!($($remaining)*)
+    ($flow:ident, $($invalid:tt)*) => {
+        compile_error!("expected success(Status), failure(Status), non_terminal(Status), or no_attempt_status_update()")
     };
 }
 
@@ -143,11 +94,11 @@ macro_rules! __validate_flow_mapping_outcomes {
     };
     (@allow_without_success $($mapping:tt)*) => {
         const _: () = {
-            const SUCCESS_COUNT: usize = $crate::__flow_mapping_success_count!($($mapping)*);
-            const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
+            const SUCCESS_COUNT: usize = $crate::__flow_mapping_outcome_count!(success; $($mapping)*);
+            const FAILURE_COUNT: usize = $crate::__flow_mapping_outcome_count!(failure; $($mapping)*);
             const NON_TERMINAL_COUNT: usize =
-                $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
+                $crate::__flow_mapping_outcome_count!(non_terminal; $($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_outcome_count!(no_attempt_status_update; $($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
@@ -158,10 +109,10 @@ macro_rules! __validate_flow_mapping_outcomes {
     };
     (@require_success_or_no_attempt_status_update $($mapping:tt)*) => {
         const _: () = {
-            const SUCCESS_COUNT: usize = $crate::__flow_mapping_success_count!($($mapping)*);
-            const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
-            const NON_TERMINAL_COUNT: usize = $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
+            const SUCCESS_COUNT: usize = $crate::__flow_mapping_outcome_count!(success; $($mapping)*);
+            const FAILURE_COUNT: usize = $crate::__flow_mapping_outcome_count!(failure; $($mapping)*);
+            const NON_TERMINAL_COUNT: usize = $crate::__flow_mapping_outcome_count!(non_terminal; $($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_outcome_count!(no_attempt_status_update; $($mapping)*);
             assert!(SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT + NO_ATTEMPT_STATUS_UPDATE_COUNT > 0,
                 "flow status mapping must declare at least one outcome");
             assert!(SUCCESS_COUNT > 0 || NO_ATTEMPT_STATUS_UPDATE_COUNT > 0,
@@ -170,11 +121,11 @@ macro_rules! __validate_flow_mapping_outcomes {
     };
     (@require_success $($mapping:tt)*) => {
         const _: () = {
-            const SUCCESS_COUNT: usize = $crate::__flow_mapping_success_count!($($mapping)*);
-            const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
+            const SUCCESS_COUNT: usize = $crate::__flow_mapping_outcome_count!(success; $($mapping)*);
+            const FAILURE_COUNT: usize = $crate::__flow_mapping_outcome_count!(failure; $($mapping)*);
             const NON_TERMINAL_COUNT: usize =
-                $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
+                $crate::__flow_mapping_outcome_count!(non_terminal; $($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_outcome_count!(no_attempt_status_update; $($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
@@ -189,11 +140,11 @@ macro_rules! __validate_flow_mapping_outcomes {
     };
     (@require_success_or_async_ack $connector:ty, $($mapping:tt)*) => {
         const _: () = {
-            const SUCCESS_COUNT: usize = $crate::__flow_mapping_success_count!($($mapping)*);
-            const FAILURE_COUNT: usize = $crate::__flow_mapping_failure_count!($($mapping)*);
+            const SUCCESS_COUNT: usize = $crate::__flow_mapping_outcome_count!(success; $($mapping)*);
+            const FAILURE_COUNT: usize = $crate::__flow_mapping_outcome_count!(failure; $($mapping)*);
             const NON_TERMINAL_COUNT: usize =
-                $crate::__flow_mapping_non_terminal_count!($($mapping)*);
-            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_no_attempt_status_update_count!($($mapping)*);
+                $crate::__flow_mapping_outcome_count!(non_terminal; $($mapping)*);
+            const NO_ATTEMPT_STATUS_UPDATE_COUNT: usize = $crate::__flow_mapping_outcome_count!(no_attempt_status_update; $($mapping)*);
 
             assert!(
                 SUCCESS_COUNT + FAILURE_COUNT + NON_TERMINAL_COUNT > 0,
@@ -214,10 +165,13 @@ macro_rules! __validate_flow_mapping_outcomes {
 
 /// Maps connector-native statuses directly into [`ConnectorFlowStatus`].
 ///
-/// Mapping bodies construct typed outcomes with `success!`, `failure!`, and
-/// `non_terminal!`. At least one `success!` invocation is required unless
-/// the connector's Rust type is listed in `ASYNC_ACK_STATUS_MAPPING_CONNECTORS`.
-/// IncrementalAuthorization and VoidPC may use `no_attempt_status_update!()`
+/// Mapping arms declare `success(Status)`, `failure(Status)`, or
+/// `non_terminal(Status)`. Validation counts these declarations, and the same
+/// arms generate the executable match. Arbitrary Rust mapping bodies are rejected.
+/// Flow-specific rules determine whether a success arm is required; async-ack
+/// connectors may omit it for Capture, Void, and Refund. Guards are permitted,
+/// so a declared success arm is not a proof that a success outcome is reachable.
+/// IncrementalAuthorization and VoidPC may use `no_attempt_status_update()`
 /// when their outcome is carried in a flow-specific response status rather than
 /// the common AttemptStatus. Other flows cannot use this outcome.
 #[macro_export]
@@ -228,7 +182,9 @@ macro_rules! impl_flow_status_mapping {
         flow: $flow:ident,
         source: $source:ty,
         context: $context:ty,
-        mapping: |$source_value:ident, $context_value:ident| { $($mapping:tt)* },
+        mapping: |$source_value:ident, $context_value:ident| {
+            $( $pattern:pat $(if $guard:expr)? => $outcome:ident($($target:ident)?) ),* $(,)?
+        },
         runtime: {
             request: $request:ty,
             response: $response:ty,
@@ -237,7 +193,7 @@ macro_rules! impl_flow_status_mapping {
         } $(,)?
     ) => {
         $crate::__validate_flow_mapping_outcomes!(
-            $connector, $flow, $($mapping)*
+            $connector, $flow, $( $outcome($($target)?) ),*
         );
 
         // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
@@ -264,37 +220,6 @@ macro_rules! impl_flow_status_mapping {
                         <$flow as $crate::flow_status::FlowSpec>::Status,
                     >,
                 {
-                    #[allow(unused_macros)]
-                    macro_rules! success {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::Success(
-                                $crate::flow_status::__status_mapping::[<$flow SuccessStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! failure {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::Failure(
-                                $crate::flow_status::__status_mapping::[<$flow FailureStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! non_terminal {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::NonTerminal(
-                                $crate::flow_status::__status_mapping::[<$flow NonTerminalStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! no_attempt_status_update {
-                        () => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::NoAttemptStatusUpdate)
-                        };
-                    }
-
                     let source_from: fn(
                         &CommonData,
                         &$request,
@@ -310,7 +235,12 @@ macro_rules! impl_flow_status_mapping {
                     let mapping: fn($source, $context) -> Result<
                         $crate::flow_status::ConnectorFlowStatus<$flow>,
                         $crate::ConnectorError,
-                    > = |$source_value, $context_value| { $($mapping)* };
+                    > = |$source_value, $context_value| {
+                        match ($source_value, $context_value) {
+                            $( $pattern $(if $guard)? =>
+                                $crate::__flow_mapping_outcome!($flow, $outcome $(, $target)?), )*
+                        }
+                    };
 
                     let source = source_from(common_data, request, response, http_status_code)?;
                     let context = context_from(common_data, request, response, http_status_code)?;
@@ -325,7 +255,9 @@ macro_rules! impl_flow_status_mapping {
         connector: $connector:ty,
         flow: $flow:ident,
         source: $source:ty,
-        mapping: |$source_value:ident| { $($mapping:tt)* },
+        mapping: |$source_value:ident| {
+            $( $pattern:pat $(if $guard:expr)? => $outcome:ident($($target:ident)?) ),* $(,)?
+        },
         runtime: {
             request: $request:ty,
             response: $response:ty,
@@ -333,7 +265,7 @@ macro_rules! impl_flow_status_mapping {
         } $(,)?
     ) => {
         $crate::__validate_flow_mapping_outcomes!(
-            $connector, $flow, $($mapping)*
+            $connector, $flow, $( $outcome($($target)?) ),*
         );
 
         // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
@@ -360,37 +292,6 @@ macro_rules! impl_flow_status_mapping {
                         <$flow as $crate::flow_status::FlowSpec>::Status,
                     >,
                 {
-                    #[allow(unused_macros)]
-                    macro_rules! success {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::Success(
-                                $crate::flow_status::__status_mapping::[<$flow SuccessStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! failure {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::Failure(
-                                $crate::flow_status::__status_mapping::[<$flow FailureStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! non_terminal {
-                        ($target:ident) => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::NonTerminal(
-                                $crate::flow_status::__status_mapping::[<$flow NonTerminalStatus>]::$target,
-                            ))
-                        };
-                    }
-                    #[allow(unused_macros)]
-                    macro_rules! no_attempt_status_update {
-                        () => {
-                            Ok($crate::flow_status::ConnectorFlowStatus::NoAttemptStatusUpdate)
-                        };
-                    }
-
                     let source_from: fn(
                         &CommonData,
                         &$request,
@@ -400,7 +301,12 @@ macro_rules! impl_flow_status_mapping {
                     let mapping: fn($source) -> Result<
                         $crate::flow_status::ConnectorFlowStatus<$flow>,
                         $crate::ConnectorError,
-                    > = |$source_value| { $($mapping)* };
+                    > = |$source_value| {
+                        match $source_value {
+                            $( $pattern $(if $guard)? =>
+                                $crate::__flow_mapping_outcome!($flow, $outcome $(, $target)?), )*
+                        }
+                    };
 
                     let source = source_from(common_data, request, response, http_status_code)?;
                     mapping(source)

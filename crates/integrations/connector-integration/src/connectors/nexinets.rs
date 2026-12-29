@@ -661,37 +661,30 @@ domain_types::impl_flow_status_mapping! {
     source: nexinets::NexinetsPaymentStatus,
     context: NexinetsTransactionType,
     mapping: |status, ctx| {
-        match (status, ctx) {
-            (nexinets::NexinetsPaymentStatus::Success, NexinetsTransactionType::Preauth) => {
-                success!(Authorized)
-            }
-            (nexinets::NexinetsPaymentStatus::Success, NexinetsTransactionType::Debit) => {
-                success!(Charged)
-            }
-            (nexinets::NexinetsPaymentStatus::Success, _) => non_terminal!(Pending),
-            (
-                nexinets::NexinetsPaymentStatus::Declined
-                | nexinets::NexinetsPaymentStatus::Failure
-                | nexinets::NexinetsPaymentStatus::Expired
-                | nexinets::NexinetsPaymentStatus::Aborted,
-                NexinetsTransactionType::Capture | NexinetsTransactionType::Debit,
-            ) => failure!(CaptureFailed),
-            (
-                nexinets::NexinetsPaymentStatus::Declined
-                | nexinets::NexinetsPaymentStatus::Failure
-                | nexinets::NexinetsPaymentStatus::Expired
-                | nexinets::NexinetsPaymentStatus::Aborted,
-                _,
-            ) => failure!(AuthorizationFailed),
-            (nexinets::NexinetsPaymentStatus::Ok, NexinetsTransactionType::Preauth) => {
-                success!(Authorized)
-            }
-            (nexinets::NexinetsPaymentStatus::Ok, _) => non_terminal!(Pending),
-            (nexinets::NexinetsPaymentStatus::Pending, _) => {
-                non_terminal!(AuthenticationPending)
-            }
-            (nexinets::NexinetsPaymentStatus::InProgress, _) => non_terminal!(Pending),
-        }
+        (nexinets::NexinetsPaymentStatus::Success, NexinetsTransactionType::Preauth) => success(Authorized),
+        (
+            nexinets::NexinetsPaymentStatus::Success,
+            NexinetsTransactionType::Debit | NexinetsTransactionType::Capture,
+        ) => success(Charged),
+        (nexinets::NexinetsPaymentStatus::Success, _) => non_terminal(Pending),
+        (
+            nexinets::NexinetsPaymentStatus::Declined
+            | nexinets::NexinetsPaymentStatus::Failure
+            | nexinets::NexinetsPaymentStatus::Expired
+            | nexinets::NexinetsPaymentStatus::Aborted,
+            NexinetsTransactionType::Capture | NexinetsTransactionType::Debit,
+        ) => failure(CaptureFailed),
+        (
+            nexinets::NexinetsPaymentStatus::Declined
+            | nexinets::NexinetsPaymentStatus::Failure
+            | nexinets::NexinetsPaymentStatus::Expired
+            | nexinets::NexinetsPaymentStatus::Aborted,
+            _,
+        ) => failure(AuthorizationFailed),
+        (nexinets::NexinetsPaymentStatus::Ok, NexinetsTransactionType::Preauth) => success(Authorized),
+        (nexinets::NexinetsPaymentStatus::Ok, _) => non_terminal(Pending),
+        (nexinets::NexinetsPaymentStatus::Pending, _) => non_terminal(AuthenticationPending),
+        (nexinets::NexinetsPaymentStatus::InProgress, _) => non_terminal(Pending),
     },
     runtime: {
         request: PaymentsAuthorizeData<T>,

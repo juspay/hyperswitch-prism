@@ -84,25 +84,19 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: Authorize,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::RequiresCapture => success!(Authorized),
-        stripe::StripePaymentStatus::Succeeded => success!(Charged),
+    mapping: |status| {
+        stripe::StripePaymentStatus::RequiresCapture => success(Authorized),
+        stripe::StripePaymentStatus::Succeeded => success(Charged),
         stripe::StripePaymentStatus::Failed
-        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure!(Failure),
-        stripe::StripePaymentStatus::Canceled => non_terminal!(Voided),
+        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure(Failure),
+        stripe::StripePaymentStatus::Canceled => non_terminal(Voided),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::Chargeable
-        | stripe::StripePaymentStatus::Consumed => non_terminal!(Authorizing),
-        stripe::StripePaymentStatus::RequiresCustomerAction => {
-            non_terminal!(AuthenticationPending)
-        }
-        stripe::StripePaymentStatus::RequiresConfirmation => {
-            non_terminal!(ConfirmationAwaited)
-        }
-        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => {
-            non_terminal!(Pending)
-        }
-    } },
+        | stripe::StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        stripe::StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        stripe::StripePaymentStatus::RequiresConfirmation => non_terminal(ConfirmationAwaited),
+        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: PaymentsAuthorizeData<T>,
         response: PaymentsAuthorizeResponse,
@@ -123,25 +117,19 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: PSync,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::Succeeded => success!(Charged),
-        stripe::StripePaymentStatus::Canceled => success!(Voided),
+    mapping: |status| {
+        stripe::StripePaymentStatus::Succeeded => success(Charged),
+        stripe::StripePaymentStatus::Canceled => success(Voided),
         stripe::StripePaymentStatus::Failed
-        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure!(Failure),
-        stripe::StripePaymentStatus::RequiresCapture => non_terminal!(Authorized),
+        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure(Failure),
+        stripe::StripePaymentStatus::RequiresCapture => non_terminal(Authorized),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::Chargeable
-        | stripe::StripePaymentStatus::Consumed => non_terminal!(Authorizing),
-        stripe::StripePaymentStatus::RequiresCustomerAction => {
-            non_terminal!(AuthenticationPending)
-        }
-        stripe::StripePaymentStatus::RequiresConfirmation => {
-            non_terminal!(ConfirmationAwaited)
-        }
-        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => {
-            non_terminal!(Pending)
-        }
-    } },
+        | stripe::StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        stripe::StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        stripe::StripePaymentStatus::RequiresConfirmation => non_terminal(ConfirmationAwaited),
+        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: PaymentsSyncData,
         response: PaymentSyncResponse,
@@ -166,11 +154,11 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: Void,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::Canceled => success!(Voided),
+    mapping: |status| {
+        stripe::StripePaymentStatus::Canceled => success(Voided),
         stripe::StripePaymentStatus::Failed
         | stripe::StripePaymentStatus::RequiresPaymentMethod
-        | stripe::StripePaymentStatus::Succeeded => failure!(VoidFailed),
+        | stripe::StripePaymentStatus::Succeeded => failure(VoidFailed),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::RequiresCustomerAction
         | stripe::StripePaymentStatus::RequiresConfirmation
@@ -178,8 +166,8 @@ domain_types::impl_flow_status_mapping! {
         | stripe::StripePaymentStatus::Chargeable
         | stripe::StripePaymentStatus::Consumed
         | stripe::StripePaymentStatus::Pending
-        | stripe::StripePaymentStatus::Unknown => non_terminal!(Pending),
-    } },
+        | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: PaymentVoidData,
         response: PaymentsVoidResponse,
@@ -205,11 +193,11 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: Capture,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::Succeeded => success!(Charged),
+    mapping: |status| {
+        stripe::StripePaymentStatus::Succeeded => success(Charged),
         stripe::StripePaymentStatus::Failed
-        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure!(CaptureFailed),
-        stripe::StripePaymentStatus::Canceled => failure!(Failure),
+        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure(CaptureFailed),
+        stripe::StripePaymentStatus::Canceled => failure(Failure),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::RequiresCustomerAction
         | stripe::StripePaymentStatus::RequiresConfirmation
@@ -217,8 +205,8 @@ domain_types::impl_flow_status_mapping! {
         | stripe::StripePaymentStatus::Chargeable
         | stripe::StripePaymentStatus::Consumed
         | stripe::StripePaymentStatus::Pending
-        | stripe::StripePaymentStatus::Unknown => non_terminal!(Pending),
-    } },
+        | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: PaymentsCaptureData,
         response: PaymentsCaptureResponse,
@@ -240,25 +228,19 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: IncrementalAuthorization,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::RequiresCapture => success!(Authorized),
-        stripe::StripePaymentStatus::Succeeded => success!(Charged),
+    mapping: |status| {
+        stripe::StripePaymentStatus::RequiresCapture => success(Authorized),
+        stripe::StripePaymentStatus::Succeeded => success(Charged),
         stripe::StripePaymentStatus::Failed
-        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure!(Failure),
-        stripe::StripePaymentStatus::Canceled => non_terminal!(Voided),
+        | stripe::StripePaymentStatus::RequiresPaymentMethod => failure(Failure),
+        stripe::StripePaymentStatus::Canceled => non_terminal(Voided),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::Chargeable
-        | stripe::StripePaymentStatus::Consumed => non_terminal!(Authorizing),
-        stripe::StripePaymentStatus::RequiresCustomerAction => {
-            non_terminal!(AuthenticationPending)
-        }
-        stripe::StripePaymentStatus::RequiresConfirmation => {
-            non_terminal!(ConfirmationAwaited)
-        }
-        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => {
-            non_terminal!(Pending)
-        }
-    } },
+        | stripe::StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        stripe::StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        stripe::StripePaymentStatus::RequiresConfirmation => non_terminal(ConfirmationAwaited),
+        stripe::StripePaymentStatus::Pending | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: PaymentsIncrementalAuthorizationData,
         response: PaymentIncrementalAuthResponse,
@@ -277,22 +259,20 @@ domain_types::impl_flow_status_mapping! {
     connector: Stripe<T>,
     flow: RepeatPayment,
     source: stripe::StripePaymentStatus,
-    mapping: |status| { match status {
-        stripe::StripePaymentStatus::Succeeded => success!(Charged),
+    mapping: |status| {
+        stripe::StripePaymentStatus::Succeeded => success(Charged),
         stripe::StripePaymentStatus::Failed
         | stripe::StripePaymentStatus::RequiresPaymentMethod
-        | stripe::StripePaymentStatus::Canceled => failure!(Failure),
-        stripe::StripePaymentStatus::RequiresCapture => non_terminal!(Authorized),
+        | stripe::StripePaymentStatus::Canceled => failure(Failure),
+        stripe::StripePaymentStatus::RequiresCapture => non_terminal(Authorized),
         stripe::StripePaymentStatus::Processing
         | stripe::StripePaymentStatus::Chargeable
-        | stripe::StripePaymentStatus::Consumed => non_terminal!(Authorizing),
-        stripe::StripePaymentStatus::RequiresCustomerAction => {
-            non_terminal!(AuthenticationPending)
-        }
+        | stripe::StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        stripe::StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
         stripe::StripePaymentStatus::RequiresConfirmation
         | stripe::StripePaymentStatus::Pending
-        | stripe::StripePaymentStatus::Unknown => non_terminal!(Pending),
-    } },
+        | stripe::StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
     runtime: {
         request: RepeatPaymentData<T>,
         response: RepeatPaymentResponse,

@@ -34,6 +34,9 @@ pub trait FlowSpec {
     type Success: Copy + std::fmt::Debug + Eq + Into<Self::Status>;
     type Failure: Copy + std::fmt::Debug + Eq + Into<Self::Status>;
     type NonTerminal: Copy + std::fmt::Debug + Eq + Into<Self::Status>;
+    /// `()` only for flows that carry their outcome outside the common attempt status.
+    /// Other flows use `Infallible`, making a no-update outcome unconstructible.
+    type NoAttemptStatusUpdate: Copy + std::fmt::Debug + Eq;
 }
 
 pub trait PaymentFlowSpec: FlowSpec<Status = AttemptStatus> {}
@@ -53,7 +56,7 @@ pub enum ConnectorFlowStatus<Flow: FlowSpec> {
     Success(Flow::Success),
     Failure(Flow::Failure),
     NonTerminal(Flow::NonTerminal),
-    NoAttemptStatusUpdate,
+    NoAttemptStatusUpdate(Flow::NoAttemptStatusUpdate),
 }
 
 impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
@@ -63,7 +66,7 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
             Self::Success(status) => Some((*status).into()),
             Self::Failure(status) => Some((*status).into()),
             Self::NonTerminal(status) => Some((*status).into()),
-            Self::NoAttemptStatusUpdate => None,
+            Self::NoAttemptStatusUpdate(_) => None,
         }
     }
 
@@ -73,7 +76,7 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
             Self::Success(status) => Some(status.into()),
             Self::Failure(status) => Some(status.into()),
             Self::NonTerminal(status) => Some(status.into()),
-            Self::NoAttemptStatusUpdate => None,
+            Self::NoAttemptStatusUpdate(_) => None,
         }
     }
 }
@@ -298,6 +301,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Authorize {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Authorize";
         type Status = AttemptStatus;
         type Success = AuthorizeSuccessStatus;
@@ -357,6 +361,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Capture {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Capture";
         type Status = AttemptStatus;
         type Success = CaptureSuccessStatus;
@@ -408,6 +413,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Void {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Void";
         type Status = AttemptStatus;
         type Success = VoidSuccessStatus;
@@ -457,6 +463,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::VoidPC {
+        type NoAttemptStatusUpdate = ();
         const NAME: &'static str = "VoidPC";
         type Status = AttemptStatus;
         type Success = VoidPCSuccessStatus;
@@ -516,6 +523,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::SetupMandate {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "SetupMandate";
         type Status = AttemptStatus;
         type Success = SetupMandateSuccessStatus;
@@ -585,6 +593,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::RepeatPayment {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "RepeatPayment";
         type Status = AttemptStatus;
         type Success = RepeatPaymentSuccessStatus;
@@ -644,6 +653,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::CreateOrder {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "CreateOrder";
         type Status = AttemptStatus;
         type Success = CreateOrderSuccessStatus;
@@ -703,6 +713,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PreAuthenticate {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PreAuthenticate";
         type Status = AttemptStatus;
         type Success = PreAuthenticateSuccessStatus;
@@ -760,6 +771,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Authenticate {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Authenticate";
         type Status = AttemptStatus;
         type Success = AuthenticateSuccessStatus;
@@ -821,6 +833,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PostAuthenticate {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PostAuthenticate";
         type Status = AttemptStatus;
         type Success = PostAuthenticateSuccessStatus;
@@ -926,6 +939,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PSync {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PSync";
         type Status = AttemptStatus;
         type Success = PSyncSuccessStatus;
@@ -993,6 +1007,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::IncrementalAuthorization {
+        type NoAttemptStatusUpdate = ();
         const NAME: &'static str = "IncrementalAuthorization";
         type Status = AttemptStatus;
         type Success = IncrementalAuthorizationSuccessStatus;
@@ -1046,6 +1061,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Refund {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Refund";
         type Status = RefundStatus;
         type Success = RefundSuccessStatus;
@@ -1097,6 +1113,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::RSync {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "RSync";
         type Status = RefundStatus;
         type Success = RSyncSuccessStatus;
@@ -1142,6 +1159,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::Accept {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "Accept";
         type Status = DisputeStatus;
         type Success = AcceptSuccessStatus;
@@ -1185,6 +1203,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::SubmitEvidence {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "SubmitEvidence";
         type Status = DisputeStatus;
         type Success = SubmitEvidenceSuccessStatus;
@@ -1228,6 +1247,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::DefendDispute {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "DefendDispute";
         type Status = DisputeStatus;
         type Success = DefendDisputeSuccessStatus;
@@ -1254,6 +1274,7 @@ pub mod __status_mapping {
         Initiated,
         Pending,
         Ineligible,
+        ManualReview,
     }
 
     impl From<PayoutTransferSuccessStatus> for PayoutStatus {
@@ -1280,11 +1301,13 @@ pub mod __status_mapping {
                 PayoutTransferNonTerminalStatus::Initiated => Self::Initiated,
                 PayoutTransferNonTerminalStatus::Pending => Self::Pending,
                 PayoutTransferNonTerminalStatus::Ineligible => Self::Ineligible,
+                PayoutTransferNonTerminalStatus::ManualReview => Self::ManualReview,
             }
         }
     }
 
     impl FlowSpec for connector_flow::PayoutTransfer {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutTransfer";
         type Status = PayoutStatus;
         type Success = PayoutTransferSuccessStatus;
@@ -1316,6 +1339,7 @@ pub mod __status_mapping {
         RequiresPayoutMethodData,
         RequiresFulfillment,
         RequiresVendorAccountCreation,
+        ManualReview,
     }
 
     impl From<PayoutGetSuccessStatus> for PayoutStatus {
@@ -1353,11 +1377,13 @@ pub mod __status_mapping {
                 PayoutGetNonTerminalStatus::RequiresVendorAccountCreation => {
                     Self::RequiresVendorAccountCreation
                 }
+                PayoutGetNonTerminalStatus::ManualReview => Self::ManualReview,
             }
         }
     }
 
     impl FlowSpec for connector_flow::PayoutGet {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutGet";
         type Status = PayoutStatus;
         type Success = PayoutGetSuccessStatus;
@@ -1407,6 +1433,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PayoutVoid {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutVoid";
         type Status = PayoutStatus;
         type Success = PayoutVoidSuccessStatus;
@@ -1460,6 +1487,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PayoutCreate {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutCreate";
         type Status = PayoutStatus;
         type Success = PayoutCreateSuccessStatus;
@@ -1509,6 +1537,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PayoutStage {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutStage";
         type Status = PayoutStatus;
         type Success = PayoutStageSuccessStatus;
@@ -1552,6 +1581,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PayoutCreateRecipient {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutCreateRecipient";
         type Status = PayoutStatus;
         type Success = PayoutCreateRecipientSuccessStatus;
@@ -1601,6 +1631,7 @@ pub mod __status_mapping {
     }
 
     impl FlowSpec for connector_flow::PayoutEligibility {
+        type NoAttemptStatusUpdate = std::convert::Infallible;
         const NAME: &'static str = "PayoutEligibility";
         type Status = PayoutStatus;
         type Success = PayoutEligibilitySuccessStatus;
