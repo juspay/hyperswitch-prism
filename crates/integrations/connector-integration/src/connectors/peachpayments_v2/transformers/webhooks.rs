@@ -4,8 +4,38 @@ use super::*;
 // INCOMING WEBHOOKS
 // =============================================================================
 
-const PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE: &str = "payment_details";
-const PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE: &str = "refund_details";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeachpaymentsV2WebhookEventType {
+    PaymentSucceeded,
+    PaymentFailed,
+    PaymentProcessing,
+    PaymentCancelled,
+    PaymentCancelledPostCapture,
+    PaymentAuthorized,
+    PaymentPartiallyAuthorized,
+    PaymentCaptured,
+    PaymentExpired,
+    ActionRequired,
+    RefundSucceeded,
+    RefundFailed,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeachpaymentsV2WebhookContentType {
+    PaymentDetails,
+    RefundDetails,
+    #[serde(other)]
+    Unknown,
+}
+
+const PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE: PeachpaymentsV2WebhookContentType =
+    PeachpaymentsV2WebhookContentType::PaymentDetails;
+const PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE: PeachpaymentsV2WebhookContentType =
+    PeachpaymentsV2WebhookContentType::RefundDetails;
 
 /// The OpenAPI `OutgoingWebhook` envelope. `content.object` remains untyped so
 /// an unknown or out-of-scope event can be classified without decoding its payload
@@ -14,7 +44,7 @@ const PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE: &str = "refund_details";
 pub struct PeachpaymentsV2WebhookBody {
     pub merchant_id: String,
     pub event_id: String,
-    pub event_type: String,
+    pub event_type: PeachpaymentsV2WebhookEventType,
     #[serde(default)]
     pub timestamp: Option<String>,
     /// Documented processing-account metadata; retained for resource inspection only,
@@ -27,7 +57,7 @@ pub struct PeachpaymentsV2WebhookBody {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PeachpaymentsV2WebhookContent {
     #[serde(rename = "type")]
-    pub content_type: String,
+    pub content_type: PeachpaymentsV2WebhookContentType,
     pub object: serde_json::Value,
 }
 
@@ -65,22 +95,27 @@ pub fn get_webhook_object_from_body(
 
 /// Map only the OpenAPI event names in connector scope. The event classifies the
 /// notification; it never supplies or overrides the nested object's status.
-pub fn map_webhook_event_type(event_type: &str) -> EventType {
+pub fn map_webhook_event_type(event_type: &PeachpaymentsV2WebhookEventType) -> EventType {
     match event_type {
-        "payment_succeeded" => EventType::PaymentIntentSuccess,
-        "payment_failed" => EventType::PaymentIntentFailure,
-        "payment_processing" => EventType::PaymentIntentProcessing,
-        "payment_cancelled" | "payment_cancelled_post_capture" => {
+        PeachpaymentsV2WebhookEventType::PaymentSucceeded => EventType::PaymentIntentSuccess,
+        PeachpaymentsV2WebhookEventType::PaymentFailed => EventType::PaymentIntentFailure,
+        PeachpaymentsV2WebhookEventType::PaymentProcessing => EventType::PaymentIntentProcessing,
+        PeachpaymentsV2WebhookEventType::PaymentCancelled
+        | PeachpaymentsV2WebhookEventType::PaymentCancelledPostCapture => {
             EventType::PaymentIntentCancelled
         }
-        "payment_authorized" => EventType::PaymentIntentAuthorizationSuccess,
-        "payment_partially_authorized" => EventType::PaymentIntentPartiallyFunded,
-        "payment_captured" => EventType::PaymentIntentCaptureSuccess,
-        "payment_expired" => EventType::PaymentIntentExpired,
-        "action_required" => EventType::PaymentActionRequired,
-        "refund_succeeded" => EventType::RefundSuccess,
-        "refund_failed" => EventType::RefundFailure,
-        _ => EventType::IncomingWebhookEventUnspecified,
+        PeachpaymentsV2WebhookEventType::PaymentAuthorized => {
+            EventType::PaymentIntentAuthorizationSuccess
+        }
+        PeachpaymentsV2WebhookEventType::PaymentPartiallyAuthorized => {
+            EventType::PaymentIntentPartiallyFunded
+        }
+        PeachpaymentsV2WebhookEventType::PaymentCaptured => EventType::PaymentIntentCaptureSuccess,
+        PeachpaymentsV2WebhookEventType::PaymentExpired => EventType::PaymentIntentExpired,
+        PeachpaymentsV2WebhookEventType::ActionRequired => EventType::PaymentActionRequired,
+        PeachpaymentsV2WebhookEventType::RefundSucceeded => EventType::RefundSuccess,
+        PeachpaymentsV2WebhookEventType::RefundFailed => EventType::RefundFailure,
+        PeachpaymentsV2WebhookEventType::Unknown => EventType::IncomingWebhookEventUnspecified,
     }
 }
 
@@ -95,7 +130,9 @@ pub fn map_webhook_envelope_event_type(body: &PeachpaymentsV2WebhookBody) -> Eve
     map_webhook_event_type(&body.event_type)
 }
 
-fn webhook_resource_class(event_type: &str) -> Option<PeachpaymentsV2WebhookResourceClass> {
+fn webhook_resource_class(
+    event_type: &PeachpaymentsV2WebhookEventType,
+) -> Option<PeachpaymentsV2WebhookResourceClass> {
     match map_webhook_event_type(event_type) {
         EventType::PaymentIntentSuccess
         | EventType::PaymentIntentFailure
@@ -306,7 +343,7 @@ pub fn build_webhook_payment_response(
         status_code: 200,
         response_headers: None,
         captured_money,
-        network_txn_id: payment.connector_transaction_id,
+        network_txn_id: None,
         payment_method_update: None,
         sender_payment_instrument_id: None,
         connector_returned_payment_method_details: None,

@@ -9018,13 +9018,7 @@ pub fn generate_payment_authorize_response<T: PaymentMethodDataTypes>(
                 typed_connector_response,
                 raw_connector_request,
                 typed_connector_request,
-                connector_feature_data: convert_connector_metadata_to_secret_string(
-                    router_data_v2
-                        .resource_common_data
-                        .connector_feature_data
-                        .as_ref()
-                        .map(|metadata| metadata.peek().clone()),
-                ),
+                connector_feature_data: None,
                 state,
                 captured_amount: None,
                 capturable_amount: None,
@@ -10950,13 +10944,7 @@ pub fn generate_payment_sync_response(
                 sender_payment_instrument_id: None,
                 splits: None,
                 settlement_status: None,
-                connector_feature_data: convert_connector_metadata_to_secret_string(
-                    router_data_v2
-                        .resource_common_data
-                        .connector_feature_data
-                        .as_ref()
-                        .map(|metadata| metadata.peek().clone()),
-                ),
+                connector_feature_data: None,
                 connector_returned_payment_method_details: None,
                 payment_account_reference: None,
             })

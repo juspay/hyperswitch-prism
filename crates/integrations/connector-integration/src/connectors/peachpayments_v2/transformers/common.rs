@@ -85,7 +85,7 @@ impl From<PeachpaymentsV2RefundStatus> for RefundStatus {
             PeachpaymentsV2RefundStatus::Failed => Self::Failure,
             PeachpaymentsV2RefundStatus::Pending => Self::Pending,
             PeachpaymentsV2RefundStatus::Review => Self::ManualReview,
-            PeachpaymentsV2RefundStatus::Unknown => Self::Unknown,
+            PeachpaymentsV2RefundStatus::Unknown => Self::Pending,
         }
     }
 }
@@ -117,34 +117,18 @@ pub struct PeachpaymentsV2RefundResponse {
     pub raw_connector_response: Option<String>,
 }
 
-/// Reconciliation snapshot sourced exclusively from the current refund response.
-/// Besides feeding the framework's flow-specific integrity objects, this retains
-/// every documented field in refund connector metadata for Refund and RSync.
+/// Refund response metadata used for correlation and framework reconciliation.
+/// This is an opaque response snapshot, not a signature or integrity check.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RefundResponseIntegrityObject {
+pub struct PeachpaymentsV2RefundResponseSnapshot {
     pub refund_id: String,
     pub payment_id: String,
     pub amount: MinorUnit,
     pub currency: Currency,
     pub status: PeachpaymentsV2RefundStatus,
-    pub connector: String,
-    pub reason: Option<String>,
-    pub metadata: Option<serde_json::Value>,
-    pub error_message: Option<String>,
-    pub error_code: Option<String>,
-    pub unified_code: Option<String>,
-    pub unified_message: Option<String>,
-    pub created_at: Option<String>,
-    pub updated_at: Option<String>,
-    pub profile_id: Option<String>,
-    pub merchant_connector_id: Option<String>,
-    pub split_refunds: Option<serde_json::Value>,
-    pub issuer_error_code: Option<String>,
-    pub issuer_error_message: Option<String>,
-    pub raw_connector_response: Option<String>,
 }
 
-impl From<&PeachpaymentsV2RefundResponse> for RefundResponseIntegrityObject {
+impl From<&PeachpaymentsV2RefundResponse> for PeachpaymentsV2RefundResponseSnapshot {
     fn from(response: &PeachpaymentsV2RefundResponse) -> Self {
         Self {
             refund_id: response.refund_id.clone(),
@@ -152,21 +136,6 @@ impl From<&PeachpaymentsV2RefundResponse> for RefundResponseIntegrityObject {
             amount: response.amount,
             currency: response.currency,
             status: response.status,
-            connector: response.connector.clone(),
-            reason: response.reason.clone(),
-            metadata: response.metadata.clone(),
-            error_message: response.error_message.clone(),
-            error_code: response.error_code.clone(),
-            unified_code: response.unified_code.clone(),
-            unified_message: response.unified_message.clone(),
-            created_at: response.created_at.clone(),
-            updated_at: response.updated_at.clone(),
-            profile_id: response.profile_id.clone(),
-            merchant_connector_id: response.merchant_connector_id.clone(),
-            split_refunds: response.split_refunds.clone(),
-            issuer_error_code: response.issuer_error_code.clone(),
-            issuer_error_message: response.issuer_error_message.clone(),
-            raw_connector_response: response.raw_connector_response.clone(),
         }
     }
 }
@@ -253,7 +222,7 @@ impl From<PeachpaymentsV2IntentStatus> for AttemptStatus {
             PeachpaymentsV2IntentStatus::PartiallyCapturedAndProcessing => Self::CaptureInitiated,
             PeachpaymentsV2IntentStatus::Conflicted => Self::Unresolved,
             PeachpaymentsV2IntentStatus::Expired => Self::Expired,
-            PeachpaymentsV2IntentStatus::Unknown => Self::Unknown,
+            PeachpaymentsV2IntentStatus::Unknown => Self::Pending,
         }
     }
 }
@@ -306,56 +275,22 @@ pub struct PeachpaymentsV2PaymentsResponse {
     pub manual_retry_allowed: Option<bool>,
 }
 
-/// Reconciliation data retained from the source-of-truth payment response.
-/// The framework's integrity check consumes `amount` and `currency`; the full
-/// snapshot is additionally retained in connector metadata for later sync and
-/// reconciliation work. Secret credential/client material is deliberately not
-/// copied into this metadata object.
+/// Payment response metadata used for correlation and framework reconciliation.
+/// Credentials, client material, uncopied response fields, and error details
+/// remain outside this opaque metadata object. This is not an integrity check.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PaymentResponseIntegrityObject {
+pub struct PeachpaymentsV2PaymentResponseSnapshot {
     pub payment_id: String,
-    pub merchant_id: String,
-    pub status: PeachpaymentsV2IntentStatus,
     pub amount: MinorUnit,
-    pub net_amount: MinorUnit,
-    pub amount_capturable: MinorUnit,
-    pub amount_received: Option<MinorUnit>,
-    pub processor_merchant_id: String,
     pub currency: Currency,
-    pub payment_method: String,
-    pub payment_method_type: Option<String>,
-    pub attempt_count: i32,
-    pub connector: Option<String>,
-    pub merchant_connector_id: Option<String>,
-    pub created: Option<String>,
-    pub updated: Option<String>,
-    pub connector_transaction_id: Option<String>,
-    pub reference_id: Option<String>,
-    pub merchant_order_reference_id: Option<String>,
 }
 
-impl From<&PeachpaymentsV2PaymentsResponse> for PaymentResponseIntegrityObject {
+impl From<&PeachpaymentsV2PaymentsResponse> for PeachpaymentsV2PaymentResponseSnapshot {
     fn from(response: &PeachpaymentsV2PaymentsResponse) -> Self {
         Self {
             payment_id: response.payment_id.clone(),
-            merchant_id: response.merchant_id.clone(),
-            status: response.status,
             amount: response.amount,
-            net_amount: response.net_amount,
-            amount_capturable: response.amount_capturable,
-            amount_received: response.amount_received,
-            processor_merchant_id: response.processor_merchant_id.clone(),
             currency: response.currency,
-            payment_method: response.payment_method.clone(),
-            payment_method_type: response.payment_method_type.clone(),
-            attempt_count: response.attempt_count,
-            connector: response.connector.clone(),
-            merchant_connector_id: response.merchant_connector_id.clone(),
-            created: response.created.clone(),
-            updated: response.updated.clone(),
-            connector_transaction_id: response.connector_transaction_id.clone(),
-            reference_id: response.reference_id.clone(),
-            merchant_order_reference_id: response.merchant_order_reference_id.clone(),
         }
     }
 }

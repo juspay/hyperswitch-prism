@@ -1,14 +1,17 @@
 pub mod transformers;
 
+#[cfg(test)]
+mod test;
+
 use std::fmt::Debug;
 
-use common_enums::CurrencyUnit;
+use common_enums::{AttemptStatus, Currency, CurrencyUnit};
 use common_utils::{
     crypto::{constant_time_equal, HmacSha512, SignMessage, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
-    types::MinorUnit,
+    types::{MinorUnit, Money},
 };
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund},
@@ -292,11 +295,67 @@ fn browser_return_payload(
     }
 }
 
+fn parse_json_browser_return_pairs(
+    encoded: &[u8],
+) -> CustomResult<Vec<(String, String)>, errors::IntegrationError> {
+    let value = serde_json::from_slice::<serde_json::Value>(encoded).map_err(|_| {
+        browser_return_format_error(
+            "request_details.query_params",
+            "Peach browser return parameters contain malformed JSON",
+        )
+    })?;
+
+    let serde_json::Value::Object(values) = value else {
+        return Err(browser_return_format_error(
+            "request_details.query_params",
+            "Peach browser return JSON parameters must be an object",
+        ));
+    };
+
+    let mut pairs = Vec::with_capacity(values.len());
+    for (key, value) in values {
+        let string_value = match value {
+            serde_json::Value::String(value) => value,
+            serde_json::Value::Number(value) => value.to_string(),
+            serde_json::Value::Bool(value) => value.to_string(),
+            // Optional callback fields may be serialized as JSON null by callers
+            // such as Euler; omitting them preserves their absence for signing.
+            serde_json::Value::Null => continue,
+            serde_json::Value::Array(_) | serde_json::Value::Object(_) => {
+                return Err(browser_return_format_error(
+                    "request_details.query_params",
+                    format!("Peach browser return field `{key}` must be a primitive value"),
+                ));
+            }
+        };
+        pairs.push((key, string_value));
+    }
+
+    if pairs.is_empty() {
+        return Err(browser_return_format_error(
+            "request_details.query_params",
+            "Peach browser return has no JSON fields",
+        ));
+    }
+
+    Ok(pairs)
+}
+
 fn parse_browser_return(
     request: &RequestDetails,
     mode: BrowserReturnMode,
 ) -> CustomResult<ParsedBrowserReturn, errors::IntegrationError> {
-    let pairs = parse_form_pairs(browser_return_payload(request, mode)?)?;
+    let payload = browser_return_payload(request, mode)?;
+    let trimmed_starts_with_json = payload
+        .iter()
+        .copied()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| matches!(byte, b'{' | b'['));
+    let pairs = if mode == BrowserReturnMode::GetQuery && trimmed_starts_with_json {
+        parse_json_browser_return_pairs(payload)?
+    } else {
+        parse_form_pairs(payload)?
+    };
     let signature = required_browser_return_value(&pairs, "signature")?.to_string();
     let algorithm = required_browser_return_value(&pairs, "signature_algorithm")?;
     if algorithm != BROWSER_RETURN_SIGNATURE_ALGORITHM {
@@ -354,7 +413,17 @@ fn configured_payment_response_hash_key(
             ..
         } => Ok(payment_response_hash_key.peek().as_bytes()),
         _ => Err(errors::IntegrationError::FailedToObtainAuthType {
-            context: Default::default(),
+            context: errors::IntegrationErrorContext {
+                suggested_action: Some(
+                    "Use a PeachpaymentsV2 connector configuration with a payment_response_hash_key"
+                        .to_string(),
+                ),
+                additional_context: Some(
+                    "Cannot verify a Peach browser return with another connector configuration variant"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
         }
         .into()),
     }
@@ -390,7 +459,17 @@ pub fn verify_browser_return(
             parsed.canonical_message.as_bytes(),
         )
         .change_context(errors::IntegrationError::SourceVerificationFailed {
-            context: Default::default(),
+            context: errors::IntegrationErrorContext {
+                suggested_action: Some(
+                    "Verify the configured payment_response_hash_key and retry browser-return verification"
+                        .to_string(),
+                ),
+                additional_context: Some(
+                    "Failed to compute HMAC-SHA512 for the canonical Peach browser return"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
         })?;
     let expected_signature = hex::encode(expected_signature);
 
@@ -723,7 +802,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
     ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
         let auth = peachpayments_v2::PeachpaymentsV2AuthType::try_from(auth_type).change_context(
             errors::IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
+                context: errors::IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Provide valid PeachpaymentsV2 credentials, including api_key".to_string(),
+                    ),
+                    additional_context: Some(
+                        "PeachpaymentsV2 could not build its api-key request header from the supplied connector configuration"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
             },
         )?;
         Ok(vec![(
@@ -991,7 +1079,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn process_redirect_response(
         &self,
         request: &RequestDetails,
-        _connector_feature_data: Option<&hyperswitch_masking::Secret<String>>,
+        connector_feature_data: Option<&hyperswitch_masking::Secret<String>>,
     ) -> CustomResult<RedirectDetailsResponse, errors::IntegrationError> {
         let mode = match request.method {
             HttpMethod::Get => BrowserReturnMode::GetQuery,
@@ -1005,21 +1093,45 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
         let parsed = parse_browser_return(request, mode)?;
 
-        // The framework response deliberately carries no browser status or
-        // amount. `source_verified` authenticates this ID separately; callers
-        // must correlate it and perform PSync. A signed "CHARGED" browser value
-        // must never become an authoritative Charged status here.
+        let intent_status = serde_json::from_value::<peachpayments_v2::PeachpaymentsV2IntentStatus>(
+            serde_json::Value::String(parsed.details.status.clone()),
+        )
+        .unwrap_or(peachpayments_v2::PeachpaymentsV2IntentStatus::Unknown);
+        let status = AttemptStatus::from(intent_status);
+
+        let feature_data = connector_feature_data
+            .and_then(|data| serde_json::from_str::<serde_json::Value>(data.peek()).ok());
+        let currency = feature_data
+            .as_ref()
+            .and_then(|value| value.get("currency"))
+            .and_then(|currency| serde_json::from_value::<Currency>(currency.clone()).ok());
+        let merchant_transaction_id = feature_data
+            .as_ref()
+            .and_then(|value| value.get("merchant_transaction_id"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        let minor_amount = parsed
+            .details
+            .amount
+            .as_deref()
+            .and_then(|amount| amount.parse::<i64>().ok())
+            .map(MinorUnit::new);
+        let response_money = match (minor_amount, currency) {
+            (Some(amount), Some(currency)) => Some(Money::from_minor_unit(amount, currency)),
+            _ => None,
+        };
+
         Ok(RedirectDetailsResponse {
             resource_id: Some(ResponseId::ConnectorTransactionId(
                 parsed.details.payment_id.clone(),
             )),
-            status: None,
-            response_money: None,
-            connector_response_reference_id: Some(parsed.details.payment_id),
+            status: Some(status),
+            response_money,
+            connector_response_reference_id: merchant_transaction_id,
             error_code: None,
             error_message: None,
             error_reason: None,
-            raw_connector_response: None,
+            raw_connector_response: request.query_params.clone(),
             connector_feature_data: None,
         })
     }

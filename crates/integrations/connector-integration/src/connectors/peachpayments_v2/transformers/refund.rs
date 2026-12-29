@@ -167,7 +167,15 @@ impl PeachpaymentsV2RefundRequest {
             return Err(error_stack::report!(
                 IntegrationError::MissingRequiredField {
                     field_name: "merchant_id",
-                    context: IntegrationErrorContext::default(),
+                    context: IntegrationErrorContext {
+                        suggested_action: Some(
+                            "Configure a nonblank merchant_id for PeachpaymentsV2".to_string(),
+                        ),
+                        additional_context: Some(
+                            "Peach Refund requires merchant_id in the request body".to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 }
             ));
         }
@@ -214,20 +222,20 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
         item: ResponseRouterData<PeachpaymentsV2RefundResponse, Self>,
     ) -> Result<Self, Self::Error> {
         let response = item.response;
-        let response_integrity_object = RefundResponseIntegrityObject::from(&response);
+        let response_snapshot = PeachpaymentsV2RefundResponseSnapshot::from(&response);
         let refund_id = required_refund_response_id(
             "refund_id",
-            &response_integrity_object.refund_id,
+            &response_snapshot.refund_id,
             item.http_code,
         )?;
         let payment_id = required_refund_response_id(
             "payment_id",
-            &response_integrity_object.payment_id,
+            &response_snapshot.payment_id,
             item.http_code,
         )?;
-        let refund_status = RefundStatus::from(response_integrity_object.status);
+        let refund_status = RefundStatus::from(response_snapshot.status);
         let (error_code, error_message) = refund_error_details(&response);
-        let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
+        let connector_metadata = serde_json::to_value(&response_snapshot).change_context(
             crate::utils::response_handling_fail(
                 item.http_code,
                 "peachpayments_v2: failed to serialize refund response metadata",
@@ -238,8 +246,8 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
             "typed_connector_response",
         );
         let integrity_object = Some(RefundIntegrityObject {
-            refund_amount: response_integrity_object.amount,
-            currency: response_integrity_object.currency,
+            refund_amount: response_snapshot.amount,
+            currency: response_snapshot.currency,
         });
         let raw_connector_status = Some(RawConnectorStatus {
             code: error_code.clone(),

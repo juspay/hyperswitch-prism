@@ -14,18 +14,18 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
 
         // PSync is authoritative for the current payment. Build every integrity
         // value from this response rather than carrying forward Authorize data.
-        let response_integrity_object = PaymentResponseIntegrityObject::from(&response);
+        let response_snapshot = PeachpaymentsV2PaymentResponseSnapshot::from(&response);
         let payment_id =
-            required_payment_response_id(&response_integrity_object.payment_id, http_code)?;
+            required_payment_response_id(&response_snapshot.payment_id, http_code)?;
         let status = AttemptStatus::from(response.status);
         let framework_integrity = Some(PaymentSynIntegrityObject {
-            amount: response_integrity_object.amount,
-            currency: response_integrity_object.currency,
+            amount: response_snapshot.amount,
+            currency: response_snapshot.currency,
         });
-        let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
+        let connector_metadata = serde_json::to_value(&response_snapshot).change_context(
             crate::utils::response_handling_fail(
                 http_code,
-                "peachpayments_v2: failed to serialize PSync payment integrity metadata",
+                "peachpayments_v2: failed to serialize PSync payment response metadata",
             ),
         )?;
 
@@ -46,8 +46,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
         }
 
         let redirection_data = redirection_data(&response, http_code)?;
-        // Both public reference fields alias this value in the shared converter, so
-        // retain Peach's provider reference separately in integrity/feature metadata.
+        // Keep the merchant reference distinct from Peach's payment_id.
         let reference_id = Some(
             router_data
                 .resource_common_data

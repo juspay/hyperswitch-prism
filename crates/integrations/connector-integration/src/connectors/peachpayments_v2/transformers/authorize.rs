@@ -181,6 +181,40 @@ fn required_profile_id(
     }
 }
 
+/// Non-card Authorize methods always use `three_ds`. Prefer the primary
+/// three-DS profile, but fall back to a present, nonblank no-three-DS profile.
+/// Never inherit Peach's default profile when neither credential is usable.
+pub(crate) fn non_card_profile_id(
+    auth: &PeachpaymentsV2AuthType,
+) -> Result<String, error_stack::Report<IntegrationError>> {
+    let primary = &auth.threeds_profile_id;
+    if !primary.peek().trim().is_empty() {
+        return required_profile_id(primary, "threeds_profile_id");
+    }
+
+    let fallback = auth
+        .no_threeds_profile_id
+        .as_ref()
+        .filter(|profile_id| !profile_id.peek().trim().is_empty())
+        .ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name: "threeds_profile_id or no_threeds_profile_id",
+                context: IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Configure a nonblank threeds_profile_id, or no_threeds_profile_id as a fallback, for a non-card Authorize request"
+                            .to_string(),
+                    ),
+                    additional_context: Some(
+                        "PeachpaymentsV2 non-card methods require one explicitly configured profile; neither was usable"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })?;
+    required_profile_id(fallback, "no_threeds_profile_id")
+}
+
 impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
     fn from_router_data(
         router_data: &RouterDataV2<
@@ -196,7 +230,16 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
             return Err(error_stack::report!(IntegrationError::NotImplemented(
                 "PeachpaymentsV2 supports automatic capture only; manual capture is not implemented"
                     .to_string(),
-                IntegrationErrorContext::default(),
+                IntegrationErrorContext {
+                    suggested_action: Some(
+                        "Use automatic capture for a PeachpaymentsV2 Authorize request".to_string(),
+                    ),
+                    additional_context: Some(
+                        "PeachpaymentsV2 sends confirm=true and has no Capture flow for a separately authorized payment"
+                            .to_string(),
+                    ),
+                    ..Default::default()
+                },
             )));
         }
 
@@ -321,7 +364,16 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
                             crate::utils::get_unimplemented_payment_method_error_message(
                                 "peachpayments_v2",
                             ),
-                            IntegrationErrorContext::default(),
+                            IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Use the peach_eft bank-transfer variant".to_string(),
+                                ),
+                                additional_context: Some(
+                                    "PeachpaymentsV2 Authorize supports only PeachEFT among bank-transfer variants"
+                                        .to_string(),
+                                ),
+                                ..Default::default()
+                            },
                         )));
                     }
                 }
@@ -331,7 +383,17 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
                     crate::utils::get_unimplemented_payment_method_error_message(
                         "peachpayments_v2",
                     ),
-                    IntegrationErrorContext::default(),
+                    IntegrationErrorContext {
+                        suggested_action: Some(
+                            "Use raw Card, a supported Pay Later rail, PeachEFT, or Masterpass / Scan to Pay"
+                                .to_string(),
+                        ),
+                        additional_context: Some(
+                            "The supplied payment-method variant has no PeachpaymentsV2 Authorize mapping"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
                 )));
             }
         };
@@ -354,13 +416,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
         }
 
         let auth = PeachpaymentsV2AuthType::try_from(&router_data.connector_config)?;
-        // Select the profile and wire authentication type atomically for every
-        // Authorize method. Browser presence follows the same UCS auth mode;
-        // no-3DS still forwards a supplied object without imposing 3DS rules.
-        let (profile_id, authentication_type, browser_info) = match router_data
-            .resource_common_data
-            .auth_type
-        {
+        let browser_info = match router_data.resource_common_data.auth_type {
             AuthenticationType::ThreeDs => {
                 let browser_info = request.browser_info.as_ref().ok_or_else(|| {
                     error_stack::report!(IntegrationError::MissingRequiredField {
@@ -378,13 +434,25 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
                         },
                     })
                 })?;
-                (
-                    required_profile_id(&auth.threeds_profile_id, "threeds_profile_id")?,
-                    PeachpaymentsV2AuthenticationType::ThreeDs,
-                    Some(PeachpaymentsV2BrowserInformation::from(browser_info)),
-                )
+                Some(PeachpaymentsV2BrowserInformation::from(browser_info))
             }
-            AuthenticationType::NoThreeDs => {
+            AuthenticationType::NoThreeDs => request
+                .browser_info
+                .as_ref()
+                .map(PeachpaymentsV2BrowserInformation::from),
+        };
+
+        // Keep Card profile selection exclusive to its UCS auth mode. Other Authorize
+        // methods prefer three_ds, with the no-three-DS profile only as a fallback.
+        let (profile_id, authentication_type) = match (
+            matches!(&request.payment_method_data, PaymentMethodData::Card(_)),
+            router_data.resource_common_data.auth_type,
+        ) {
+            (true, AuthenticationType::ThreeDs) => (
+                required_profile_id(&auth.threeds_profile_id, "threeds_profile_id")?,
+                PeachpaymentsV2AuthenticationType::ThreeDs,
+            ),
+            (true, AuthenticationType::NoThreeDs) => {
                 let profile_id = auth
                     .no_threeds_profile_id
                     .as_ref()
@@ -392,16 +460,16 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
                 (
                     required_profile_id(profile_id, "no_threeds_profile_id")?,
                     PeachpaymentsV2AuthenticationType::NoThreeDs,
-                    request
-                        .browser_info
-                        .as_ref()
-                        .map(PeachpaymentsV2BrowserInformation::from),
                 )
             }
+            (false, _) => (
+                non_card_profile_id(&auth)?,
+                PeachpaymentsV2AuthenticationType::ThreeDs,
+            ),
         };
         Ok(Self {
             amount,
-            currency: request.currency,
+            currency: request.money.currency(),
             confirm: true,
             return_url: request.get_router_return_url()?,
             profile_id,
@@ -465,20 +533,31 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let response = item.response;
         let router_data = item.router_data;
         let http_code = item.http_code;
-        let response_integrity_object = PaymentResponseIntegrityObject::from(&response);
+        let response_snapshot = PeachpaymentsV2PaymentResponseSnapshot::from(&response);
         let payment_id =
-            required_payment_response_id(&response_integrity_object.payment_id, http_code)?;
+            required_payment_response_id(&response_snapshot.payment_id, http_code)?;
         let status = AttemptStatus::from(response.status);
         let framework_integrity = Some(AuthoriseIntegrityObject {
-            amount: response_integrity_object.amount,
-            currency: response_integrity_object.currency,
+            amount: response_snapshot.amount,
+            currency: response_snapshot.currency,
         });
-        let connector_metadata = serde_json::to_value(&response_integrity_object).change_context(
+        let mut connector_metadata = serde_json::to_value(&response_snapshot).change_context(
             crate::utils::response_handling_fail(
                 http_code,
-                "peachpayments_v2: failed to serialize payment integrity metadata",
+                "peachpayments_v2: failed to serialize payment response metadata",
             ),
         )?;
+        if let Some(metadata_obj) = connector_metadata.as_object_mut() {
+            metadata_obj.insert(
+                "merchant_transaction_id".to_string(),
+                serde_json::Value::String(
+                    router_data
+                        .resource_common_data
+                        .connector_request_reference_id
+                        .clone(),
+                ),
+            );
+        }
 
         // An in-band decline remains a decline even if Peach also includes a
         // malformed or unsupported next action. Never let redirect validation
@@ -501,8 +580,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         }
 
         let redirection_data = redirection_data(&response, http_code)?;
-        // Both public reference fields alias this value in the shared converter, so
-        // retain Peach's provider reference separately in integrity/feature metadata.
+        // Keep the merchant reference distinct from Peach's payment_id.
         let reference_id = Some(
             router_data
                 .resource_common_data
