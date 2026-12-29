@@ -893,6 +893,7 @@ enum Connector {
   IPAY = 161;
   ASIAPAY = 162;
   PINGPONG = 163;
+  NEMURU = 164;
 }
 
 // Payment method types
@@ -6459,6 +6460,14 @@ message PingpongConfig {
   optional string base_url = 50;
 }
 
+message NemuruConfig {
+  // Client identifier issued by Nemuru and sent only to POST /auth/token.
+  SecretString client_id = 1;
+  // Client secret issued by Nemuru and sent only to POST /auth/token.
+  SecretString client_secret = 2;
+  optional string base_url = 50;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6835,6 +6844,8 @@ message ConnectorSpecificConfig {
     AsiapayConfig asiapay = 174;
     // PINGPONG = 163
     PingpongConfig pingpong = 175;
+    // NEMURU = 164
+    NemuruConfig nemuru = 176;
   }
 }
 

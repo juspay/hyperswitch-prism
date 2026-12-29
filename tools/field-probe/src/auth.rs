@@ -974,5 +974,11 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
             base_url: None,
         },
 
+        ConnectorEnum::Nemuru => ConnectorSpecificConfig::Nemuru {
+            client_id: k(),
+            client_secret: k(),
+            base_url: None,
+        },
+
     }
 }

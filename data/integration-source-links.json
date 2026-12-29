@@ -976,5 +976,13 @@
     "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/integrate/modify/Capture/",
     "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/checkout/api/modifications/void//",
     "https://acquirer-api-docs-v4-en.pingpongx.com/notes/zh/notify/"
+  ],
+  "Nemuru": [
+    "https://docs.nemuru.com/checkout-session-hpp-api",
+    "https://docs.nemuru.com/order-management-api",
+    "https://docs.nemuru.com/webhook-api",
+    "https://docs.nemuru.com/docs/get-started/considerations",
+    "https://docs.nemuru.com/docs/hpp/confirm-and-capture",
+    "https://docs.nemuru.com/docs/hpp/customization/redirect"
   ]
 }

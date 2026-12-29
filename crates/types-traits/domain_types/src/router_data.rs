@@ -1306,6 +1306,11 @@ pub enum ConnectorSpecificConfig {
         secret_salt: Secret<String>,
         base_url: Option<String>,
     },
+    Nemuru {
+        client_id: Secret<String>,
+        client_secret: Secret<String>,
+        base_url: Option<String>,
+    },
 }
 
 /// Config-patch key for a `ConnectorSpecificConfig` variant.
@@ -1796,6 +1801,10 @@ impl ConnectorSpecificConfig {
                 acc_id,
                 client_id,
                 secret_salt
+            },
+            Nemuru {
+                client_id,
+                client_secret
             },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
@@ -2386,6 +2395,10 @@ impl ConnectorSpecificConfig {
                     acc_id,
                     client_id,
                     secret_salt
+                },
+                Nemuru {
+                    client_id,
+                    client_secret
                 },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
@@ -3287,6 +3300,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 client_id: pingpong.client_id.ok_or_else(err)?,
                 secret_salt: pingpong.secret_salt.ok_or_else(err)?,
                 base_url: pingpong.base_url,
+            }),
+            AuthType::Nemuru(nemuru) => Ok(Self::Nemuru {
+                client_id: nemuru.client_id.ok_or_else(err)?,
+                client_secret: nemuru.client_secret.ok_or_else(err)?,
+                base_url: nemuru.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -4868,6 +4886,14 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         acc_id: api_key.clone(),
                         client_id: key1.clone(),
                         secret_salt: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Nemuru => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Nemuru {
+                        client_id: api_key.clone(),
+                        client_secret: key1.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),
