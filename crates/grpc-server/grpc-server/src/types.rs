@@ -260,7 +260,9 @@ struct WalletProxyGooglePayTokenData {
     card_exp_month: Secret<String>,
     #[serde(rename = "expiry_year")]
     card_exp_year: Secret<String>,
-    cryptogram: Secret<String>,
+    /// Absent for a PAN_ONLY token, which carries no cryptogram
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cryptogram: Option<Secret<String>>,
     #[serde(rename = "eci", skip_serializing_if = "Option::is_none")]
     eci_indicator: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -342,10 +344,7 @@ impl ForeignTryFrom<&grpc_api_types::payments::WalletProxyDetails> for InjectorT
                         google_pay.card_exp_year.as_ref(),
                         "wallet_proxy.google_pay.card_exp_year",
                     )?,
-                    cryptogram: required_token(
-                        google_pay.cryptogram.as_ref(),
-                        "wallet_proxy.google_pay.cryptogram",
-                    )?,
+                    cryptogram: optional_token(google_pay.cryptogram.as_ref()),
                     eci_indicator: optional_token(google_pay.eci_indicator.as_ref()),
                     auth_method: optional_token(google_pay.auth_method.as_ref()),
                 })
