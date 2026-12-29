@@ -118,6 +118,38 @@ pub struct CreditRequest {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename = "GMF", rename_all = "PascalCase")]
+pub struct GmfReversalRequest {
+    #[serde(rename = "@xmlns")]
+    pub xmlns: &'static str,
+    pub reversal_request: ReversalRequest,
+}
+
+/// Void/Full Reversal; groups in VoidTOReversalRequestDetails order.
+#[skip_serializing_none]
+#[derive(Debug, Serialize)]
+pub struct ReversalRequest {
+    #[serde(rename = "CommonGrp")]
+    pub common: CommonGroup,
+    #[serde(rename = "BillPayGrp")]
+    pub bill_payment: Option<BillPaymentGroup>,
+    #[serde(rename = "AltMerchNameAndAddrGrp")]
+    pub merchant_override: Option<MerchantOverrideGroup>,
+    #[serde(rename = "CardGrp")]
+    pub card: CardGroup,
+    #[serde(rename = "AddtlAmtGrp")]
+    pub additional_amounts: Vec<AdditionalAmountGroup>,
+    #[serde(rename = "EcommGrp")]
+    pub ecommerce: EcommerceGroup,
+    #[serde(rename = "SecrTxnGrp")]
+    pub secure_transaction: Option<SecureTransactionGroup>,
+    #[serde(rename = "$value")]
+    pub brand: Option<BrandGroup>,
+    #[serde(rename = "OrigAuthGrp")]
+    pub original_authorization: OriginalAuthorizationGroup,
+}
+
+#[derive(Debug, Serialize)]
 pub struct AdditionalAmountGroup {
     #[serde(rename = "AddAmt")]
     pub amount: String,

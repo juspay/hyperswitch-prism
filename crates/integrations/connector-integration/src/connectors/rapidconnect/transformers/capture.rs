@@ -305,34 +305,28 @@ impl TryFrom<ResponseRouterData<RapidconnectCaptureResponse, Self>>
                     utils::response_handling_fail_for_connector(http_code, CONNECTOR_NAME),
                 )?;
                 let captured = approved_money(credit, http_code)?;
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        captured_money: Some(captured.clone()),
-                        ..router_data.resource_common_data.clone()
-                    },
-                    request: PaymentsCaptureData {
-                        integrity_object: Some(CaptureIntegrityObject {
-                            amount_to_capture: captured.amount(),
-                            currency: captured.currency(),
-                        }),
-                        ..router_data.request.clone()
-                    },
-                    response: Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                        redirection_data: None,
-                        connector_metadata: Some(metadata),
-                        mandate_reference: None,
-                        network_txn_id: None,
-                        network_txn_link_id: None,
-                        connector_response_reference_id: None,
-                        incremental_authorization_allowed: None,
-                        splits: None,
-                        status_code: http_code,
-                        payment_account_reference: None,
-                    }),
-                    ..item.router_data
-                })
+                let mut router_data = item.router_data;
+                router_data.request.integrity_object = Some(CaptureIntegrityObject {
+                    amount_to_capture: captured.amount(),
+                    currency: captured.currency(),
+                });
+                let common = &mut router_data.resource_common_data;
+                common.status = status;
+                common.captured_money = Some(captured);
+                router_data.response = Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                    redirection_data: None,
+                    connector_metadata: Some(metadata),
+                    mandate_reference: None,
+                    network_txn_id: None,
+                    network_txn_link_id: None,
+                    connector_response_reference_id: None,
+                    incremental_authorization_allowed: None,
+                    splits: None,
+                    status_code: http_code,
+                    payment_account_reference: None,
+                });
+                Ok(router_data)
             }
         }
     }

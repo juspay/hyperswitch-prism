@@ -196,12 +196,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         &self,
         auth_type: &ConnectorSpecificConfig,
     ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
-        // Datawire carries the credentials in the request envelope, so only validate them here
-        rapidconnect::RapidconnectAuthType::try_from(auth_type).change_context(
-            errors::IntegrationError::FailedToObtainAuthType {
-                context: Default::default(),
-            },
-        )?;
+        // Datawire carries the credentials in the request envelope; the error says which config was wrong.
+        rapidconnect::RapidconnectAuthType::try_from(auth_type)?;
         Ok(vec![])
     }
 
@@ -546,13 +542,17 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Body
 {
 }
 
-// ===== CONNECTOR SERVICE TRAIT IMPLEMENTATION =====
+// =============================================================================
+// CONNECTOR SERVICE TRAIT IMPLEMENTATION
+// =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ConnectorServiceTrait<T> for Rapidconnect<T>
 {
 }
 
-// ===== BASE (NON-FLOW) TRAIT IMPLEMENTATIONS =====
+// =============================================================================
+// BASE (NON-FLOW) TRAIT IMPLEMENTATIONS
+// =============================================================================
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Rapidconnect<T>
 {
@@ -568,14 +568,18 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 
-// ===== SOURCE VERIFICATION IMPLEMENTATION =====
+// =============================================================================
+// SOURCE VERIFICATION IMPLEMENTATION
+// =============================================================================
 // VerifyRedirectResponse needs SourceVerification; BodyDecoding is implemented above.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::verification::SourceVerification for Rapidconnect<T>
 {
 }
 
-// ===== PAYOUT TRAIT IMPLEMENTATIONS =====
+// =============================================================================
+// PAYOUT TRAIT IMPLEMENTATIONS
+// =============================================================================
 // Payouts are not supported.
 crate::connectors::macros::macro_connector_payout_implementation!(
     connector: Rapidconnect,
@@ -583,7 +587,9 @@ crate::connectors::macros::macro_connector_payout_implementation!(
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize]
 );
 
-// ===== FLOW STATUS IMPLEMENTATIONS =====
+// =============================================================================
+// FLOW STATUS IMPLEMENTATIONS
+// =============================================================================
 // Flows Rapid Connect does not implement; each returns connector_flow_not_implemented.
 crate::connectors::macros::macro_connector_flow_status_impls!(
     connector: Rapidconnect,

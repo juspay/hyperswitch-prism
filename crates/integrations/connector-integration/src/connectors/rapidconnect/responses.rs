@@ -301,6 +301,7 @@ wire_code_enum!(
 );
 
 wire_code_enum!(
+    /// UMF 13.1.17.
     VisaFundingSource {
         Credit => "Credit",
         Debit => "Debit",

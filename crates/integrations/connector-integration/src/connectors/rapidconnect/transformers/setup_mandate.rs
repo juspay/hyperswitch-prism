@@ -7,6 +7,92 @@ pub type RapidconnectSetupMandateResponse = DatawireResponse;
 // SETUP MANDATE REQUEST: $0 Verification that creates the mandate
 // =============================================================================
 
+pub(super) const CARDHOLDER_NAME_PART: FieldFormat = FieldFormat {
+    field_name: "cardholder name",
+    length: 1..=35,
+    allowed: AllowedCharacters::Any,
+    rule: "at most 35 characters for each of the first, middle and last names",
+};
+
+/// Cardholder name split on spaces: first word, last word, and the words between as the middle name.
+pub(in crate::connectors::rapidconnect) struct CardholderName {
+    pub(in crate::connectors::rapidconnect) first: Secret<String>,
+    pub(in crate::connectors::rapidconnect) middle: Option<Secret<String>>,
+    pub(in crate::connectors::rapidconnect) last: Secret<String>,
+}
+
+impl CardholderName {
+    /// Two words: first and last; more: the words between are the middle name; one word: None (UMF 20.1.3).
+    pub(in crate::connectors::rapidconnect) fn split(
+        full_name: &str,
+    ) -> Result<Option<Self>, Report<IntegrationError>> {
+        let words: Vec<&str> = full_name.split_whitespace().collect();
+        let part =
+            |words: &[&str]| CARDHOLDER_NAME_PART.checked_secret(Secret::new(words.join(" ")));
+        match words.as_slice() {
+            [first, middle @ .., last] => Ok(Some(Self {
+                first: part(&[first])?,
+                middle: (!middle.is_empty()).then(|| part(middle)).transpose()?,
+                last: part(&[last])?,
+            })),
+            _ => Ok(None),
+        }
+    }
+}
+
+/// Name matching: card holder name, else the billing first and last name.
+pub(super) fn cardholder_name<T: PaymentMethodDataTypes>(
+    payment_method: &PaymentMethodData<T>,
+    flow_data: &PaymentFlowData,
+) -> Result<Option<CardholderName>, Report<IntegrationError>> {
+    let card_holder_name = match payment_method {
+        PaymentMethodData::Card(card) => card.get_optional_cardholder_name(),
+        PaymentMethodData::CardWithNoCvc(card) => card.card_holder_name.clone(),
+        PaymentMethodData::Wallet(_)
+        | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
+        | PaymentMethodData::CardRedirect(_)
+        | PaymentMethodData::PayLater(_)
+        | PaymentMethodData::BankRedirect(_)
+        | PaymentMethodData::BankDebit(_)
+        | PaymentMethodData::BankTransfer(_)
+        | PaymentMethodData::Crypto(_)
+        | PaymentMethodData::MandatePayment
+        | PaymentMethodData::Reward
+        | PaymentMethodData::RealTimePayment(_)
+        | PaymentMethodData::Upi(_)
+        | PaymentMethodData::Voucher(_)
+        | PaymentMethodData::GiftCard(_)
+        | PaymentMethodData::PaymentMethodToken(_)
+        | PaymentMethodData::OpenBanking(_)
+        | PaymentMethodData::NetworkToken(_)
+        | PaymentMethodData::MobilePayment(_) => None,
+    };
+    card_holder_name
+        .or_else(|| flow_data.get_optional_billing_full_name())
+        .map_or(Ok(None), |name| CardholderName::split(name.peek()))
+}
+
+/// UMF 20.1.3-20.1.8: Visa and Mastercard match names only on a Verification that carries AVS.
+pub(in crate::connectors::rapidconnect) fn with_name_verification(
+    customer_info: Option<CustomerInfoGroup>,
+    card_type: CardType,
+    name: Option<CardholderName>,
+) -> Option<CustomerInfoGroup> {
+    match (customer_info, card_type, name) {
+        (Some(info), CardType::Visa | CardType::MasterCard, Some(name)) => {
+            Some(CustomerInfoGroup {
+                first_name: Some(name.first),
+                middle_name: name.middle,
+                last_name: Some(name.last),
+                ..info
+            })
+        }
+        (customer_info, _, _) => customer_info,
+    }
+}
+
 /// UMF 3.1.18: a Verification is always $0, so any other amount is refused.
 pub(super) fn verification_money(
     money: Option<&Money>,
@@ -118,7 +204,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     &router_data.resource_common_data,
                 )?,
             ),
-            _ => customer_info,
+            Some(false) | None => customer_info,
         };
         let profile = PaymentProfile {
             source: &source,
@@ -239,35 +325,29 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectSetupMand
                         http_code,
                         CONNECTOR_NAME,
                     ))?;
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        connector_response: Some(connector_response),
-                        ..router_data.resource_common_data.clone()
-                    },
-                    request: SetupMandateRequestData {
-                        integrity_object: Some(SetupMandateIntegrityObject {
-                            amount: Some(verified.amount()),
-                            currency: verified.currency(),
-                        }),
-                        ..router_data.request.clone()
-                    },
-                    // RepeatPayment runs on the brand NTID; Rapid Connect keeps no mandate id.
-                    response: Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                        redirection_data: None,
-                        connector_metadata: None,
-                        mandate_reference: None,
-                        network_txn_id: credit.network_transaction_id(),
-                        network_txn_link_id: credit.network_transaction_link_id(),
-                        connector_response_reference_id: None,
-                        incremental_authorization_allowed: None,
-                        splits: None,
-                        status_code: http_code,
-                        payment_account_reference: None,
-                    }),
-                    ..item.router_data
-                })
+                let mut router_data = item.router_data;
+                let common = &mut router_data.resource_common_data;
+                common.status = status;
+                common.connector_response = Some(connector_response);
+                router_data.request.integrity_object = Some(SetupMandateIntegrityObject {
+                    amount: Some(verified.amount()),
+                    currency: verified.currency(),
+                });
+                // RepeatPayment runs on the brand NTID; Rapid Connect keeps no mandate id.
+                router_data.response = Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                    redirection_data: None,
+                    connector_metadata: None,
+                    mandate_reference: None,
+                    network_txn_id: credit.network_transaction_id(),
+                    network_txn_link_id: credit.network_transaction_link_id(),
+                    connector_response_reference_id: None,
+                    incremental_authorization_allowed: None,
+                    splits: None,
+                    status_code: http_code,
+                    payment_account_reference: None,
+                });
+                Ok(router_data)
             }
         }
     }

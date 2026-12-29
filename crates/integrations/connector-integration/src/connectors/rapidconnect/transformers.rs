@@ -4,10 +4,10 @@ use common_enums::{
     AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, MitCategory,
     PaymentChannel, PostCaptureVoidStatus, RefundStatus,
 };
-use common_utils::pii::SecretSerdeValue;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     date_time::{self, DateFormat},
+    pii::SecretSerdeValue,
     types::Money,
 };
 use domain_types::{
@@ -42,7 +42,6 @@ use quick_xml::se::{Serializer as XmlSerializer, TextFormat};
 use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 
-use super::requests::RapidconnectRequest;
 use super::{
     requests::{
         self, AdditionalAmountGroup, AdditionalAmountType, AmexAuthIndicator, AmexGroup,
@@ -51,10 +50,11 @@ use super::{
         CustomerInfoGroup, CvvIndicator, DatawireClientId, DatawirePayload, DatawireRequest,
         DatawireTransaction, DigitalWalletIndicator, DigitalWalletProgram, DiscoverAuthIndicator,
         DiscoverAuthenticationType, DiscoverGroup, EcommerceGroup, EcommerceIndicator,
-        GmfCreditRequest, MarketSpecificData, MastercardAuthIndicator, MastercardFinalAuth,
-        MastercardGroup, MerchantOverrideGroup, OriginalAuthorizationGroup, PaymentType,
-        PosConditionCode, PosEntryMode, RefundType, ReversalIndicator, SecureTransactionGroup,
-        StoredCredential, TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup,
+        GmfCreditRequest, GmfReversalRequest, MarketSpecificData, MastercardAuthIndicator,
+        MastercardFinalAuth, MastercardGroup, MerchantOverrideGroup, OriginalAuthorizationGroup,
+        PaymentType, PosConditionCode, PosEntryMode, RapidconnectRequest, RefundType,
+        ReversalIndicator, ReversalRequest, SecureTransactionGroup, StoredCredential,
+        TerminalCategory, TerminalEntryCapability, TerminalLocation, TokenGroup,
         TransactionInitiation, TransactionType, UcafCollection, VisaAci, VisaAuthIndicator,
         VisaGroup, WireValue,
     },
@@ -81,8 +81,6 @@ pub use repeat_payment::*;
 pub use setup_mandate::*;
 pub use void::*;
 
-const CONNECTOR_NAME: &str = "rapidconnect";
-
 pub type RapidconnectAuthorizeRequest = RapidconnectRequest<GmfCreditRequest>;
 pub type RapidconnectAuthorizeResponse = DatawireResponse;
 
@@ -95,6 +93,34 @@ pub struct RapidconnectHttpError {
 // =============================================================================
 // AUTHORIZE REQUEST
 // =============================================================================
+
+/// UMF 11.1.1: the first payment of a Recurring series must carry the billing address.
+fn recurring_setup_address(
+    stored_credential: Option<StoredCredentialUse>,
+    card_type: CardType,
+    customer_info: Option<CustomerInfoGroup>,
+) -> Result<Option<CustomerInfoGroup>, Report<IntegrationError>> {
+    let recurring_setup = matches!(
+        stored_credential,
+        Some(StoredCredentialUse::CustomerInitiatedSetup(_))
+    ) && matches!(
+        stored_credential.and_then(|usage| usage.bill_payment(card_type)),
+        Some(BillPaymentIndicator::Recurring)
+    );
+    match (recurring_setup, customer_info) {
+        (true, None) => Err(error_stack::report!(IntegrationError::MissingRequiredField {
+            field_name: "billing_address.line1 and billing_address.zip",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "rapidconnect needs the billing street and postal code on the first payment of a recurring series"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+        })),
+        (_, customer_info) => Ok(customer_info),
+    }
+}
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<

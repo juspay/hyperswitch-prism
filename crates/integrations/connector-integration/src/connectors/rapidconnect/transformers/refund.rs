@@ -29,7 +29,8 @@ impl RefundOrigin {
         }
     }
 
-    /// A refund of a stored-credential payment goes as a COF refund; others stay keyed (D46).
+    /// A refund of a stored-credential payment goes as a card-on-file refund, as cert refund 100130110010 does;
+    /// other refunds repeat the payment's own entry mode.
     pub(super) fn card_on_file_refund(
         self,
         original: Option<StoredCredentialUse>,
@@ -79,8 +80,8 @@ impl From<&PaymentMethodData<DefaultPCIHolder>> for RefundOrigin {
 }
 
 impl PaymentSource {
-    /// UMF 3.1.16 (lines 3051-3058): 00, since a refund has no Secure Transaction or Tokenization Group for Visa/MC 07.
-    /// UMF 3.1.36 (lines 3762-3767): a Discover in-app refund repeats DigWltProgType, and with it TermCatCode must be 09.
+    /// UMF 3.1.16: 00, since a refund has no Secure Transaction or Tokenization Group for Visa/MC 07.
+    /// UMF 3.1.36: a Discover in-app refund repeats DigWltProgType, and with it TermCatCode must be 09.
     pub(super) fn refund_terminal_category(&self) -> TerminalCategory {
         match self {
             Self::Wallet(WalletPayment {
@@ -299,6 +300,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 // REFUND RESPONSE
 // =============================================================================
 
+impl FailureKind {
+    pub(super) fn refund_status(self) -> RefundStatus {
+        match self {
+            Self::Failed => RefundStatus::Failure,
+            Self::Unknown => RefundStatus::Pending,
+        }
+    }
+}
+
 /// Refund status for an approved response code; any other code is a failed or unknown outcome.
 pub(in crate::connectors::rapidconnect) fn approved_refund_status(
     response_code: &ResponseCode,
@@ -351,19 +361,17 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
             Err(FailedOutcome {
                 kind: FailureKind::Unknown,
                 ..
-            }) => Ok(Self {
-                resource_common_data: RefundFlowData {
-                    status: RefundStatus::Pending,
-                    ..router_data.resource_common_data.clone()
-                },
-                response: Ok(RefundsResponseData {
+            }) => {
+                let mut router_data = item.router_data;
+                router_data.resource_common_data.status = RefundStatus::Pending;
+                router_data.response = Ok(RefundsResponseData {
                     connector_refund_id: reference_id,
                     refund_status: RefundStatus::Pending,
                     status_code: http_code,
                     acquirer_reference_number: None,
-                }),
-                ..item.router_data
-            }),
+                });
+                Ok(router_data)
+            }
             Err(failed) => Ok(failed_router_data(item.router_data, failed)),
             Ok(Approved {
                 message: credit,
@@ -371,26 +379,19 @@ impl TryFrom<ResponseRouterData<RapidconnectRefundResponse, Self>>
                 ..
             }) => {
                 let refunded = approved_money(credit, http_code)?;
-                Ok(Self {
-                    resource_common_data: RefundFlowData {
-                        status: refund_status,
-                        ..router_data.resource_common_data.clone()
-                    },
-                    request: RefundsData {
-                        integrity_object: Some(RefundIntegrityObject {
-                            refund_amount: refunded.amount(),
-                            currency: refunded.currency(),
-                        }),
-                        ..router_data.request.clone()
-                    },
-                    response: Ok(RefundsResponseData {
-                        connector_refund_id: reference_id,
-                        refund_status,
-                        status_code: http_code,
-                        acquirer_reference_number: None,
-                    }),
-                    ..item.router_data
-                })
+                let mut router_data = item.router_data;
+                router_data.resource_common_data.status = refund_status;
+                router_data.request.integrity_object = Some(RefundIntegrityObject {
+                    refund_amount: refunded.amount(),
+                    currency: refunded.currency(),
+                });
+                router_data.response = Ok(RefundsResponseData {
+                    connector_refund_id: reference_id,
+                    refund_status,
+                    status_code: http_code,
+                    acquirer_reference_number: None,
+                });
+                Ok(router_data)
             }
         }
     }

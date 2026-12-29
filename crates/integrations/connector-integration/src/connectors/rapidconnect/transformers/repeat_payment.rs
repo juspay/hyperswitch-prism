@@ -7,112 +7,6 @@ pub type RapidconnectRepeatPaymentResponse = DatawireResponse;
 // REPEAT PAYMENT REQUEST: merchant-initiated payment on the NTID
 // =============================================================================
 
-impl TryFrom<CardType> for WalletNetwork {
-    type Error = Report<IntegrationError>;
-
-    fn try_from(card_type: CardType) -> Result<Self, Self::Error> {
-        match card_type {
-            CardType::Visa => Ok(Self::Visa),
-            CardType::MasterCard => Ok(Self::Mastercard),
-            CardType::Amex => Ok(Self::Amex),
-            CardType::Discover => Ok(Self::Discover),
-            CardType::Jcb => Ok(Self::Jcb),
-            CardType::Diners => Err(not_supported("Wallet card network Diners".to_string())),
-        }
-    }
-}
-
-impl From<TokenSource> for DigitalWalletProgram {
-    fn from(source: TokenSource) -> Self {
-        match source {
-            TokenSource::ApplePay => Self::ApplePay,
-            TokenSource::GooglePay => Self::GooglePay,
-        }
-    }
-}
-
-/// The card brand from the network Hyperswitch sent, else from the card number.
-pub(super) fn repeat_payment_card_type(
-    network: Option<CardNetwork>,
-    issuer: impl FnOnce() -> Result<CardIssuer, Report<IntegrationError>>,
-) -> Result<CardType, Report<IntegrationError>> {
-    match network {
-        Some(network) => CardType::try_from(network),
-        None => issuer().and_then(CardType::try_from),
-    }
-}
-
-/// The stored card or decrypted wallet token a RepeatPayment charges; neither has a CVV or cryptogram.
-pub(super) struct RepeatPaymentMethod<'a, T: PaymentMethodDataTypes>(
-    pub(super) &'a PaymentMethodData<T>,
-);
-
-impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentSource {
-    type Error = Report<IntegrationError>;
-
-    fn try_from(payment_method: RepeatPaymentMethod<'_, T>) -> Result<Self, Self::Error> {
-        match payment_method.0 {
-            PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
-                Ok(Self::Card(CardPayment {
-                    card_type: repeat_payment_card_type(card.card_network.clone(), || {
-                        card.get_card_issuer()
-                    })?,
-                    account_number: Secret::new(card.card_number.peek().to_string()),
-                    expiry_date: card.get_expiry_date_as_yyyymm(""),
-                    cvv: None,
-                }))
-            }
-            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
-                let card_type = repeat_payment_card_type(token.card_network.clone(), || {
-                    token.get_card_issuer()
-                })?;
-                let account_number = Secret::new(token.decrypted_token.peek().to_string());
-                let expiry_date = token.get_expiry_date_as_yyyymm("");
-                // Without the wallet it came from, the token is charged like a card.
-                match token.token_source.clone() {
-                    Some(source) => Ok(Self::Wallet(WalletPayment {
-                        program: source.into(),
-                        network: WalletNetwork::try_from(card_type)?,
-                        account_number,
-                        expiry_date,
-                        cryptogram: None,
-                        eci: token.eci.clone(),
-                        channel: WalletChannel::default(),
-                    })),
-                    None => Ok(Self::Card(CardPayment {
-                        card_type,
-                        account_number,
-                        expiry_date,
-                        cvv: None,
-                    })),
-                }
-            }
-            PaymentMethodData::Card(_)
-            | PaymentMethodData::CardWithNoCvc(_)
-            | PaymentMethodData::WalletProxy(_)
-            | PaymentMethodData::CardRedirect(_)
-            | PaymentMethodData::Wallet(_)
-            | PaymentMethodData::PayLater(_)
-            | PaymentMethodData::BankRedirect(_)
-            | PaymentMethodData::BankDebit(_)
-            | PaymentMethodData::BankTransfer(_)
-            | PaymentMethodData::Crypto(_)
-            | PaymentMethodData::MandatePayment
-            | PaymentMethodData::Reward
-            | PaymentMethodData::RealTimePayment(_)
-            | PaymentMethodData::Upi(_)
-            | PaymentMethodData::Voucher(_)
-            | PaymentMethodData::GiftCard(_)
-            | PaymentMethodData::PaymentMethodToken(_)
-            | PaymentMethodData::OpenBanking(_)
-            | PaymentMethodData::NetworkToken(_)
-            | PaymentMethodData::MobilePayment(_) => Err(not_supported(
-                "RepeatPayment with this payment method".to_string(),
-            )),
-        }
-    }
-}
-
 impl PaymentSource {
     /// An MIT is channel encrypted, except Mastercard wallet tokens (07).
     pub(super) fn merchant_initiated_ecommerce_indicator(
@@ -135,7 +29,19 @@ impl PaymentSource {
                     ..
                 }),
             ) => Some(EcommerceIndicator::MastercardDigitalEnablement),
-            _ => Some(EcommerceIndicator::ChannelEncrypted),
+            (
+                _,
+                _,
+                Self::Card(_)
+                | Self::Wallet(WalletPayment {
+                    network:
+                        WalletNetwork::Visa
+                        | WalletNetwork::Amex
+                        | WalletNetwork::Discover
+                        | WalletNetwork::Jcb,
+                    ..
+                }),
+            ) => Some(EcommerceIndicator::ChannelEncrypted),
         }
     }
 
@@ -148,31 +54,6 @@ impl PaymentSource {
             }) => Some(UcafCollection::MerchantInitiated),
             Self::Card(_) | Self::Wallet(_) => None,
         }
-    }
-}
-
-/// UMF Additional Amount Type: every Discover-network MIT must send the original approved amount as FirstAuthAmt.
-pub(super) fn discover_first_authorization_amount(
-    card_type: CardType,
-    original_money: Option<&Money>,
-) -> Result<Vec<AdditionalAmountGroup>, Report<IntegrationError>> {
-    match card_type {
-        CardType::Discover | CardType::Diners | CardType::Jcb => {
-            let money = original_money.ok_or_else(|| {
-                error_stack::report!(IntegrationError::MissingRequiredField {
-                    field_name: "recurring_mandate_payment_data.original_payment_authorized_amount",
-                    context: error_context(
-                        "UMF: a Discover merchant-initiated payment must send the original approved amount as FirstAuthAmt",
-                    ),
-                })
-            })?;
-            Ok(vec![AdditionalAmountGroup {
-                amount: wire_amount(money)?,
-                currency: money.currency(),
-                amount_type: AdditionalAmountType::FirstAuthAmt,
-            }])
-        }
-        CardType::Visa | CardType::MasterCard | CardType::Amex => Ok(Vec::new()),
     }
 }
 
@@ -393,37 +274,32 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<RapidconnectRepeatPay
                     AuthorizationKind::Authorization => (None, Some(approved.clone())),
                     AuthorizationKind::Verification => (None, None),
                 };
-                Ok(Self {
-                    resource_common_data: PaymentFlowData {
-                        status,
-                        captured_money,
-                        capturable_money,
-                        connector_response: Some(connector_response),
-                        ..router_data.resource_common_data.clone()
-                    },
-                    request: RepeatPaymentData {
-                        integrity_object: Some(RepeatPaymentIntegrityObject {
-                            amount: approved.amount(),
-                            currency: approved.currency(),
-                            mandate_reference: mandate.network_transaction_id.clone(),
-                        }),
-                        ..request.clone()
-                    },
-                    response: Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(reference_id),
-                        redirection_data: None,
-                        connector_metadata: Some(metadata),
-                        mandate_reference: None,
-                        network_txn_id: credit.network_transaction_id(),
-                        network_txn_link_id: credit.network_transaction_link_id(),
-                        connector_response_reference_id: None,
-                        incremental_authorization_allowed: None,
-                        splits: None,
-                        status_code: http_code,
-                        payment_account_reference: None,
-                    }),
-                    ..item.router_data
-                })
+                let integrity_object = RepeatPaymentIntegrityObject {
+                    amount: approved.amount(),
+                    currency: approved.currency(),
+                    mandate_reference: mandate.network_transaction_id.clone(),
+                };
+                let mut router_data = item.router_data;
+                let common = &mut router_data.resource_common_data;
+                common.status = status;
+                common.captured_money = captured_money;
+                common.capturable_money = capturable_money;
+                common.connector_response = Some(connector_response);
+                router_data.request.integrity_object = Some(integrity_object);
+                router_data.response = Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(reference_id),
+                    redirection_data: None,
+                    connector_metadata: Some(metadata),
+                    mandate_reference: None,
+                    network_txn_id: credit.network_transaction_id(),
+                    network_txn_link_id: credit.network_transaction_link_id(),
+                    connector_response_reference_id: None,
+                    incremental_authorization_allowed: None,
+                    splits: None,
+                    status_code: http_code,
+                    payment_account_reference: None,
+                });
+                Ok(router_data)
             }
         }
     }

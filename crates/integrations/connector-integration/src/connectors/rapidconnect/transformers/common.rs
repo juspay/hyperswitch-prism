@@ -4,6 +4,8 @@ use super::*;
 // CONNECTOR CONFIG
 // =============================================================================
 
+pub(super) const CONNECTOR_NAME: &str = "rapidconnect";
+
 /// Rapid Connect identifiers; Datawire carries them in the request body, not a header.
 #[derive(Debug, Clone)]
 pub struct RapidconnectAuthType {
@@ -81,7 +83,7 @@ pub(super) struct ChannelRequest<'a> {
     pub(super) payment_channel: Option<&'a PaymentChannel>,
 }
 
-// MOTO is not implemented: a payment sent on a mail or telephone order channel is refused.
+/// MOTO is not implemented: a payment sent on a mail or telephone order channel is refused.
 impl<'a> TryFrom<ChannelRequest<'a>> for EcommerceTerminal<'a> {
     type Error = Report<IntegrationError>;
 
@@ -219,12 +221,6 @@ pub(super) const CUSTOMER_SERVICE_PHONE: FieldFormat = FieldFormat {
     allowed: AllowedCharacters::Digits,
     rule: "1-10 digits",
 };
-pub(super) const CARDHOLDER_NAME_PART: FieldFormat = FieldFormat {
-    field_name: "cardholder name",
-    length: 1..=35,
-    allowed: AllowedCharacters::Any,
-    rule: "at most 35 characters for each of the first, middle and last names",
-};
 pub(super) const MERCHANT_CATEGORY_CODE: FieldFormat = FieldFormat {
     field_name: "merchant_category_code",
     length: 4..=4,
@@ -356,6 +352,36 @@ pub(in crate::connectors::rapidconnect) fn wallet_network(
         .and_then(WalletNetwork::try_from)
 }
 
+impl TryFrom<CardNetwork> for WalletNetwork {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(network: CardNetwork) -> Result<Self, Self::Error> {
+        match network {
+            CardNetwork::Visa => Ok(Self::Visa),
+            CardNetwork::Mastercard => Ok(Self::Mastercard),
+            CardNetwork::AmericanExpress => Ok(Self::Amex),
+            CardNetwork::Discover => Ok(Self::Discover),
+            CardNetwork::JCB => Ok(Self::Jcb),
+            other => Err(not_supported(format!("Wallet card network {other}"))),
+        }
+    }
+}
+
+impl TryFrom<CardType> for WalletNetwork {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(card_type: CardType) -> Result<Self, Self::Error> {
+        match card_type {
+            CardType::Visa => Ok(Self::Visa),
+            CardType::MasterCard => Ok(Self::Mastercard),
+            CardType::Amex => Ok(Self::Amex),
+            CardType::Discover => Ok(Self::Discover),
+            CardType::Jcb => Ok(Self::Jcb),
+            CardType::Diners => Err(not_supported("Wallet card network Diners".to_string())),
+        }
+    }
+}
+
 /// Where the customer paid with the wallet: in a mobile app or on a website.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WalletChannel {
@@ -433,6 +459,22 @@ impl TryFrom<CardIssuer> for CardType {
     }
 }
 
+impl TryFrom<CardNetwork> for CardType {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(network: CardNetwork) -> Result<Self, Self::Error> {
+        match network {
+            CardNetwork::Visa => Ok(Self::Visa),
+            CardNetwork::Mastercard => Ok(Self::MasterCard),
+            CardNetwork::AmericanExpress => Ok(Self::Amex),
+            CardNetwork::Discover => Ok(Self::Discover),
+            CardNetwork::DinersClub => Ok(Self::Diners),
+            CardNetwork::JCB => Ok(Self::Jcb),
+            other => Err(not_supported(format!("Card network {other}"))),
+        }
+    }
+}
+
 /// A card's number and YYYYMM expiry, with the CVV only when the payment has one.
 pub(in crate::connectors::rapidconnect) struct CardPayment {
     pub(in crate::connectors::rapidconnect) card_type: CardType,
@@ -457,7 +499,8 @@ pub(in crate::connectors::rapidconnect) enum PaymentSource {
     Wallet(WalletPayment),
 }
 
-/// A card without a CVV, whether collected that way or loaded from the vault, sends no CCVInd or CCVData (D78).
+/// A card without a CVV, whether collected that way or loaded from the vault, sends no CCVInd or CCVData;
+/// Fiserv approves card-on-file payments without them on every brand.
 impl TryFrom<&CardWithNoCvc> for CardPayment {
     type Error = Report<IntegrationError>;
 
@@ -653,6 +696,27 @@ impl WalletPayment {
             _ => EcommerceIndicator::ChannelEncrypted,
         }
     }
+
+    /// Authorize needs the wallet cryptogram on every network.
+    pub(super) fn required_cryptogram(&self) -> Result<Secret<String>, Report<IntegrationError>> {
+        let field_name = match self.program {
+            DigitalWalletProgram::ApplePay => {
+                "payment_method_data.wallet.apple_pay.payment_data.online_payment_cryptogram"
+            }
+            DigitalWalletProgram::GooglePay => "payment_method_data.wallet.google_pay.cryptogram",
+        };
+        self.cryptogram.clone().ok_or_else(|| {
+            error_stack::report!(IntegrationError::MissingRequiredField {
+                field_name,
+                context: IntegrationErrorContext {
+                    additional_context: Some(
+                        "rapidconnect needs a cryptogram wallet token".to_string(),
+                    ),
+                    ..Default::default()
+                },
+            })
+        })
+    }
 }
 
 impl PaymentSource {
@@ -837,63 +901,9 @@ impl PaymentSource {
     }
 }
 
-impl WalletPayment {
-    /// Authorize needs the wallet cryptogram on every network.
-    pub(super) fn required_cryptogram(&self) -> Result<Secret<String>, Report<IntegrationError>> {
-        let field_name = match self.program {
-            DigitalWalletProgram::ApplePay => {
-                "payment_method_data.wallet.apple_pay.payment_data.online_payment_cryptogram"
-            }
-            DigitalWalletProgram::GooglePay => "payment_method_data.wallet.google_pay.cryptogram",
-        };
-        self.cryptogram.clone().ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name,
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "rapidconnect needs a cryptogram wallet token".to_string(),
-                    ),
-                    ..Default::default()
-                },
-            })
-        })
-    }
-}
-
 // =============================================================================
 // FOLLOW-UP PAYMENT METHOD
 // =============================================================================
-
-impl TryFrom<CardNetwork> for CardType {
-    type Error = Report<IntegrationError>;
-
-    fn try_from(network: CardNetwork) -> Result<Self, Self::Error> {
-        match network {
-            CardNetwork::Visa => Ok(Self::Visa),
-            CardNetwork::Mastercard => Ok(Self::MasterCard),
-            CardNetwork::AmericanExpress => Ok(Self::Amex),
-            CardNetwork::Discover => Ok(Self::Discover),
-            CardNetwork::DinersClub => Ok(Self::Diners),
-            CardNetwork::JCB => Ok(Self::Jcb),
-            other => Err(not_supported(format!("Card network {other}"))),
-        }
-    }
-}
-
-impl TryFrom<CardNetwork> for WalletNetwork {
-    type Error = Report<IntegrationError>;
-
-    fn try_from(network: CardNetwork) -> Result<Self, Self::Error> {
-        match network {
-            CardNetwork::Visa => Ok(Self::Visa),
-            CardNetwork::Mastercard => Ok(Self::Mastercard),
-            CardNetwork::AmericanExpress => Ok(Self::Amex),
-            CardNetwork::Discover => Ok(Self::Discover),
-            CardNetwork::JCB => Ok(Self::Jcb),
-            other => Err(not_supported(format!("Wallet card network {other}"))),
-        }
-    }
-}
 
 /// Card details saved from the original payment, for a card or a wallet.
 pub(super) fn saved_card_info(saved: &AdditionalPaymentData) -> Option<&AdditionalCardInfo> {
@@ -955,6 +965,97 @@ impl TryFrom<FollowUpPaymentMethod<'_>> for PaymentSource {
     }
 }
 
+impl From<TokenSource> for DigitalWalletProgram {
+    fn from(source: TokenSource) -> Self {
+        match source {
+            TokenSource::ApplePay => Self::ApplePay,
+            TokenSource::GooglePay => Self::GooglePay,
+        }
+    }
+}
+
+/// The card brand from the network Hyperswitch sent, else from the card number.
+pub(super) fn repeat_payment_card_type(
+    network: Option<CardNetwork>,
+    issuer: impl FnOnce() -> Result<CardIssuer, Report<IntegrationError>>,
+) -> Result<CardType, Report<IntegrationError>> {
+    match network {
+        Some(network) => CardType::try_from(network),
+        None => issuer().and_then(CardType::try_from),
+    }
+}
+
+/// The stored card or decrypted wallet token a RepeatPayment charges; neither has a CVV or cryptogram.
+pub(super) struct RepeatPaymentMethod<'a, T: PaymentMethodDataTypes>(
+    pub(super) &'a PaymentMethodData<T>,
+);
+
+impl<T: PaymentMethodDataTypes> TryFrom<RepeatPaymentMethod<'_, T>> for PaymentSource {
+    type Error = Report<IntegrationError>;
+
+    fn try_from(payment_method: RepeatPaymentMethod<'_, T>) -> Result<Self, Self::Error> {
+        match payment_method.0 {
+            PaymentMethodData::CardDetailsForNetworkTransactionId(card) => {
+                Ok(Self::Card(CardPayment {
+                    card_type: repeat_payment_card_type(card.card_network.clone(), || {
+                        card.get_card_issuer()
+                    })?,
+                    account_number: Secret::new(card.card_number.peek().to_string()),
+                    expiry_date: card.get_expiry_date_as_yyyymm(""),
+                    cvv: None,
+                }))
+            }
+            PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(token) => {
+                let card_type = repeat_payment_card_type(token.card_network.clone(), || {
+                    token.get_card_issuer()
+                })?;
+                let account_number = Secret::new(token.decrypted_token.peek().to_string());
+                let expiry_date = token.get_expiry_date_as_yyyymm("");
+                // Without the wallet it came from, the token is charged like a card.
+                match token.token_source.clone() {
+                    Some(source) => Ok(Self::Wallet(WalletPayment {
+                        program: source.into(),
+                        network: WalletNetwork::try_from(card_type)?,
+                        account_number,
+                        expiry_date,
+                        cryptogram: None,
+                        eci: token.eci.clone(),
+                        channel: WalletChannel::default(),
+                    })),
+                    None => Ok(Self::Card(CardPayment {
+                        card_type,
+                        account_number,
+                        expiry_date,
+                        cvv: None,
+                    })),
+                }
+            }
+            PaymentMethodData::Card(_)
+            | PaymentMethodData::CardWithNoCvc(_)
+            | PaymentMethodData::WalletProxy(_)
+            | PaymentMethodData::CardRedirect(_)
+            | PaymentMethodData::Wallet(_)
+            | PaymentMethodData::PayLater(_)
+            | PaymentMethodData::BankRedirect(_)
+            | PaymentMethodData::BankDebit(_)
+            | PaymentMethodData::BankTransfer(_)
+            | PaymentMethodData::Crypto(_)
+            | PaymentMethodData::MandatePayment
+            | PaymentMethodData::Reward
+            | PaymentMethodData::RealTimePayment(_)
+            | PaymentMethodData::Upi(_)
+            | PaymentMethodData::Voucher(_)
+            | PaymentMethodData::GiftCard(_)
+            | PaymentMethodData::PaymentMethodToken(_)
+            | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::MobilePayment(_) => Err(not_supported(
+                "RepeatPayment with this payment method".to_string(),
+            )),
+        }
+    }
+}
+
 // =============================================================================
 // AUTHORIZATION KIND AND CARD-BRAND GROUP
 // =============================================================================
@@ -993,7 +1094,7 @@ impl TryFrom<Option<CaptureMethod>> for CaptureTiming {
     }
 }
 
-// Manual capture sends an Authorization (captured later); automatic capture sends a Sale.
+/// Manual capture sends an Authorization (captured later); automatic capture sends a Sale.
 impl TryFrom<Option<CaptureMethod>> for AuthorizationKind {
     type Error = Report<IntegrationError>;
 
@@ -1095,7 +1196,8 @@ impl MerchantInitiatedPlan {
         Self::try_from(category).unwrap_or(Self::Unscheduled)
     }
 
-    /// UMF 11.1.1: Discover (with Diners and JCB) and Amex flag a recurring first payment; Visa must not; Mastercard as cert 100568130010 (D85).
+    /// UMF 11.1.1: Discover (with Diners and JCB) and Amex flag a recurring first payment; Visa must not;
+    /// Mastercard sends none, as its normal credit cert first payment 100568130010 does.
     fn initial_bill_payment(self, card_type: CardType) -> Option<BillPaymentIndicator> {
         match (self, card_type) {
             (
@@ -1134,9 +1236,7 @@ impl StoredCredentialUse {
             (Some(false) | None, false) => None,
         }
     }
-}
 
-impl StoredCredentialUse {
     pub(super) fn stored_credential(self) -> StoredCredential {
         match self {
             Self::CustomerInitiatedSetup(_) => StoredCredential::Initial,
@@ -1146,7 +1246,7 @@ impl StoredCredentialUse {
         }
     }
 
-    /// D85: a CIT is paid at checkout, not on the plan's schedule (UMF 11.1.1 lines 9153-9155, cert first payments).
+    /// A CIT is paid at checkout, not on the plan's schedule, so it is Unscheduled (UMF 11.1.1, cert first payments).
     pub(super) fn schedule(self) -> CardOnFileSchedule {
         match self {
             Self::CustomerInitiatedSetup(_) | Self::CustomerInitiatedSubsequent => {
@@ -1568,39 +1668,11 @@ impl MerchantRecordOverrides {
     }
 }
 
-/// UMF 11.1.1 lines 9130-9132: the first payment of a Recurring series must carry the billing address.
-pub(super) fn recurring_setup_address(
-    stored_credential: Option<StoredCredentialUse>,
-    card_type: CardType,
-    customer_info: Option<CustomerInfoGroup>,
-) -> Result<Option<CustomerInfoGroup>, Report<IntegrationError>> {
-    let recurring_setup = matches!(
-        stored_credential,
-        Some(StoredCredentialUse::CustomerInitiatedSetup(_))
-    ) && matches!(
-        stored_credential.and_then(|usage| usage.bill_payment(card_type)),
-        Some(BillPaymentIndicator::Recurring)
-    );
-    match (recurring_setup, customer_info) {
-        (true, None) => Err(error_stack::report!(IntegrationError::MissingRequiredField {
-            field_name: "billing_address.line1 and billing_address.zip",
-            context: IntegrationErrorContext {
-                additional_context: Some(
-                    "rapidconnect needs the billing street and postal code on the first payment of a recurring series"
-                        .to_string(),
-                ),
-                ..Default::default()
-            },
-        })),
-        (_, customer_info) => Ok(customer_info),
-    }
-}
-
 /// AVS checks the card issuer's address, so use the payment method's billing address, not customer data.
 pub(super) fn customer_info_group(
     flow_data: &PaymentFlowData,
 ) -> Result<Option<CustomerInfoGroup>, Report<IntegrationError>> {
-    // AVS needs both, so check formats only when both are present and the group is sent (D48).
+    // AVS needs both, so check formats only when both are present and the group is sent.
     match (
         flow_data.get_optional_billing_line1(),
         flow_data.get_optional_billing_zip(),
@@ -1617,85 +1689,6 @@ pub(super) fn customer_info_group(
     }
 }
 
-/// Cardholder name split on spaces: first word, last word, and the words between as the middle name.
-pub(in crate::connectors::rapidconnect) struct CardholderName {
-    pub(in crate::connectors::rapidconnect) first: Secret<String>,
-    pub(in crate::connectors::rapidconnect) middle: Option<Secret<String>>,
-    pub(in crate::connectors::rapidconnect) last: Secret<String>,
-}
-
-impl CardholderName {
-    /// Two words: first and last; more: the words between are the middle name; one word: None (UMF 20.1.3).
-    pub(in crate::connectors::rapidconnect) fn split(
-        full_name: &str,
-    ) -> Result<Option<Self>, Report<IntegrationError>> {
-        let words: Vec<&str> = full_name.split_whitespace().collect();
-        let part =
-            |words: &[&str]| CARDHOLDER_NAME_PART.checked_secret(Secret::new(words.join(" ")));
-        match words.as_slice() {
-            [first, middle @ .., last] => Ok(Some(Self {
-                first: part(&[first])?,
-                middle: (!middle.is_empty()).then(|| part(middle)).transpose()?,
-                last: part(&[last])?,
-            })),
-            _ => Ok(None),
-        }
-    }
-}
-
-/// Name matching: card holder name, else the billing first and last name.
-pub(super) fn cardholder_name<T: PaymentMethodDataTypes>(
-    payment_method: &PaymentMethodData<T>,
-    flow_data: &PaymentFlowData,
-) -> Result<Option<CardholderName>, Report<IntegrationError>> {
-    let card_holder_name = match payment_method {
-        PaymentMethodData::Card(card) => card.get_optional_cardholder_name(),
-        PaymentMethodData::CardWithNoCvc(card) => card.card_holder_name.clone(),
-        PaymentMethodData::Wallet(_)
-        | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-        | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | PaymentMethodData::WalletProxy(_)
-        | PaymentMethodData::CardRedirect(_)
-        | PaymentMethodData::PayLater(_)
-        | PaymentMethodData::BankRedirect(_)
-        | PaymentMethodData::BankDebit(_)
-        | PaymentMethodData::BankTransfer(_)
-        | PaymentMethodData::Crypto(_)
-        | PaymentMethodData::MandatePayment
-        | PaymentMethodData::Reward
-        | PaymentMethodData::RealTimePayment(_)
-        | PaymentMethodData::Upi(_)
-        | PaymentMethodData::Voucher(_)
-        | PaymentMethodData::GiftCard(_)
-        | PaymentMethodData::PaymentMethodToken(_)
-        | PaymentMethodData::OpenBanking(_)
-        | PaymentMethodData::NetworkToken(_)
-        | PaymentMethodData::MobilePayment(_) => None,
-    };
-    card_holder_name
-        .or_else(|| flow_data.get_optional_billing_full_name())
-        .map_or(Ok(None), |name| CardholderName::split(name.peek()))
-}
-
-/// UMF 20.1.3-20.1.8: Visa and Mastercard match names only on a Verification that carries AVS.
-pub(in crate::connectors::rapidconnect) fn with_name_verification(
-    customer_info: Option<CustomerInfoGroup>,
-    card_type: CardType,
-    name: Option<CardholderName>,
-) -> Option<CustomerInfoGroup> {
-    match (customer_info, card_type, name) {
-        (Some(info), CardType::Visa | CardType::MasterCard, Some(name)) => {
-            Some(CustomerInfoGroup {
-                first_name: Some(name.first),
-                middle_name: name.middle,
-                last_name: Some(name.last),
-                ..info
-            })
-        }
-        (customer_info, _, _) => customer_info,
-    }
-}
-
 pub(super) fn website_url(
     url: &str,
     card_type: CardType,
@@ -1705,6 +1698,31 @@ pub(super) fn website_url(
         CardType::MasterCard | CardType::Amex | CardType::Diners | CardType::Jcb => &WEBSITE_URL,
     };
     format.checked(url.to_owned())
+}
+
+/// UMF Additional Amount Type: every Discover-network MIT must send the original approved amount as FirstAuthAmt.
+pub(super) fn discover_first_authorization_amount(
+    card_type: CardType,
+    original_money: Option<&Money>,
+) -> Result<Vec<AdditionalAmountGroup>, Report<IntegrationError>> {
+    match card_type {
+        CardType::Discover | CardType::Diners | CardType::Jcb => {
+            let money = original_money.ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "recurring_mandate_payment_data.original_payment_authorized_amount",
+                    context: error_context(
+                        "UMF: a Discover merchant-initiated payment must send the original approved amount as FirstAuthAmt",
+                    ),
+                })
+            })?;
+            Ok(vec![AdditionalAmountGroup {
+                amount: wire_amount(money)?,
+                currency: money.currency(),
+                amount_type: AdditionalAmountType::FirstAuthAmt,
+            }])
+        }
+        CardType::Visa | CardType::MasterCard | CardType::Amex => Ok(Vec::new()),
+    }
 }
 
 // =============================================================================
@@ -1989,13 +2007,6 @@ impl FailureKind {
         match self {
             Self::Failed => failed,
             Self::Unknown => AttemptStatus::Pending,
-        }
-    }
-
-    pub(super) fn refund_status(self) -> RefundStatus {
-        match self {
-            Self::Failed => RefundStatus::Failure,
-            Self::Unknown => RefundStatus::Pending,
         }
     }
 }
@@ -2330,6 +2341,13 @@ pub(super) fn approved_money(
     )
 }
 
+/// What an approved Authorize or RepeatPayment sent that its follow-ups repeat.
+pub(super) struct SentAuthorizationValues {
+    pub(super) ecomm_txn_ind: Option<EcommerceIndicator>,
+    pub(super) ucaf_collection: Option<UcafCollection>,
+    pub(super) wallet_channel: Option<WalletChannel>,
+}
+
 impl CreditResponse {
     /// Brand network transaction id, kept exactly as returned.
     pub(super) fn network_transaction_id(&self) -> Option<String> {
@@ -2610,16 +2628,7 @@ impl CreditResponse {
             data,
         ))
     }
-}
 
-/// What an approved Authorize or RepeatPayment sent that its follow-ups repeat.
-pub(super) struct SentAuthorizationValues {
-    pub(super) ecomm_txn_ind: Option<EcommerceIndicator>,
-    pub(super) ucaf_collection: Option<UcafCollection>,
-    pub(super) wallet_channel: Option<WalletChannel>,
-}
-
-impl CreditResponse {
     /// What follow-ups send in OrigAuthGrp for this approved message.
     pub(super) fn original_message(
         &self,
