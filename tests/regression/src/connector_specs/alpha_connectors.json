@@ -6,6 +6,9 @@
   "connectors": {
     "absa_sanlam": {},
     "affirm": {},
+    "asiapay": {
+      "reason": "No AsiaPay (PayDollar) sandbox merchant credentials (merchant_id, merchant-API login_id/password, secure_hash_secret) are configured in CI, so live sandbox certification cannot run. The connector implements DPC Authorize (payType N/H, 3DS 2.0 params, SHA-256 secureHash signing), Capture, Void, Refund, PSync/RSync (Merchant API Query) with in-band error parsing and Data Feed webhooks (signature verify + OK ACK) per developer.asiapay.com docs; no live behavior is verified yet. Remove this entry once credentials are added so CI starts certifying it."
+    },
     "axisbank": {},
     "betterpayment": {
       "reason": "Betterpayment sandbox credentials (api_key, api_password, and webhook_key) are not configured in CI, so live Wero certification cannot run. Connector regression tests and spec coverage checks pass; live sandbox behavior remains unverified. Remove this entry once CI credentials are configured so certification runs."
@@ -17,8 +20,8 @@
     "cashfree": {},
     "cashtocode": {},
     "celero": {},
-    "d24": {
-      "reason": "No Directa24 sandbox credentials are configured in CI, so certification cannot run; WebPay Authorize, PSync, Refund and RSync were validated end to end against a local mock Directa24 server instead (HMAC signature, X-Login write/read-only key split, all 8 deposit statuses and all 6 refund statuses). Remove this entry once credentials are added so CI starts certifying it."
+    "eron": {
+      "reason": "No Eron sandbox credentials are configured in CI, so certification cannot run; WebPay Authorize, PSync, Refund and RSync were validated end to end against a local mock Eron server instead (HMAC signature, X-Login write/read-only key split, all 8 deposit statuses and all 6 refund statuses). Remove this entry once credentials are added so CI starts certifying it."
     },
     "dlocal": {},
     "easebuzz": {},
@@ -114,6 +117,9 @@
     "peachpayments": {},
     "phonepe": {},
     "pinelabs_online": {},
+    "pingpong": {
+      "reason": "Pingpong sandbox credentials are not configured in CI, so live certification of the declared suites cannot run. Remove this entry once CI credentials are added so certification runs."
+    },
     "placetopay": {},
     "powertranz": {},
     "ppro": {},

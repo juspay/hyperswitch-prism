@@ -336,7 +336,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/etisalat/etisalat.py) · [TypeScript](../../examples/etisalat/etisalat.ts#L261) · [Kotlin](../../examples/etisalat/etisalat.kt#L264) · [Rust](../../examples/etisalat/etisalat.rs)
+**Examples:** [Python](../../examples/etisalat/etisalat.py) · [TypeScript](../../examples/etisalat/etisalat.ts#L261) · [Kotlin](../../examples/etisalat/etisalat.kt#L262) · [Rust](../../examples/etisalat/etisalat.rs)
 
 #### PaymentService.Void
 
@@ -347,7 +347,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/etisalat/etisalat.py) · [TypeScript](../../examples/etisalat/etisalat.ts) · [Kotlin](../../examples/etisalat/etisalat.kt#L274) · [Rust](../../examples/etisalat/etisalat.rs)
+**Examples:** [Python](../../examples/etisalat/etisalat.py) · [TypeScript](../../examples/etisalat/etisalat.ts) · [Kotlin](../../examples/etisalat/etisalat.kt#L272) · [Rust](../../examples/etisalat/etisalat.rs)
 
 ### Mandates
 

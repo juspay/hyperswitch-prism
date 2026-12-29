@@ -6,7 +6,19 @@ import type { ScenarioId } from "../../scenarios/catalog.js";
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
+  // Sandbox Visa from https://developer.paypal.com/sdk/save-without-purchase/cards
+  card: {
+    card_number: "4012888888881881",
+  },
   exclude: {
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
+      reason:
+        "No sandbox card has been validated for frictionless 3DS on this connector.",
+    },
+    "webhooks/payments/payment-status-update": {
+      reason:
+        "No signed sandbox payment webhook replay profile has been validated for this connector.",
+    },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox refusal trigger and processor error code are configured." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },

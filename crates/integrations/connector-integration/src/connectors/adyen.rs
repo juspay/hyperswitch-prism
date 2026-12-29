@@ -929,7 +929,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             // parse layer; HS is responsible for choosing the lookup key.
             WebhookEventCode::Authorisation
             | WebhookEventCode::OfferClosed
-            | WebhookEventCode::RecurringContract => {
+            | WebhookEventCode::RecurringContract
+            | WebhookEventCode::Expire => {
                 WebhookResourceReference::Payment(PaymentWebhookReference {
                     connector_transaction_id: Some(notif.psp_reference),
                     merchant_transaction_id: Some(notif.merchant_reference),

@@ -62,19 +62,10 @@ export class DatabaseEvidence {
   async readNetworkTransactionReference(paymentId: string) {
     return test.step(
       "Read the recorded network transaction reference from HS database",
-      async () => {
-        const evidence = await readDatabaseEvidence(() =>
+      () =>
+        readDatabaseEvidence(() =>
           readRecordedNetworkTransactionReference(this.merchantId, paymentId),
-        );
-        if (isUnavailableEvidence(evidence)) {
-          test.skip(
-            true,
-            "This scenario requires an HS database network-transaction reference",
-          );
-          throw new Error("Database-dependent scenario did not stop");
-        }
-        return evidence;
-      },
+        ),
     );
   }
 

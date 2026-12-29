@@ -27,6 +27,7 @@ use domain_types::{
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, WalletData,
+        WalletProxyData,
     },
     router_data::{
         AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
@@ -771,7 +772,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         // Determine if manual capture
         let is_manual_capture = !router_data.request.is_auto_capture();
 
-        // Extract billing address first (needed for payment method)
+        // Extract billing address
         let billing_address = get_worldpayxml_billing_address(&router_data.resource_common_data);
 
         // Get payment method
@@ -779,7 +780,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Card(card) => get_worldpayxml_payment_method(
                 &router_data.request.payment_method_data,
                 card,
-                billing_address.as_ref(),
+                &router_data.resource_common_data,
             )?,
             PaymentMethodData::Wallet(wallet_data) => {
                 let customer_name = router_data
@@ -795,6 +796,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     .map(utils::normalize_cardholder_name);
 
                 get_worldpayxml_wallet_payment_method(wallet_data, customer_name)?
+            }
+            PaymentMethodData::WalletProxy(wallet_proxy) => {
+                get_worldpayxml_wallet_proxy_payment_method(wallet_proxy)
             }
             _ => {
                 return Err(IntegrationError::NotSupported {
@@ -983,7 +987,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PaymentMethodData::Card(card) => get_worldpayxml_payment_method(
                 &router_data.request.payment_method_data,
                 card,
-                billing_address.as_ref(),
+                &router_data.resource_common_data,
             )?,
             PaymentMethodData::Wallet(wallet_data) => {
                 let customer_name = router_data
@@ -1832,6 +1836,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             item.http_code,
         )?;
 
+        let connector_response = get_worldpayxml_connector_response(
+            payment,
+            order_status.token.as_ref(),
+            router_data.resource_common_data.payment_method_type,
+        );
+
         // A refused authorization is the most common decline path, so surface the ISO 8583 return
         // code the same way the SetupMandate and RepeatPayment transformers do instead of handing
         // the merchant a bare Failure with no code or reason.
@@ -1840,6 +1850,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
+                    connector_response,
                     ..router_data.resource_common_data.clone()
                 },
                 response: Err(ErrorResponse {
@@ -1889,11 +1900,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_response: get_worldpayxml_connector_response(
-                    payment,
-                    order_status.token.as_ref(),
-                    router_data.resource_common_data.payment_method_type,
-                ),
+                connector_response,
                 ..router_data.resource_common_data.clone()
             },
             response: Ok(payments_response_data),

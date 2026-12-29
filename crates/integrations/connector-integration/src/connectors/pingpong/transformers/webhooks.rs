@@ -1,0 +1,357 @@
+//! PingPong Checkout v4 asynchronous notifications (webhooks).
+//!
+//! `POST` JSON to the `notificationUrl` supplied per request. Same signed
+//! envelope as API responses (`accId`, `clientId`, `code`, `bizContent`,
+//! `sign`, `signType`, `description`) — `sign` is verified before processing.
+//!
+//! Ack contract (current vendor docs): success = HTTP `2xx` with body `OK`
+//! (`text/plain; charset=UTF-8`); failure = non-2xx **or** 2xx with body
+//! `FAIL`. Retry schedule: `5s, 5s, 3m, 10m, 20m, 30m, 30m, 30m, 60m, 3h, 3h, 3h`.
+//!
+//! Notification types (vendor docs, checked 2026-12):
+//!
+//! | Type | `bizContent.notifyType` | Statuses |
+//! |---|---|---|
+//! | Payment | `RECHARGE` | `SUCCESS`, `FAILED`, `CANCEL` (risk-review rejection), `AUTH_SUCCESS` (pre-auth success) |
+//! | Refund | `REFUND` | `SUCCESS`, `FAILED` |
+//! | Capture | `CAPTURE` | `SUCCESS`, `FAILED` (terminal only) |
+//! | Void | `VOID` | `SUCCESS`, `FAILED` |
+//!
+//! Close-order notifications and all other `notifyType`s are not modelled —
+//! `get_event_type` returns `IncomingWebhookEventUnspecified` and
+//! `get_webhook_event_reference` returns `Ok(None)`.
+//!
+//! Wire contract: `grace/rulesbook/codegen/references/pingpong/technical_specification.md`
+//! (Webhooks section).
+
+use common_enums::Currency;
+use common_enums::{AttemptStatus, RefundStatus};
+use common_utils::ext_traits::ByteSliceExt;
+use common_utils::money::StringMajorUnit;
+use domain_types::{
+    connector_types::{
+        ConnectorWebhookSecrets, EventType, PaymentWebhookReference, RefundWebhookReference,
+        RequestDetails, WebhookResourceReference,
+    },
+    errors::WebhookError,
+};
+use error_stack::ResultExt;
+use hyperswitch_masking::PeekInterface;
+use serde::Deserialize;
+
+use super::common::{
+    constant_time_hex_eq, envelope_signature, PingpongOperationStatus, PingpongPaymentStatus,
+    PingpongWebhookEnvelope,
+};
+
+/// `bizContent.notifyType` discriminants (verified against vendor docs).
+pub(crate) mod notify_type {
+    /// Payment notification.
+    pub(crate) const RECHARGE: &str = "RECHARGE";
+    /// Refund notification.
+    pub(crate) const REFUND: &str = "REFUND";
+    /// Pre-authorization capture notification.
+    pub(crate) const CAPTURE: &str = "CAPTURE";
+    /// Pre-authorization void notification.
+    pub(crate) const VOID: &str = "VOID";
+}
+
+/// Payment notification (`notifyType = "RECHARGE"`).
+///
+/// Statuses: `SUCCESS`, `FAILED`, `CANCEL` (risk-review rejection — never a
+/// success), `AUTH_SUCCESS` (pre-auth success). Refund/capture/void
+/// notification fields are kept out of this struct: the notification types are
+/// distinguished by `notify_type` before decoding.
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub(crate) struct PingpongPaymentNotification {
+    #[serde(rename = "notifyType")]
+    pub notify_type: String,
+    pub status: PingpongPaymentStatus,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: Option<String>,
+    #[serde(rename = "merchantTransactionId")]
+    pub merchant_transaction_id: Option<String>,
+    pub amount: Option<StringMajorUnit>,
+    #[serde(default)]
+    pub currency: Option<Currency>,
+}
+
+/// Refund notification (`notifyType = "REFUND"`).
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub(crate) struct PingpongRefundNotification {
+    #[serde(rename = "notifyType")]
+    pub notify_type: String,
+    pub status: PingpongOperationStatus,
+    #[serde(rename = "refundId")]
+    pub refund_id: Option<String>,
+    #[serde(rename = "merchantRefundId")]
+    pub merchant_refund_id: Option<String>,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: Option<String>,
+    #[serde(rename = "merchantTransactionId")]
+    pub merchant_transaction_id: Option<String>,
+}
+
+/// Capture notification (`notifyType = "CAPTURE"`).
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub(crate) struct PingpongCaptureNotification {
+    #[serde(rename = "notifyType")]
+    pub notify_type: String,
+    pub status: PingpongOperationStatus,
+    #[serde(rename = "merchantCaptureId")]
+    pub merchant_capture_id: Option<String>,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: Option<String>,
+    #[serde(rename = "merchantTransactionId")]
+    pub merchant_transaction_id: Option<String>,
+}
+
+/// Void notification (`notifyType = "VOID"`).
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub(crate) struct PingpongVoidNotification {
+    #[serde(rename = "notifyType")]
+    pub notify_type: String,
+    pub status: PingpongOperationStatus,
+    #[serde(rename = "merchantVoidId")]
+    pub merchant_void_id: Option<String>,
+    #[serde(rename = "transactionId")]
+    pub transaction_id: Option<String>,
+    #[serde(rename = "merchantTransactionId")]
+    pub merchant_transaction_id: Option<String>,
+}
+
+/// The four notification shapes UCS models, discriminated by `notifyType`.
+///
+/// `Serialize` (untagged) so the decoded notification can be surfaced as the
+/// masked `typed_connector_response` via `get_webhook_resource_object`.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(untagged)]
+pub(crate) enum PingpongNotificationKind {
+    Payment(PingpongPaymentNotification),
+    Refund(PingpongRefundNotification),
+    Capture(PingpongCaptureNotification),
+    Void(PingpongVoidNotification),
+}
+
+/// A fully classified PingPong webhook: verified outer envelope shape plus the
+/// decoded, discriminated `bizContent`.
+pub(crate) struct ClassifiedNotification {
+    pub kind: PingpongNotificationKind,
+}
+
+impl PingpongPaymentNotification {
+    /// UCS maps CANCEL to Voided for both API responses and webhooks.
+    pub(crate) fn attempt_status(&self) -> AttemptStatus {
+        use PingpongPaymentStatus as S;
+        match self.status {
+            S::Success => AttemptStatus::Charged,
+            S::AuthSuccess => AttemptStatus::Authorized,
+            S::Cancel => AttemptStatus::Voided,
+            S::Failed | S::Closed => AttemptStatus::Failure,
+            // A vendor-added status must not settle the payment either way;
+            // PSync is the source of truth.
+            S::Init | S::Processing | S::Unknown => AttemptStatus::Pending,
+        }
+    }
+}
+
+impl PingpongRefundNotification {
+    pub(crate) fn refund_status(&self) -> RefundStatus {
+        use PingpongOperationStatus as S;
+        match self.status {
+            S::Success => RefundStatus::Success,
+            S::Failed => RefundStatus::Failure,
+            // PROCESSING stays pollable; UNKNOWN must not fail a live refund.
+            S::Processing | S::Unknown => RefundStatus::Pending,
+        }
+    }
+}
+
+impl PingpongCaptureNotification {
+    /// Capture notifications carry terminal `SUCCESS`/`FAILED` only (vendor
+    /// docs). `PROCESSING`/`Unknown` are mapped defensively to
+    /// `CaptureInitiated` rather than settling the payment.
+    pub(crate) fn attempt_status(&self) -> AttemptStatus {
+        use PingpongOperationStatus as S;
+        match self.status {
+            S::Success => AttemptStatus::Charged,
+            // A failed capture is a leg failure: the authorization stays live
+            // and is still captureable/voidable.
+            S::Failed => AttemptStatus::CaptureFailed,
+            S::Processing | S::Unknown => AttemptStatus::CaptureInitiated,
+        }
+    }
+}
+
+impl PingpongVoidNotification {
+    /// `SUCCESS` = voided; `FAILED` = the void leg failed — the authorization
+    /// stays live (`VoidFailed`, not `Failure`).
+    pub(crate) fn attempt_status(&self) -> AttemptStatus {
+        use PingpongOperationStatus as S;
+        match self.status {
+            S::Success => AttemptStatus::Voided,
+            S::Failed => AttemptStatus::VoidFailed,
+            S::Processing | S::Unknown => AttemptStatus::VoidInitiated,
+        }
+    }
+}
+
+/// Decode and classify a raw webhook body.
+///
+/// Errors are `WebhookBodyDecodingFailed` so the caller's HandleEvent phase
+/// fails loudly rather than silently dropping a notification.
+pub(crate) fn classify_notification(
+    body: &[u8],
+) -> Result<ClassifiedNotification, error_stack::Report<WebhookError>> {
+    let envelope: PingpongWebhookEnvelope = body
+        .parse_struct("PingpongWebhookEnvelope")
+        .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+
+    let biz = envelope
+        .biz_content
+        .as_ref()
+        .ok_or_else(|| error_stack::report!(WebhookError::WebhookBodyDecodingFailed))
+        .attach_printable("PingPong notification is missing bizContent")?;
+
+    let notify_type = biz
+        .0
+        .peek()
+        .get("notifyType")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| error_stack::report!(WebhookError::WebhookBodyDecodingFailed))
+        .attach_printable("PingPong notification bizContent is missing notifyType")?
+        .to_string();
+
+    let kind = match notify_type.as_str() {
+        notify_type::RECHARGE => PingpongNotificationKind::Payment(
+            parse_biz(biz).attach_printable("PingPong RECHARGE notification")?,
+        ),
+        notify_type::REFUND => PingpongNotificationKind::Refund(
+            parse_biz(biz).attach_printable("PingPong REFUND notification")?,
+        ),
+        notify_type::CAPTURE => PingpongNotificationKind::Capture(
+            parse_biz(biz).attach_printable("PingPong CAPTURE notification")?,
+        ),
+        notify_type::VOID => PingpongNotificationKind::Void(
+            parse_biz(biz).attach_printable("PingPong VOID notification")?,
+        ),
+        other => {
+            // Close-order, subscription, invoice, dispute, token-binding
+            // notifications and anything else the vendor adds: no UCS model.
+            return Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)
+                .attach_printable(format!(
+                    "PingPong notification type {other:?} is not handled by this connector"
+                )));
+        }
+    };
+
+    Ok(ClassifiedNotification { kind })
+}
+
+fn parse_biz<T: for<'de> Deserialize<'de>>(
+    biz: &super::common::FlexibleBizContent,
+) -> Result<T, error_stack::Report<WebhookError>> {
+    serde_json::from_value(biz.0.peek().clone())
+        .change_context(WebhookError::WebhookBodyDecodingFailed)
+}
+
+/// Payment webhook reference: `transactionId` is PingPong's own id,
+/// `merchantTransactionId` is the caller's order reference echoed back.
+pub(crate) fn payment_webhook_reference(
+    notification: &PingpongPaymentNotification,
+) -> WebhookResourceReference {
+    WebhookResourceReference::Payment(PaymentWebhookReference {
+        connector_transaction_id: notification.transaction_id.clone(),
+        merchant_transaction_id: notification.merchant_transaction_id.clone(),
+        connector_preprocessing_id: None,
+    })
+}
+
+/// Refund webhook reference: `refundId` is PingPong's refund id,
+/// `merchantRefundId` the caller's refund reference; `transactionId` /
+/// `merchantTransactionId` identify the **parent** payment.
+pub(crate) fn refund_webhook_reference(
+    notification: &PingpongRefundNotification,
+) -> WebhookResourceReference {
+    WebhookResourceReference::Refund(RefundWebhookReference {
+        connector_refund_id: notification.refund_id.clone(),
+        merchant_refund_id: notification.merchant_refund_id.clone(),
+        connector_transaction_id: notification.transaction_id.clone(),
+        merchant_transaction_id: notification.merchant_transaction_id.clone(),
+    })
+}
+
+/// Event type for the HandleEvent fan-out. Payment-class notifications
+/// (RECHARGE, CAPTURE, VOID) all map to payment events because UCS models
+/// capture and void as payment-flow operations; REFUND maps to a refund event.
+pub(crate) fn event_type(kind: &PingpongNotificationKind) -> EventType {
+    match kind {
+        PingpongNotificationKind::Payment(n) => match n.status {
+            PingpongPaymentStatus::Success => EventType::PaymentIntentSuccess,
+            PingpongPaymentStatus::AuthSuccess => EventType::PaymentIntentAuthorizationSuccess,
+            PingpongPaymentStatus::Failed | PingpongPaymentStatus::Closed => {
+                EventType::PaymentIntentFailure
+            }
+            PingpongPaymentStatus::Cancel => EventType::PaymentIntentCancelled,
+            PingpongPaymentStatus::Init
+            | PingpongPaymentStatus::Processing
+            | PingpongPaymentStatus::Unknown => EventType::PaymentIntentProcessing,
+        },
+        PingpongNotificationKind::Capture(n) => match n.status {
+            PingpongOperationStatus::Success => EventType::PaymentIntentCaptureSuccess,
+            PingpongOperationStatus::Failed => EventType::PaymentIntentCaptureFailure,
+            PingpongOperationStatus::Processing | PingpongOperationStatus::Unknown => {
+                EventType::PaymentIntentProcessing
+            }
+        },
+        PingpongNotificationKind::Void(n) => match n.status {
+            PingpongOperationStatus::Success => EventType::PaymentIntentCancelled,
+            PingpongOperationStatus::Failed => EventType::PaymentIntentCancelFailure,
+            PingpongOperationStatus::Processing | PingpongOperationStatus::Unknown => {
+                EventType::PaymentIntentProcessing
+            }
+        },
+        PingpongNotificationKind::Refund(n) => match n.status {
+            PingpongOperationStatus::Success => EventType::RefundSuccess,
+            PingpongOperationStatus::Failed => EventType::RefundFailure,
+            PingpongOperationStatus::Processing | PingpongOperationStatus::Unknown => {
+                EventType::RefundProcessing
+            }
+        },
+    }
+}
+
+/// Verify a notification's `sign` against the webhook secret (the signing salt).
+///
+/// Same algorithm as every API response: skip `sign`, skip null/blank values,
+/// ASCII-sort keys, join `k=v` with `&`, prefix the salt, SHA-256, uppercase
+/// hex. The docs say both sides uppercase; the comparison here is
+/// case-insensitive and constant-time over the hex digests, so a
+/// lowercase-hex sender still verifies.
+pub(crate) fn verify_webhook_source(
+    request: &RequestDetails,
+    connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+) -> Result<bool, error_stack::Report<WebhookError>> {
+    let secrets = connector_webhook_secret
+        .ok_or_else(|| error_stack::report!(WebhookError::WebhookVerificationSecretNotFound))?;
+
+    let envelope: serde_json::Value = serde_json::from_slice(&request.body)
+        .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+    let fields = envelope
+        .as_object()
+        .ok_or(WebhookError::WebhookBodyDecodingFailed)?;
+    let received_sign = fields
+        .get("sign")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(WebhookError::WebhookSignatureNotFound)?;
+
+    let salt = String::from_utf8(secrets.secret.clone()).map_err(|_| {
+        error_stack::report!(WebhookError::WebhookVerificationSecretInvalid)
+            .attach_printable("PingPong webhook secret must be UTF-8 (the signing salt)")
+    })?;
+
+    let expected = envelope_signature(fields, &salt)
+        .change_context(WebhookError::WebhookSourceVerificationFailed)?;
+
+    Ok(constant_time_hex_eq(&expected, received_sign))
+}

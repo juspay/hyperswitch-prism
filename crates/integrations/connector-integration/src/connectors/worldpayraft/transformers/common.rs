@@ -111,6 +111,7 @@ pub enum WorldpayraftAuthorizationType {
 pub struct WorldpayraftAuthType {
     pub license: Secret<String>,
     pub merchant_id: Secret<String>,
+    pub stp_data: WorldpayraftStpData,
 }
 
 impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
@@ -121,11 +122,21 @@ impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
             ConnectorSpecificConfig::Worldpayraft {
                 license,
                 merchant_id,
+                stp_bank_id,
+                stp_terminal_id,
                 ..
-            } => Ok(Self {
-                license: license.to_owned(),
-                merchant_id: merchant_id.to_owned(),
-            }),
+            } => {
+                let stp_bank_id = stp_bank_id.as_ref().ok_or_else(missing_field_err("stp_bank_id"))?;
+                let stp_terminal_id = stp_terminal_id.as_ref().ok_or_else(missing_field_err("stp_terminal_id"))?;
+                Ok(Self {
+                    license: license.to_owned(),
+                    merchant_id: merchant_id.to_owned(),
+                    stp_data: WorldpayraftStpData {
+                        stp_bank_id: stp_bank_id.clone(),
+                        stp_terminal_id: stp_terminal_id.clone(),
+                    },
+                })
+            },
             _ => Err(error_stack::report!(
                 errors::IntegrationError::FailedToObtainAuthType {
                     context: errors::IntegrationErrorContext {
@@ -138,6 +149,14 @@ impl TryFrom<&ConnectorSpecificConfig> for WorldpayraftAuthType {
             )),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WorldpayraftStpData {
+    #[serde(rename = "STPBankId")]
+    pub stp_bank_id: Secret<String>,
+    #[serde(rename = "STPTerminalId")]
+    pub stp_terminal_id: Secret<String>,
 }
 
 // =============================================================================
@@ -834,39 +853,53 @@ impl WorldpayraftConnectorMetadata {
     }
 
     pub(super) fn from_authorize_response<T: PaymentMethodDataTypes>(
-        request: &PaymentsAuthorizeData<T>,
+        request: &WorldpayraftAuthorizationData<'_, T>,
         brand_data: &WorldpayraftBrandSpecificData,
         trace: Option<&WorldpayraftResponseTraceNumbers>,
     ) -> Self {
-        let mut metadata =
-            Self::try_from(request.connector_feature_data.as_ref()).unwrap_or_default();
-        let wallet = match &request.payment_method_data {
+        let mut metadata = Self::try_from(request.connector_feature_data).unwrap_or_default();
+        let wallet = match request.payment_method_data {
             PaymentMethodData::Wallet(wallet) => WorldpayraftWalletData::try_from(wallet).ok(),
             _ => None,
         };
-        let network = WorldpayraftCardNetwork::from(&request.payment_method_data).0;
-        let kind = WorldpayraftPaymentKind::for_authorize(
-            request,
-            request.is_stored_credential.unwrap_or(false),
-        );
-        let pos = if let Some(wallet) = &wallet {
-            WorldpayraftPosData::for_wallet(wallet)
-        } else if is_debit_card(&request.payment_method_data) {
-            WorldpayraftPosData::for_debit(request.is_auto_capture())
+        let network = WorldpayraftCardNetwork::from(request.payment_method_data).0;
+        let kind = request.kind;
+        let mut pos = if let Some(wallet) = &wallet {
+            if kind == WorldpayraftPaymentKind::InitialStoredCredential {
+                WorldpayraftPosData::for_initial_wallet_cof(
+                    wallet,
+                    request.money.amount(),
+                    request.mit_category,
+                    kind,
+                )
+            } else {
+                WorldpayraftPosData::for_wallet(wallet)
+            }
+        } else if is_debit_card(request.payment_method_data) {
+            WorldpayraftPosData::for_debit(request.auto_capture)
         } else {
             WorldpayraftPosData::for_credit(
                 request.money.amount(),
                 network.as_ref(),
-                request.mit_category.as_ref(),
+                request.mit_category,
                 kind,
                 request.request_incremental_authorization == Some(true),
                 matches!(
-                    &request.payment_method_data,
+                    request.payment_method_data,
                     PaymentMethodData::NetworkToken(_)
                 ),
             )
         };
-        metadata.transaction_type = Some(if is_debit_card(&request.payment_method_data) {
+        if let PaymentMethodData::NetworkToken(token) = request.payment_method_data {
+            if kind != WorldpayraftPaymentKind::Mit {
+                pos.ecommerce_data = token.eci.as_ref().map(|eci| WorldpayraftEcommerceData {
+                    ecommerce_indicator: WorldpayraftEcommerceIndicator::Cryptogram(eci.clone()),
+                    three_ds_secure_program_protocol: None,
+                    three_ds_secure_directory_server_transaction_id: None,
+                });
+            }
+        }
+        metadata.transaction_type = Some(if is_debit_card(request.payment_method_data) {
             WorldpayraftTransactionType::Debit
         } else {
             WorldpayraftTransactionType::Credit
@@ -1085,6 +1118,8 @@ pub struct WorldpayraftCardAuthInner<T: PaymentMethodDataTypes> {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 #[derive(Debug, Serialize)]
@@ -1510,6 +1545,8 @@ pub struct WorldpayraftRefundInner {
     #[serde(rename = "APITransactionID")]
     pub api_transaction_id: String,
     pub local_date_time: String,
+    #[serde(rename = "STPData")]
+    pub stp_data: WorldpayraftStpData,
 }
 
 /// Outer wrapper for refund requests.

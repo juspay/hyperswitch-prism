@@ -213,10 +213,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + serde
             merchant_code: auth.merchant_code,
             submit: requests::WorldpayxmlPayoutSubmit {
                 order: requests::WorldpayxmlPayoutOrder {
-                    order_code: router_data
-                        .resource_common_data
-                        .connector_request_reference_id
-                        .clone(),
+                    order_code: crate::utils::get_payout_reference_id(
+                        request.merchant_payout_id.as_deref(),
+                        &router_data
+                            .resource_common_data
+                            .connector_request_reference_id,
+                    )
+                    .to_owned(),
                     description: router_data
                         .resource_common_data
                         .description
@@ -321,10 +324,13 @@ impl TryFrom<&RouterDataV2<PayoutGet, PayoutFlowData, PayoutGetRequest, PayoutGe
             .connector_payout_id
             .clone()
             .unwrap_or_else(|| {
-                router_data
-                    .resource_common_data
-                    .connector_request_reference_id
-                    .clone()
+                crate::utils::get_payout_reference_id(
+                    router_data.request.merchant_payout_id.as_deref(),
+                    &router_data
+                        .resource_common_data
+                        .connector_request_reference_id,
+                )
+                .to_owned()
             });
 
         Ok(Self {

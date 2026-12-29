@@ -44,3 +44,6 @@ pub use checkout::CheckoutPayouts;
 
 pub mod paysafe;
 pub use self::paysafe::PaysafePayouts;
+
+pub mod eron;
+pub use self::eron::EronPayouts;

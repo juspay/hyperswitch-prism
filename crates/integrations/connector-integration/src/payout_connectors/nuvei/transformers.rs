@@ -154,7 +154,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let time_stamp = NuveiAuthType::get_timestamp();
         let reference = match &data.resource_common_data.connector_request_reference_id {
             reference if !reference.trim().is_empty() => Ok(reference),
-            _ => Err(missing("merchant_payout_id")),
+            _ => Err(missing("merchant_request_id")),
         }?;
         let user_token_id = request
             .customer

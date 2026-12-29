@@ -401,6 +401,7 @@ impl PayoutFlowStatusRules for connector_flow::PayoutTransfer {
         PayoutStatus::Failure,
         PayoutStatus::Reversed,
         PayoutStatus::Ineligible,
+        PayoutStatus::ManualReview,
     ];
 }
 
@@ -422,6 +423,7 @@ impl PayoutFlowStatusRules for connector_flow::PayoutGet {
         PayoutStatus::RequiresPayoutMethodData,
         PayoutStatus::RequiresFulfillment,
         PayoutStatus::RequiresVendorAccountCreation,
+        PayoutStatus::ManualReview,
     ];
 }
 

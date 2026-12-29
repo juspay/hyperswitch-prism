@@ -1421,6 +1421,7 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::Bizum
             | common_enums::PaymentMethodType::ClassicReward
             | common_enums::PaymentMethodType::Dana
+            | common_enums::PaymentMethodType::LinePay
             | common_enums::PaymentMethodType::DirectCarrierBilling
             | common_enums::PaymentMethodType::Efecty
             | common_enums::PaymentMethodType::Eft
@@ -1501,6 +1502,10 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::EaseBuzz
             | common_enums::PaymentMethodType::Skrill
             | common_enums::PaymentMethodType::Neteller
+            | common_enums::PaymentMethodType::Paypay
+            | common_enums::PaymentMethodType::Naverpay
+            | common_enums::PaymentMethodType::TruemoneyWallet
+            | common_enums::PaymentMethodType::RabbitLinePay
             | common_enums::PaymentMethodType::Paysera
             | common_enums::PaymentMethodType::Tamara
             | common_enums::PaymentMethodType::Netbanking
@@ -1510,7 +1515,8 @@ impl TryFrom<common_enums::PaymentMethodType> for StripePaymentMethodType {
             | common_enums::PaymentMethodType::Boost
             | common_enums::PaymentMethodType::AliPayPlus
             | common_enums::PaymentMethodType::QwikcilverWallet
-            | common_enums::PaymentMethodType::Ted => Err(IntegrationError::NotImplemented(
+            | common_enums::PaymentMethodType::Ted
+            | common_enums::PaymentMethodType::Tes => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),
             )
@@ -1800,6 +1806,7 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::AliPayQr(_)
         | WalletData::BluecodeRedirect {}
         | WalletData::AliPayHkRedirect(_)
+        | WalletData::AliPayHkQr(_)
         | WalletData::MomoRedirect(_)
         | WalletData::KakaoPayRedirect(_)
         | WalletData::GoPayRedirect(_)
@@ -1807,6 +1814,7 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::ApplePayRedirect(_)
         | WalletData::ApplePayThirdPartySdk(_)
         | WalletData::DanaRedirect {}
+        | WalletData::LinePayRedirect {}
         | WalletData::GrabpayRedirect {}
         | WalletData::GooglePayRedirect(_)
         | WalletData::GooglePayThirdPartySdk(_)
@@ -1837,7 +1845,13 @@ fn get_stripe_payment_method_type_from_wallet_data(
         | WalletData::PayhereRedirect {}
         | WalletData::QwikcilverWalletDirect(_)
         | WalletData::Skrill(_)
-        | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+        | WalletData::Neteller(_)
+        | WalletData::PaypayRedirect(_)
+        | WalletData::NaverpayRedirect(_)
+        | WalletData::TruemoneyWalletRedirect(_)
+        | WalletData::TruemoneyWalletQr(_)
+        | WalletData::RabbitLinePayRedirect(_)
+        | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
             get_unimplemented_payment_method_error_message("stripe"),
             Default::default(),
         )),
@@ -2201,6 +2215,7 @@ fn create_stripe_payment_method<
         | PaymentMethodData::OpenBanking(_)
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::NetworkToken(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
             Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
@@ -2236,6 +2251,7 @@ fn get_stripe_card_network(card_network: common_enums::CardNetwork) -> Option<St
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }
@@ -2623,6 +2639,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             WalletData::AliPayQr(_)
             | WalletData::BluecodeRedirect {}
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::MomoRedirect(_)
             | WalletData::KakaoPayRedirect(_)
             | WalletData::GoPayRedirect(_)
@@ -2630,6 +2647,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::ApplePayRedirect(_)
             | WalletData::ApplePayThirdPartySdk(_)
             | WalletData::DanaRedirect {}
+            | WalletData::LinePayRedirect {}
             | WalletData::GrabpayRedirect {}
             | WalletData::GooglePayRedirect(_)
             | WalletData::GooglePayThirdPartySdk(_)
@@ -2660,7 +2678,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
                 Default::default(),
             )
@@ -7038,6 +7062,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
                     get_unimplemented_payment_method_error_message("stripe"),
@@ -7485,6 +7510,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                         | PaymentMethodData::OpenBanking(_)
                         | PaymentMethodData::PaymentMethodToken(_)
                         | PaymentMethodData::NetworkToken(_)
+                        | PaymentMethodData::WalletProxy(_)
                         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
                             _,
                         )

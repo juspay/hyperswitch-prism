@@ -7,6 +7,14 @@ import type { ScenarioId } from "../../scenarios/catalog.js";
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
   exclude: {
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
+      reason:
+        "No sandbox card has been validated for frictionless 3DS on this connector.",
+    },
+    "webhooks/payments/payment-status-update": {
+      reason:
+        "No signed sandbox payment webhook replay profile has been validated for this connector.",
+    },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox refusal trigger and processor error code are configured." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "TSYS Transit maps the statement descriptor to a single charge descriptor and has no separate suffix mapping for this journey." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },
@@ -68,11 +76,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       reason:
         "Sandbox certification for this connector is deferred to its follow-up coverage change.",
     },
-    "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-create-then-confirm":
-      {
-        reason:
-          "Sandbox certification for this connector is deferred to its follow-up coverage change.",
-      },
     "payments/01-create-confirm/card/one-time/no3ds/manual-capture-create-confirm":
       {
         reason:
@@ -95,7 +98,8 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       },
   },
   card: {
-    card_number: "4012000098765439",
+    // Visa sandbox fixture from https://docs.number.tech/documentation/testing/global-payments-testing
+    card_number: "4012881888818888",
     card_exp_month: "12",
     card_exp_year: "28",
     card_holder_name: "Test Customer",

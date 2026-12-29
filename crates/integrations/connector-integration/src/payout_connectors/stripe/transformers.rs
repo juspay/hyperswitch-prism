@@ -833,6 +833,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PayoutMethodData::Bank(Bank::Sepa(_)) => Err(unsupported_enroll_rail("SEPA")),
             PayoutMethodData::Bank(Bank::Ted(_)) => Err(unsupported_enroll_rail("TED")),
             PayoutMethodData::Bank(Bank::Pix(_)) => Err(unsupported_enroll_rail("Pix")),
+            PayoutMethodData::Bank(Bank::Tes(_)) => Err(unsupported_enroll_rail("Tes")),
             PayoutMethodData::Bank(Bank::PixKey(_)) => Err(unsupported_enroll_rail("Pix key")),
             PayoutMethodData::Bank(Bank::PixEmv(_)) => Err(unsupported_enroll_rail("Pix EMV")),
             PayoutMethodData::Bank(Bank::OpenBanking(_)) => {

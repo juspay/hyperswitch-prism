@@ -129,8 +129,8 @@
         "error": "Invalid data format: connector_config.key_index. revPAY sends Key_Index as Int(3)"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "error",
+        "error": "Invalid data format: connector_config.key_index. revPAY sends Key_Index as Int(3)"
       },
       "EVoucher": {
         "status": "error",

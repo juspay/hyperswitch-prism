@@ -129,8 +129,8 @@
         "error": "Selected payment method through Payhound is not supported by Payhound. payhound: Payhound is a hosted crypto invoice gateway and accepts only PaymentMethodData::Crypto; it has no card, wallet or bank rails"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Selected payment method through Payhound is not supported by Payhound. payhound: Payhound is a hosted crypto invoice gateway and accepts only PaymentMethodData::Crypto; it has no card, wallet or bank rails"
       },
       "EVoucher": {
         "status": "not_supported",

@@ -437,8 +437,8 @@
         "error": "Payment method BankTransfer(DanamonVaBankTransfer) is not supported by authorizedotnet"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method RealTimePayment(DuitNow) is not supported by authorizedotnet"
       },
       "EVoucher": {
         "status": "not_supported",

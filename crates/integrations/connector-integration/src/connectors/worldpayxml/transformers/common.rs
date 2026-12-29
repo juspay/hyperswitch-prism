@@ -103,7 +103,38 @@ enum WorldpayXmlPaymentMethodCode {
 }
 
 impl WorldpayXmlPaymentMethodCode {
-    /// The scheme code supplies the network; BIN attributes come from `<cardBin>`.
+    /// Only the Visa and Mastercard credit/debit codes name the card type; it is the fallback for
+    /// replies without `<cardBin>`, which Worldpay returns only with extended BIN data enabled.
+    fn card_type(self) -> Option<common_enums::CardType> {
+        match self {
+            Self::VisaCredit
+            | Self::VisaCommercialCredit
+            | Self::EcmcCredit
+            | Self::EcmcCommercialCredit => Some(common_enums::CardType::Credit),
+            Self::VisaDebit
+            | Self::VisaCommercialDebit
+            | Self::EcmcDebit
+            | Self::EcmcCommercialDebit => Some(common_enums::CardType::Debit),
+            Self::AnyCard
+            | Self::Amex
+            | Self::Visa
+            | Self::Ecmc
+            | Self::AirPlus
+            | Self::Aurore
+            | Self::CarteBancaire
+            | Self::Diners
+            | Self::Discover
+            | Self::EftposAu
+            | Self::GeCapital
+            | Self::Maestro
+            | Self::Jcb
+            | Self::Uatp
+            | Self::UnionPay
+            | Self::VisaElectron => None,
+        }
+    }
+
+    /// The scheme code supplies the network; the other BIN attributes come from `<cardBin>`.
     fn card_network(self) -> Option<common_enums::CardNetwork> {
         match self {
             Self::Amex => Some(common_enums::CardNetwork::AmericanExpress),
@@ -173,7 +204,13 @@ pub(in crate::connectors::worldpayxml) fn get_worldpayxml_connector_response(
     let card_class = card_bin
         .and_then(|card_bin| card_bin.card_class.as_deref())
         .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlCardClass>);
-    let card_type = card_class.map(WorldpayXmlCardClass::as_card_type);
+    let payment_method_code = payment
+        .payment_method
+        .as_deref()
+        .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>);
+    let card_type = card_class
+        .map(WorldpayXmlCardClass::as_card_type)
+        .or_else(|| payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_type));
     let funding_source = card_class.map(WorldpayXmlCardClass::as_funding_source);
     let card_segment_type = card_bin
         .and_then(|card_bin| card_bin.product_type.as_deref())
@@ -211,11 +248,8 @@ pub(in crate::connectors::worldpayxml) fn get_worldpayxml_connector_response(
             }
         }
         _ => {
-            let processor_card_network = payment
-                .payment_method
-                .as_deref()
-                .and_then(utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>)
-                .and_then(WorldpayXmlPaymentMethodCode::card_network);
+            let processor_card_network =
+                payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_network);
 
             AdditionalPaymentMethodConnectorResponse::Card {
                 authentication_data: None,
@@ -373,7 +407,7 @@ pub(super) fn get_worldpayxml_info_3d_secure(
 pub(super) fn get_worldpayxml_payment_method<T>(
     payment_method_data: &PaymentMethodData<T>,
     card: &Card<T>,
-    billing_address: Option<&requests::WorldpayxmlBillingAddress>,
+    resource_common_data: &PaymentFlowData,
 ) -> Result<requests::WorldpayxmlPaymentMethod, Report<IntegrationError>>
 where
     T: PaymentMethodDataTypes,
@@ -382,12 +416,9 @@ where
         PaymentMethodData::Card(_) => {
             let formatted_year = utils::pad_expiry_year_to_four_digits(&card.card_exp_year);
 
-            let card_holder_name = utils::build_card_holder_name(
-                &card.card_holder_name,
-                billing_address.and_then(|b| b.address.first_name.clone()),
-                billing_address.and_then(|b| b.address.last_name.clone()),
-            )
-            .map(utils::normalize_cardholder_name);
+            let card_holder_name = resource_common_data
+                .get_card_holder_name(card.card_holder_name.as_ref())
+                .map(utils::normalize_cardholder_name)?;
 
             let card_data = requests::WorldpayxmlCard {
                 card_number: Secret::new(card.card_number.peek().to_string()),
@@ -397,7 +428,7 @@ where
                         year: formatted_year,
                     },
                 },
-                card_holder_name,
+                card_holder_name: Some(card_holder_name),
                 cvc: Some(card.card_cvc.clone()),
             };
 
@@ -445,7 +476,12 @@ pub(super) fn get_worldpayxml_wallet_payment_method(
                 Some(decrypt_data) => Ok(requests::WorldpayxmlPaymentMethod::EmvcoToken(
                     requests::WorldpayxmlEmvcoTokenData {
                         token_type: requests::WorldpayxmlEmvcoTokenType::Applepay,
-                        token_number: decrypt_data.application_primary_account_number.clone(),
+                        token_number: Secret::new(
+                            decrypt_data
+                                .application_primary_account_number
+                                .peek()
+                                .to_string(),
+                        ),
                         expiry_date: requests::WorldpayxmlExpiryDate {
                             date: requests::WorldpayxmlDate {
                                 month: decrypt_data.get_expiry_month(),
@@ -537,7 +573,12 @@ pub(super) fn get_worldpayxml_wallet_payment_method(
                     Some(cryptogram) => Ok(requests::WorldpayxmlPaymentMethod::EmvcoToken(
                         requests::WorldpayxmlEmvcoTokenData {
                             token_type: requests::WorldpayxmlEmvcoTokenType::Googlepay,
-                            token_number: decrypt_data.application_primary_account_number.clone(),
+                            token_number: Secret::new(
+                                decrypt_data
+                                    .application_primary_account_number
+                                    .peek()
+                                    .to_string(),
+                            ),
                             expiry_date,
                             card_holder_name: customer_name.clone(),
                             cryptogram: Some(cryptogram.clone()),
@@ -585,6 +626,35 @@ pub(super) fn get_worldpayxml_wallet_payment_method(
         }
         .into()),
     }
+}
+
+/// Builds the `EMVCO_TOKEN-SSL` element for a vault-held Apple Pay / Google Pay. Every value is a
+/// vault placeholder (in element text or the expiry date attributes) that the vault proxy fills
+/// with the DPAN, expiry (MM, YYYY), cryptogram and ECI before the request reaches Worldpay.
+/// `eciIndicator` is sent only when the payment carries an ECI token.
+pub(crate) fn get_worldpayxml_wallet_proxy_payment_method(
+    wallet_proxy: &WalletProxyData,
+) -> requests::WorldpayxmlPaymentMethod {
+    requests::WorldpayxmlPaymentMethod::EmvcoToken(requests::WorldpayxmlEmvcoTokenData {
+        token_type: match wallet_proxy {
+            WalletProxyData::ApplePay(_) => requests::WorldpayxmlEmvcoTokenType::Applepay,
+            WalletProxyData::GooglePay(_) => requests::WorldpayxmlEmvcoTokenType::Googlepay,
+        },
+        token_number: wallet_proxy
+            .get_application_primary_account_number()
+            .clone(),
+        expiry_date: requests::WorldpayxmlExpiryDate {
+            date: requests::WorldpayxmlDate {
+                month: wallet_proxy.get_expiry_month().clone(),
+                year: wallet_proxy.get_expiry_year().clone(),
+            },
+        },
+        card_holder_name: None,
+        cryptogram: Some(wallet_proxy.get_cryptogram().clone()),
+        eci_indicator: wallet_proxy
+            .get_eci_indicator()
+            .map(|eci| eci.peek().clone()),
+    })
 }
 
 /// Number of decimal places Worldpay expects for the order currency.
@@ -757,11 +827,10 @@ pub(crate) fn handle_pre_authenticate_response<
 
     let bin = match &data.request.payment_method_data {
         Some(PaymentMethodData::Card(card)) => {
-            let _card_holder_name = card
-                .card_holder_name
-                .clone()
-                .or_else(|| data.resource_common_data.get_optional_billing_full_name())
-                .ok_or(utils::response_handling_fail(
+            let _card_holder_name = data
+                .resource_common_data
+                .get_card_holder_name(card.card_holder_name.as_ref())
+                .change_context(utils::response_handling_fail(
                     res.status_code,
                     "worldpayxml: card_holder_name or billing full name is required for device data collection.",
                 ))?;

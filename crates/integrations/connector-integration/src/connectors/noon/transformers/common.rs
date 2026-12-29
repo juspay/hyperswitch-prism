@@ -403,6 +403,7 @@ pub(crate) fn build_noon_payment_data<
             WalletData::AliPayQr(_)
             | WalletData::AliPayRedirect(_)
             | WalletData::AliPayHkRedirect(_)
+            | WalletData::AliPayHkQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::MomoRedirect(_)
             | WalletData::KakaoPayRedirect(_)
@@ -411,6 +412,7 @@ pub(crate) fn build_noon_payment_data<
             | WalletData::ApplePayRedirect(_)
             | WalletData::ApplePayThirdPartySdk(_)
             | WalletData::DanaRedirect {}
+            | WalletData::LinePayRedirect {}
             | WalletData::GrabpayRedirect {}
             | WalletData::GooglePayRedirect(_)
             | WalletData::GooglePayThirdPartySdk(_)
@@ -446,7 +448,13 @@ pub(crate) fn build_noon_payment_data<
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(noon_payment_method_not_supported(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),
             )),
         },
@@ -468,6 +476,7 @@ pub(crate) fn build_noon_payment_data<
         | PaymentMethodData::PaymentMethodToken(_)
         | PaymentMethodData::NetworkToken(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
             Err(noon_payment_method_not_supported(
                 PaymentMethodDataType::from(payment_method_data.clone()),

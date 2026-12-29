@@ -48,9 +48,10 @@
 
 use std::collections::HashSet;
 
+use domain_types::connector_types::ConnectorEnum;
 use serde::Serialize;
 
-use crate::config::max_iterations;
+use crate::config::{connector_flow_overrides, max_iterations};
 use crate::error_parsing::{
     is_not_implemented, is_not_supported, parse_missing_field, parse_missing_field_alt,
 };
@@ -99,6 +100,7 @@ enum ErrorAction {
 /// # Returns
 /// A FlowResult containing the final status and any collected data
 pub(crate) fn run_probe<Req, F>(
+    connector: &ConnectorEnum,
     flow_name: &str,
     mut req: Req,
     mut call: F,
@@ -115,11 +117,14 @@ where
 {
     let mut required_fields: Vec<String> = Vec::new();
     let mut seen_fields: HashSet<String> = HashSet::new();
+    let preset_fields: Vec<_> = connector_flow_overrides(connector, flow_name)
+        .map(|overrides| overrides.keys().cloned().collect())
+        .unwrap_or_default();
 
     for _iteration in 0..max_iterations() {
         match attempt_probe(flow_name, &req, &mut call) {
             ProbeAttemptResult::Success(connector_req) => {
-                return handle_success(req, *connector_req, required_fields);
+                return handle_success(req, *connector_req, required_fields, &preset_fields);
             }
             ProbeAttemptResult::NotImplemented => {
                 return handle_not_implemented(required_fields);
@@ -182,17 +187,18 @@ fn handle_success<Req: Serialize>(
     req: Req,
     connector_req: common_utils::request::Request,
     required_fields: Vec<String>,
+    preset_fields: &[String],
 ) -> FlowResult {
     let proto_json = serde_json::to_value(&req)
         .ok()
         .map(|v| convert_rust_to_proto_json(&v))
         .map(|v| {
             let mut cleaned = clean_proto_request(&v);
-            // Connector-returned metadata is normally omitted from examples, but
-            // omitting a discovered required input makes the example unusable.
+            // Preserve metadata supplied by explicit flow presets or required-field discovery.
             for key in crate::json_utils::PROBE_INTERNAL_KEYS {
                 let required = required_fields
                     .iter()
+                    .chain(preset_fields)
                     .any(|field| field.as_str() == *key || field.starts_with(&format!("{key}.")));
                 if required {
                     if let Some(value) = v.get(*key).filter(|value| !value.is_null()) {

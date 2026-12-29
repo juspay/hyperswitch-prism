@@ -17,7 +17,7 @@ use domain_types::{
         AuthenticatorConnectorEnum, ConnectorEnum, FrmConnectorEnum, PayoutConnectorEnum,
         SurchargeConnectorEnum,
     },
-    types::{Connectors, ConnectorsPatch, ProxyConfig, ProxyConfigPatch},
+    types::{Connectors, ProxyConfig},
 };
 
 use crate::{
@@ -32,7 +32,13 @@ pub struct Config {
     pub metrics: MetricsServer,
     /// Logging configuration, including request-level log field overrides.
     pub log: Log,
+    #[patch(ignore)]
     pub proxy: ProxyConfig,
+    /// Dependency health settings are loaded at startup.
+    #[serde(default)]
+    #[patch(ignore)]
+    pub health: HealthConfig,
+    #[patch(ignore)]
     pub connectors: Connectors,
     /// Requests must not change audit payloads or publication settings.
     #[serde(default)]
@@ -49,10 +55,12 @@ pub struct Config {
     #[patch(ignore)]
     pub connector_response_masking: ConnectorResponseMaskingConfig,
     #[serde(default)]
+    #[patch(ignore)]
     pub test: TestConfig,
     #[serde(default)]
     pub api_tags: ApiTagConfig,
     #[serde(default)]
+    #[patch(ignore)]
     pub webhook_source_verification_call: WebhookSourceVerificationCall,
     #[serde(default)]
     pub connector_request_kafka: ConnectorRequestKafkaConfig,
@@ -93,6 +101,21 @@ pub struct Config {
     #[serde(default)]
     #[patch(ignore)]
     pub deja: crate::deja_config::DejaConfig,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HealthConfig {
+    /// HTTPS destination for the proxy egress probe.
+    pub proxy_probe_url: String,
+}
+
+impl Default for HealthConfig {
+    fn default() -> Self {
+        Self {
+            proxy_probe_url: "https://api.stripe.com/healthcheck".to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Debug, Default, Serialize, PartialEq, config_patch_derive::Patch)]

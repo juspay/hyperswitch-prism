@@ -1,7 +1,16 @@
-use crate::{connectors::fiserv::FiservRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::{
+        fiserv::FiservRouterData, fiservcommercehub::transformers::FISERV_VAULT_ECI_MODIFIER,
+    },
+    types::ResponseRouterData,
+};
 use common_enums::enums;
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    request::{
+        ProxyEncoding, ProxyMessagePart, ProxySerializeFormat, ProxySignEncoding, ProxySignScheme,
+        ProxyTransformInstruction, ProxyTransformation,
+    },
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use domain_types::{
@@ -12,7 +21,9 @@ use domain_types::{
         RefundsResponseData, ResponseId,
     },
     errors::{ConnectorError, IntegrationError},
-    payment_method_data::{PaymentMethodData, PaymentMethodDataTypes, RawCardNumber},
+    payment_method_data::{
+        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletProxyData,
+    },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
     utils,
@@ -165,6 +176,98 @@ pub enum Source<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'sta
         signature: Secret<String>,
         version: String,
     },
+    /// Apple Pay / Google Pay decrypted outside Fiserv, with the card data sent in the clear
+    /// (no `encryptionData`).
+    DecryptedWallet(DecryptedWalletDetails),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecryptedWalletDetails {
+    card: DecryptedWalletCardData,
+    /// The wallet's online payment cryptogram.
+    cavv: Secret<String>,
+    wallet_type: FiservDecryptedWalletType,
+    account_type: FiservWalletAccountType,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecryptedWalletCardData {
+    card_data: Secret<String>,
+    expiration_month: Secret<String>,
+    expiration_year: Secret<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FiservDecryptedWalletType {
+    ApplePay,
+    GooglePay,
+}
+
+/// Apple Pay and Google Pay network tokens are device PANs, never the funding card number.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FiservWalletAccountType {
+    Dpan,
+}
+
+/// A vault-held wallet: the DPAN, expiry and cryptogram are vault placeholders, filled in by the
+/// vault before the request reaches Fiserv. The vault holds the expiry as MM and YYYY, as Fiserv
+/// expects. The Apple Pay transaction identifier is not sent: Fiserv takes it only in the
+/// encrypted Apple Pay source (`header.transactionId`), and `DecryptedWallet.xid` is a 3-D Secure
+/// XID of at most 40 characters, which rejects Apple's 64-character identifier.
+impl From<&WalletProxyData> for DecryptedWalletDetails {
+    fn from(wallet_proxy: &WalletProxyData) -> Self {
+        Self {
+            card: DecryptedWalletCardData {
+                card_data: wallet_proxy
+                    .get_application_primary_account_number()
+                    .clone(),
+                expiration_month: wallet_proxy.get_expiry_month().clone(),
+                expiration_year: wallet_proxy.get_expiry_year().clone(),
+            },
+            cavv: wallet_proxy.get_cryptogram().clone(),
+            wallet_type: match wallet_proxy {
+                WalletProxyData::ApplePay(_) => FiservDecryptedWalletType::ApplePay,
+                WalletProxyData::GooglePay(_) => FiservDecryptedWalletType::GooglePay,
+            },
+            account_type: FiservWalletAccountType::Dpan,
+        }
+    }
+}
+
+/// Steps the Hyperswitch vault proxy runs on a vault request. The vault fills the body after it is
+/// built here, so the proxy signs the body it sends with Fiserv's message (see
+/// `Fiserv::generate_authorization_signature`), and the request is built without `Authorization`.
+pub(super) fn vault_proxy_transformation<T: PaymentMethodDataTypes>(
+    connector_config: &ConnectorSpecificConfig,
+) -> Result<Option<ProxyTransformation>, error_stack::Report<IntegrationError>> {
+    T::IS_VAULT_TOKEN
+        .then(|| -> Result<_, error_stack::Report<IntegrationError>> {
+            let auth = FiservAuthType::try_from(connector_config)?;
+            Ok(ProxyTransformation {
+                steps: vec![
+                    ProxyTransformInstruction::Serialize {
+                        format: ProxySerializeFormat::Json,
+                    },
+                    ProxyTransformInstruction::Sign {
+                        message: vec![
+                            ProxyMessagePart::Header(super::headers::API_KEY.to_owned()),
+                            ProxyMessagePart::Header(super::headers::CLIENT_REQUEST_ID.to_owned()),
+                            ProxyMessagePart::Header(super::headers::TIMESTAMP.to_owned()),
+                            ProxyMessagePart::Body,
+                        ],
+                        scheme: ProxySignScheme::HmacSha256,
+                        key: auth.api_secret,
+                        encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
+                        header: super::headers::AUTHORIZATION.to_owned(),
+                    },
+                ],
+            })
+        })
+        .transpose()
 }
 
 #[derive(Debug, Serialize)]
@@ -190,7 +293,7 @@ pub struct GooglePayToken {
 #[serde(rename_all = "camelCase")]
 pub struct TransactionInteraction {
     pub origin: TransactionInteractionOrigin,
-    pub eci_indicator: TransactionInteractionEciIndicator,
+    pub eci_indicator: Option<TransactionInteractionEciIndicator>,
     pub pos_condition_code: TransactionInteractionPosConditionCode,
 }
 
@@ -206,6 +309,10 @@ pub enum TransactionInteractionOrigin {
 pub enum TransactionInteractionEciIndicator {
     #[default]
     ChannelEncrypted,
+    /// A vault-held wallet's ECI placeholder; the vault proxy fills it with Fiserv's value for
+    /// the ECI it holds.
+    #[serde(untagged)]
+    VaultMapped(Secret<String>),
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -306,6 +413,23 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             terminal_id: auth.terminal_id,
         };
 
+        let transaction_details = TransactionDetails {
+            capture_flag: Some(matches!(
+                item.router_data.request.capture_method,
+                Some(enums::CaptureMethod::Automatic)
+                    | Some(enums::CaptureMethod::SequentialAutomatic)
+                    | None
+            )),
+            reversal_reason_code: None,
+            merchant_transaction_id: Some(
+                item.router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+                    .clone(),
+            ),
+            operation_type: None,
+        };
+
         let checkout_charges_request = match item.router_data.request.payment_method_data.clone() {
             PaymentMethodData::Card(ref ccard) => {
                 Ok(FiservCheckoutChargesRequest::Charges(
@@ -318,28 +442,35 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 security_code: Some(ccard.card_cvc.clone()),
                             },
                         },
-                        transaction_details: TransactionDetails {
-                            capture_flag: Some(matches!(
-                                item.router_data.request.capture_method,
-                                Some(enums::CaptureMethod::Automatic)
-                                    | Some(enums::CaptureMethod::SequentialAutomatic)
-                                    | None
-                            )),
-                            reversal_reason_code: None,
-                            merchant_transaction_id: Some(
-                                item.router_data
-                                    .resource_common_data
-                                    .connector_request_reference_id
-                                    .clone(),
-                            ),
-                            operation_type: None,
-                        },
+                        transaction_details,
                         transaction_interaction: Some(TransactionInteraction {
                             //Payment is being made in online mode, card not present
                             origin: TransactionInteractionOrigin::Ecom,
                             // transaction encryption such as SSL/TLS, but authentication was not performed
-                            eci_indicator: TransactionInteractionEciIndicator::ChannelEncrypted,
+                            eci_indicator: Some(
+                                TransactionInteractionEciIndicator::ChannelEncrypted,
+                            ),
                             //card not present in online transaction
+                            pos_condition_code:
+                                TransactionInteractionPosConditionCode::CardNotPresentEcom,
+                        }),
+                    },
+                ))
+            }
+            PaymentMethodData::WalletProxy(wallet_proxy) => {
+                Ok(FiservCheckoutChargesRequest::Charges(
+                    ChargesPaymentRequest {
+                        source: Source::DecryptedWallet(DecryptedWalletDetails::from(
+                            &wallet_proxy,
+                        )),
+                        transaction_details,
+                        transaction_interaction: Some(TransactionInteraction {
+                            origin: TransactionInteractionOrigin::Ecom,
+                            // The ECI is in the encrypted wallet payload, so only the vault has
+                            // it; the vault proxy writes Fiserv's value for it.
+                            eci_indicator: wallet_proxy
+                                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                                .map(TransactionInteractionEciIndicator::VaultMapped),
                             pos_condition_code:
                                 TransactionInteractionPosConditionCode::CardNotPresentEcom,
                         }),
@@ -646,5 +777,156 @@ impl<F, Req, Res> TryFrom<ResponseRouterData<FiservErrorResponse, Self>>
         });
 
         Ok(router_data_out)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic)]
+mod wallet_proxy_tests {
+    use domain_types::{
+        payment_method_data::{
+            DefaultPCIHolder, VaultTokenHolder, WalletProxyApplePay, WalletProxyData,
+            WalletProxyGooglePay,
+        },
+        router_data::ConnectorSpecificConfig,
+    };
+    use hyperswitch_masking::{PeekInterface, Secret};
+
+    use super::{
+        vault_proxy_transformation, DecryptedWalletDetails, ProxyEncoding, ProxyMessagePart,
+        ProxySerializeFormat, ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction,
+        Source, TransactionInteraction, TransactionInteractionEciIndicator,
+        TransactionInteractionOrigin, TransactionInteractionPosConditionCode,
+        FISERV_VAULT_ECI_MODIFIER,
+    };
+
+    fn vault_wallet_interaction_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
+        let interaction = TransactionInteraction {
+            origin: TransactionInteractionOrigin::Ecom,
+            eci_indicator: wallet_proxy
+                .get_eci_indicator_with_modifier(FISERV_VAULT_ECI_MODIFIER)
+                .map(TransactionInteractionEciIndicator::VaultMapped),
+            pos_condition_code: TransactionInteractionPosConditionCode::CardNotPresentEcom,
+        };
+        serde_json::to_value(&interaction).expect("serialize transaction interaction")
+    }
+
+    /// The vault proxy maps the ECI it holds through this exact placeholder.
+    #[test]
+    fn vault_wallet_eci_is_a_mapped_vault_placeholder() {
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
+        let expected = serde_json::json!({
+            "origin": "ECOM",
+            "eciIndicator": format!("{{{{$eci | {FISERV_VAULT_ECI_MODIFIER}}}}}"),
+            "posConditionCode": "CARD_NOT_PRESENT_ECOM"
+        });
+        assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
+    }
+
+    #[test]
+    fn vault_wallet_without_eci_still_sends_ecom_origin() {
+        let wallet_proxy =
+            WalletProxyData::ApplePay(WalletProxyApplePay::new(false, false, None, None, None));
+        let expected = serde_json::json!({
+            "origin": "ECOM",
+            "eciIndicator": null,
+            "posConditionCode": "CARD_NOT_PRESENT_ECOM"
+        });
+        assert_eq!(vault_wallet_interaction_json(&wallet_proxy), expected);
+    }
+
+    fn source_json(wallet_proxy: &WalletProxyData) -> serde_json::Value {
+        let source =
+            Source::<VaultTokenHolder>::DecryptedWallet(DecryptedWalletDetails::from(wallet_proxy));
+        serde_json::to_value(&source).expect("serialize decrypted wallet source")
+    }
+
+    /// The vault fills these exact placeholders, so the serialized source is the contract with
+    /// `/v2/proxy`.
+    #[test]
+    fn vault_apple_pay_is_a_plain_decrypted_wallet_source() {
+        let wallet_proxy = WalletProxyData::ApplePay(WalletProxyApplePay::new(
+            false,
+            false,
+            Some("38eabb9325370e4e9067faceb86b1dd64100d4615c90adc7142d529018e3f776".to_string()),
+            None,
+            None,
+        ));
+        let expected = serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "card": {
+                "cardData": "{{$application_primary_account_number}}",
+                "expirationMonth": "{{$expiry_month}}",
+                "expirationYear": "{{$expiry_year}}"
+            },
+            "cavv": "{{$cryptogram}}",
+            "walletType": "APPLE_PAY",
+            "accountType": "DPAN"
+        });
+        assert_eq!(source_json(&wallet_proxy), expected);
+    }
+
+    #[test]
+    fn vault_google_pay_sets_google_pay_wallet_type() {
+        let wallet_proxy =
+            WalletProxyData::GooglePay(WalletProxyGooglePay::new(true, true, None, None));
+        let expected = serde_json::json!({
+            "sourceType": "DecryptedWallet",
+            "card": {
+                "cardData": "{{$application_primary_account_number}}",
+                "expirationMonth": "{{$expiry_month}}",
+                "expirationYear": "{{$expiry_year}}"
+            },
+            "cavv": "{{$cryptogram}}",
+            "walletType": "GOOGLE_PAY",
+            "accountType": "DPAN"
+        });
+        assert_eq!(source_json(&wallet_proxy), expected);
+    }
+
+    fn fiserv_config() -> ConnectorSpecificConfig {
+        ConnectorSpecificConfig::Fiserv {
+            api_key: Secret::new("api-key".to_string()),
+            merchant_account: Secret::new("merchant".to_string()),
+            api_secret: Secret::new("api-secret".to_string()),
+            base_url: None,
+            terminal_id: None,
+        }
+    }
+
+    /// Fiserv rejects a signature over the placeholders, so through a vault the proxy signs the
+    /// body it sends, over Fiserv's message in Fiserv's order.
+    #[test]
+    fn vault_request_is_signed_by_the_proxy() {
+        let transformation = vault_proxy_transformation::<VaultTokenHolder>(&fiserv_config())
+            .expect("build transformation")
+            .expect("a vault request has proxy steps");
+        let [ProxyTransformInstruction::Serialize {
+            format: ProxySerializeFormat::Json,
+        }, ProxyTransformInstruction::Sign {
+            message,
+            scheme: ProxySignScheme::HmacSha256,
+            key,
+            encoding: ProxySignEncoding::Single(ProxyEncoding::Base64),
+            header,
+        }] = transformation.steps.as_slice()
+        else {
+            panic!("expected a JSON serialize step then an HMAC sign step: {transformation:?}");
+        };
+        assert!(matches!(
+            message.as_slice(),
+            [ProxyMessagePart::Header(api_key), ProxyMessagePart::Header(request_id), ProxyMessagePart::Header(timestamp), ProxyMessagePart::Body]
+                if api_key == "Api-Key" && request_id == "Client-Request-Id" && timestamp == "Timestamp"
+        ));
+        assert_eq!(key.peek(), "api-secret");
+        assert_eq!(header, "Authorization");
+    }
+
+    #[test]
+    fn direct_request_has_no_proxy_steps() {
+        let transformation = vault_proxy_transformation::<DefaultPCIHolder>(&fiserv_config())
+            .expect("build transformation");
+        assert!(transformation.is_none());
     }
 }

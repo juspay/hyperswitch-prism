@@ -166,6 +166,8 @@ pub struct TamaraPaymentsRequest {
     pub country_code: String,
     pub description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<TamaraLineItem>>,
     pub consumer: TamaraConsumer,
     pub merchant_url: TamaraMerchantUrl,
@@ -189,6 +191,15 @@ fn to_tamara_date(value: &str) -> String {
             format!("{day}-{month}-{year}")
         }
         _ => value.to_string(),
+    }
+}
+
+fn tamara_locale(locale: Option<&str>) -> Option<String> {
+    let normalized = locale?.trim().replace('-', "_").to_lowercase();
+    match normalized.split('_').next().unwrap_or_default() {
+        "ar" | "arabic" => Some("ar_SA".to_string()),
+        "en" | "english" => Some("en_US".to_string()),
+        _ => None,
     }
 }
 
@@ -934,6 +945,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             order_reference_id: order_ref.clone(),
             country_code,
             description: description.clone(),
+            locale: tamara_locale(router_data.request.locale.as_deref()),
             items,
             consumer: TamaraConsumer {
                 first_name: first_name.clone(),
@@ -1408,6 +1420,8 @@ pub enum TamaraWebhookEvent {
     OrderAuthorised,
     OrderCanceled,
     OrderCaptured,
+    OrderDeclined,
+    OrderExpired,
     OrderRefunded,
     OrderUpdated,
     #[serde(other)]
@@ -1460,6 +1474,8 @@ impl From<TamaraWebhookEvent> for interfaces::webhooks::IncomingWebhookEvent {
             }
             TamaraWebhookEvent::OrderCanceled => Self::PaymentIntentCancelled,
             TamaraWebhookEvent::OrderCaptured => Self::PaymentIntentCaptureSuccess,
+            TamaraWebhookEvent::OrderDeclined => Self::PaymentIntentFailure,
+            TamaraWebhookEvent::OrderExpired => Self::PaymentIntentExpired,
             TamaraWebhookEvent::OrderRefunded => Self::RefundSuccess,
             TamaraWebhookEvent::OrderUpdated => Self::PaymentIntentProcessing,
             TamaraWebhookEvent::Unknown => Self::EventNotSupported,
@@ -1480,6 +1496,7 @@ impl From<TamaraWebhookEvent> for AttemptStatus {
             TamaraWebhookEvent::OrderAuthorised => Self::Authorized,
             TamaraWebhookEvent::OrderCaptured | TamaraWebhookEvent::OrderRefunded => Self::Charged,
             TamaraWebhookEvent::OrderCanceled => Self::Voided,
+            TamaraWebhookEvent::OrderDeclined | TamaraWebhookEvent::OrderExpired => Self::Failure,
             TamaraWebhookEvent::OrderUpdated | TamaraWebhookEvent::Unknown => Self::Pending,
         }
     }
@@ -1502,6 +1519,8 @@ impl From<TamaraWebhookEvent> for EventType {
             }
             TamaraWebhookEvent::OrderCanceled => Self::PaymentIntentCancelled,
             TamaraWebhookEvent::OrderCaptured => Self::PaymentIntentCaptureSuccess,
+            TamaraWebhookEvent::OrderDeclined => Self::PaymentIntentFailure,
+            TamaraWebhookEvent::OrderExpired => Self::PaymentIntentExpired,
             TamaraWebhookEvent::OrderRefunded => Self::RefundSuccess,
             TamaraWebhookEvent::OrderUpdated => Self::PaymentIntentProcessing,
             TamaraWebhookEvent::Unknown => Self::IncomingWebhookEventUnspecified,

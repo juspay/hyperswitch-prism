@@ -500,6 +500,7 @@ fn network_token_data<T: PaymentMethodDataTypes>(
         PaymentMethodData::Card(_)
         | PaymentMethodData::CardWithNoCvc(_)
         | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+        | PaymentMethodData::WalletProxy(_)
         | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
         | PaymentMethodData::CardRedirect(_)
         | PaymentMethodData::Wallet(_)

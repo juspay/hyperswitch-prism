@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { TestInfo } from "@playwright/test";
+import type { AuditField } from "../connector.js";
 import type { CompletedApiCall } from "../api/client.js";
 import type { UnavailableEvidence } from "./database.js";
 
@@ -16,12 +17,12 @@ export type ConnectorCallQuery = {
   method: CompletedApiCall["method"];
   path: string;
   flow: "Authorize" | "Psync" | "Refund" | "Rsync";
-  requestFields?: readonly string[];
+  requestFields?: Readonly<Record<string, AuditField>>;
 };
 
 export type ConnectorCallEvidence = {
   found: boolean;
-  requestFields?: Record<string, string | undefined>;
+  requestFields?: Record<string, string | boolean | undefined>;
 };
 
 type AuditRecord = { label: string; events: AuditEvent[]; reason?: string };
@@ -115,17 +116,10 @@ export class UcsAudit {
       };
     }
     const event = calls.find((call) => call.flow_type === query.flow);
-    const data = event?.request_data;
-    const fields = typeof data === "object" && data !== null
-      ? new Map(Object.entries(data))
-      : new Map<string, unknown>();
     return {
       found: event !== undefined,
       ...(query.requestFields && {
-        requestFields: Object.fromEntries(query.requestFields.map((field) => {
-          const value: unknown = fields.get(field);
-          return [field, typeof value === "string" ? value : undefined];
-        })),
+        requestFields: selectAuditRequestFields(event?.request_data, query.requestFields),
       }),
     };
   }
@@ -158,4 +152,21 @@ export class UcsAudit {
     if (containers.length !== 1) throw new Error("Expected one UCS container");
     return containers[0];
   }
+}
+
+// Read only explicitly selected own fields from the masked connector payload.
+export function selectAuditRequestFields(
+  data: unknown,
+  fields: NonNullable<ConnectorCallQuery["requestFields"]>,
+): NonNullable<ConnectorCallEvidence["requestFields"]> {
+  return Object.fromEntries(Object.entries(fields).map(([field, { path, presenceOnly }]) => {
+    let value = data;
+    for (const part of path) {
+      value = typeof value === "object" && value !== null
+        ? Object.getOwnPropertyDescriptor(value, part)?.value
+        : undefined;
+    }
+    const text = typeof value === "string" ? value : undefined;
+    return [field, presenceOnly ? Boolean(text?.trim()) : text];
+  }));
 }

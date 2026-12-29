@@ -25,6 +25,13 @@ const asynchronousCapture = {
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
+  // US Visa Credit from https://docs.adyen.com/development-resources/test-cards-and-credentials/test-card-numbers
+  card: {
+    card_number: "4151500000000008",
+    card_exp_month: "03",
+    card_exp_year: "30",
+    card_cvc: "737",
+  },
   threeDsChallenge: {
     // https://docs.adyen.com/development-resources/testing/3d-secure-2-authentication/
     kind: "submit-form",
@@ -35,11 +42,15 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       card_holder_name: "Test Customer",
       card_cvc: "737",
     },
-    frameSelectors: ["iframe:visible"],
+    frameSelectors: ["iframe:visible", "iframe:visible"],
     fields: [{ selector: 'input[type="password"]', value: "password" }],
     submitSelector: "#buttonSubmit",
   },
   exclude: {
+    "payments/01-create-confirm/card/one-time/three-ds/automatic-capture-create-confirm-with-frictionless-authentication": {
+      reason:
+        "No sandbox card has been validated for frictionless 3DS on this connector.",
+    },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-declined-card": { reason: "No validated sandbox refusal trigger and processor error code are configured." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-billing-descriptor": { reason: "No validated billing descriptor mapping is configured for this sandbox." },
     "payments/01-create-confirm/card/one-time/no3ds/automatic-capture-with-payment-account-reference": { reason: "No validated sandbox card with a Payment Account Reference is configured." },

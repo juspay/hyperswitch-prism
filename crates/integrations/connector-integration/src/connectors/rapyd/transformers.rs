@@ -43,6 +43,8 @@ use crate::utils;
 
 use super::RapydRouterData;
 
+const RAPYD_SUCCESS: &str = "SUCCESS";
+
 /// Rapyd digital-wallet `payment_type` values.
 const WALLET_TYPE_GOOGLE_PAY: &str = "google_pay";
 const WALLET_TYPE_APPLE_PAY: &str = "apple_pay";
@@ -475,7 +477,38 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<RapydPSyncResponse, Self>) -> Result<Self, Self::Error> {
-        let RapydPSyncResponse(response) = item.response;
+        let by_reference = matches!(
+            item.router_data.request.connector_transaction_id,
+            ResponseId::NoResponseId
+        );
+        let response = match item.response {
+            RapydPSyncResponse::Single(response) if !by_reference || response.data.is_none() => {
+                *response
+            }
+            RapydPSyncResponse::List { status, .. } if !status.is_success() => {
+                RapydPaymentsResponse { status, data: None }
+            }
+            RapydPSyncResponse::List { status, data } if by_reference && data.len() == 1 => {
+                let reference = &item
+                    .router_data
+                    .resource_common_data
+                    .connector_request_reference_id;
+                let Some(payment) = data.into_iter().next().filter(|payment| {
+                    !payment.id.trim().is_empty()
+                        && payment
+                            .merchant_reference_id
+                            .as_deref()
+                            .is_some_and(|id| id.eq_ignore_ascii_case(reference))
+                }) else {
+                    return Ok(unresolved_sync(item.router_data, item.http_code));
+                };
+                RapydPaymentsResponse {
+                    status,
+                    data: Some(payment),
+                }
+            }
+            _ => return Ok(unresolved_sync(item.router_data, item.http_code)),
+        };
         let is_zero_setup = item.router_data.request.money.amount() == MinorUnit::zero()
             && item.router_data.request.is_mandate_payment()
             && response
@@ -495,6 +528,33 @@ impl TryFrom<ResponseRouterData<RapydPSyncResponse, Self>>
             mapped.resource_common_data.status = common_enums::AttemptStatus::Charged;
         }
         Ok(mapped)
+    }
+}
+
+// An inconclusive lookup must not replace the caller's previous payment status.
+fn unresolved_sync(
+    data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+    http_code: u16,
+) -> RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+    RouterDataV2 {
+        resource_common_data: PaymentFlowData {
+            status: common_enums::AttemptStatus::Unknown,
+            ..data.resource_common_data
+        },
+        response: Ok(PaymentsResponseData::TransactionResponse {
+            resource_id: ResponseId::NoResponseId,
+            redirection_data: None,
+            mandate_reference: None,
+            connector_metadata: None,
+            network_txn_id: None,
+            network_txn_link_id: None,
+            connector_response_reference_id: None,
+            incremental_authorization_allowed: None,
+            status_code: http_code,
+            splits: None,
+            payment_account_reference: None,
+        }),
+        ..data
     }
 }
 
@@ -1349,40 +1409,40 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 ),
             })?;
 
-        // Capture intent applies to every payment method. Wallets carry
-        // their own authentication.
         let capture = Some(item.router_data.request.is_auto_capture());
-        // The payment method data is the discriminator: the shared flow data
-        // reports `Card` for customer-present network token requests.
-        let is_card = matches!(
-            &item.router_data.request.payment_method_data,
-            PaymentMethodData::Card(_)
-        ) || matches!(
-            &item.router_data.request.payment_method_data,
-            PaymentMethodData::PaymentMethodToken(token)
-                if token.token_payment_method_type.is_none()
+        let three_ds = matches!(
+            item.router_data.resource_common_data.auth_type,
+            common_enums::AuthenticationType::ThreeDs
         );
-        // Network tokens require a fresh TAVV and retain any supplied
-        // external 3DS result. Cards carry the hosted flag or external 3DS.
+        let authentication_data = item.router_data.request.authentication_data.as_ref();
+        // The shared flow data also reports `Card` for network tokens.
+        let use_card_authentication = match &item.router_data.request.payment_method_data {
+            PaymentMethodData::Card(_) => true,
+            PaymentMethodData::PaymentMethodToken(token) => {
+                token.token_payment_method_type.is_none()
+            }
+            // Google Pay PAN_ONLY has no wallet cryptogram and can require separate 3DS.
+            PaymentMethodData::Wallet(WalletData::GooglePay(wallet)) => {
+                (three_ds || authentication_data.is_some())
+                    && matches!(
+                        &wallet.tokenization_data,
+                        GpayTokenizationData::Decrypted(data) if data.cryptogram.is_none()
+                    )
+            }
+            _ => false,
+        };
         // Completed external 3DS results are forwarded under
         // `payment_method_options` and never combined with the hosted
         // `3d_required` flag. Requests without external results keep the
         // existing auth-type-driven flag.
         // Reference: https://docs.rapyd.net/en/creating-a-card-payment-with-3ds-authentication---external-3ds.html
-        let payment_method_options = if is_card {
-            Some(
-                match item.router_data.request.authentication_data.as_ref() {
-                    Some(authentication_data) => RapydAuthenticationOptions::External(
-                        build_external_3ds_options(authentication_data)?,
-                    ),
-                    None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions {
-                        three_ds: matches!(
-                            item.router_data.resource_common_data.auth_type,
-                            common_enums::AuthenticationType::ThreeDs
-                        ),
-                    }),
-                },
-            )
+        let payment_method_options = if use_card_authentication {
+            Some(match authentication_data {
+                Some(data) => {
+                    RapydAuthenticationOptions::External(build_external_3ds_options(data)?)
+                }
+                None => RapydAuthenticationOptions::Hosted(PaymentMethodOptions { three_ds }),
+            })
         } else if let PaymentMethodData::NetworkToken(token_data) =
             &item.router_data.request.payment_method_data
         {
@@ -1398,11 +1458,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             Some(RapydAuthenticationOptions::NetworkToken(
                 RapydNetworkTokenOptions {
                     tavv,
-                    external_3ds: item
-                        .router_data
-                        .request
-                        .authentication_data
-                        .as_ref()
+                    external_3ds: authentication_data
                         .map(build_external_3ds_options)
                         .transpose()?,
                 },
@@ -1891,8 +1947,14 @@ pub struct RapydErrorResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RapydPSyncResponse(pub RapydPaymentsResponse);
+#[serde(untagged)]
+pub enum RapydPSyncResponse {
+    Single(Box<RapydPaymentsResponse>),
+    List {
+        status: Status,
+        data: Vec<ResponseData>,
+    },
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Status {
@@ -1904,6 +1966,10 @@ pub struct Status {
 }
 
 impl Status {
+    fn is_success(&self) -> bool {
+        self.status.as_deref() == Some(RAPYD_SUCCESS) && self.error_code.is_empty()
+    }
+
     /// Build the error response for a rejected request. Rapyd reports the
     /// machine code in `error_code`, the outcome in `status` and the
     /// human-readable text in `message`, matching the connector-level handler.
@@ -2835,9 +2901,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     fn try_from(
         item: ResponseRouterData<RapydSetupMandateResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        if item.response.status.status.as_deref() != Some("SUCCESS")
-            || !item.response.status.error_code.is_empty()
-        {
+        if !item.response.status.is_success() {
             return Ok(Self {
                 response: Err(item.response.status.to_error_response(item.http_code)),
                 ..item.router_data

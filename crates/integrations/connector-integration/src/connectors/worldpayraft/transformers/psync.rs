@@ -27,6 +27,8 @@ pub struct WorldpayraftSyncInner {
     #[serde(rename = "APITransactionID")]
     api_transaction_id: String,
     local_date_time: String,
+    #[serde(rename = "STPData")]
+    stp_data: WorldpayraftStpData,
 }
 
 #[derive(Debug, Serialize)]
@@ -151,6 +153,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id,
             local_date_time: get_local_datetime(),
+            stp_data: auth.stp_data,
         };
         Ok(match request.is_auto_capture() {
             true => Self::CreditPurchase {
