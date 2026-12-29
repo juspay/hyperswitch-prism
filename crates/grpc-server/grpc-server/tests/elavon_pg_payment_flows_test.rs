@@ -5,7 +5,7 @@
 //! response transformers without requiring sandbox credentials or an interactive
 //! hosted page.
 
-#![allow(clippy::expect_used, clippy::indexing_slicing)]
+#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::{
     str::FromStr,

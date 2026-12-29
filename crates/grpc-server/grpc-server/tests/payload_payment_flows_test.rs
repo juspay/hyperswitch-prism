@@ -409,6 +409,7 @@ async fn test_health() {
 }
 
 #[tokio::test]
+#[ignore = "Waiting on payload creds"]
 async fn test_authorize_psync_void() {
     grpc_test!(client, PaymentServiceClient<Channel>, {
         // Wait 30 seconds before making API call to avoid parallel test conflicts
@@ -471,6 +472,7 @@ async fn test_authorize_psync_void() {
 }
 
 #[tokio::test]
+#[ignore = "Waiting on payload creds"]
 async fn test_authorize_capture_refund_rsync() {
     grpc_test!(client, PaymentServiceClient<Channel>, {
         // Wait 30 seconds before making API call to avoid parallel test conflicts
