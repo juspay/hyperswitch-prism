@@ -40,7 +40,10 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         Ok(Self {
             reference: item.router_data.request.refund_id.replace('_', "-"),
             value: PaymentValue {
-                amount: item.router_data.request.refund_money.amount(),
+                amount: utils::convert_amount(
+                    &super::super::AMOUNT_CONVERTER,
+                    &item.router_data.request.refund_money,
+                )?,
                 currency: item.router_data.request.currency,
             },
         })

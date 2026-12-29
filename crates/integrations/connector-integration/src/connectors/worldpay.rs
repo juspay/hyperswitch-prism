@@ -137,6 +137,53 @@ pub(crate) mod headers {
     pub(crate) const AUTHORIZATION: &str = "Authorization";
 }
 
+// https://docs.worldpay.com/access/products/reference/supported-countries-currencies
+pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
+    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),
+            Currency::HUF | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
+
+#[cfg(test)]
+mod amount_conversion_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit, Money};
+
+    use super::AMOUNT_CONVERTER;
+
+    #[test]
+    fn processor_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::HUF, 2000000, 20000),
+            (Currency::IDR, 1200, 12),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AMOUNT_CONVERTER
+                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
+                .expect("encode processor amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AMOUNT_CONVERTER
+                .convert_back(converted, currency)
+                .expect("decode processor amount");
+            assert_eq!(decoded.amount(), MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AMOUNT_CONVERTER
+            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::HUF))
+            .is_err());
+    }
+}
+
 macros::create_all_prerequisites!(
     connector_name: Worldpay,
     generic_type: T,

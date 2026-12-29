@@ -82,6 +82,54 @@ pub(crate) mod headers {
 
 // Type alias for non-generic trait implementations
 
+// https://docs.adyen.com/development-resources/currency-codes/
+pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
+    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::CVE | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
+
+#[cfg(test)]
+mod amount_conversion_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit, Money};
+
+    use super::AMOUNT_CONVERTER;
+
+    #[test]
+    fn processor_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::CVE, 1200, 12),
+            (Currency::IDR, 1200, 12),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AMOUNT_CONVERTER
+                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
+                .expect("encode processor amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AMOUNT_CONVERTER
+                .convert_back(converted, currency)
+                .expect("decode processor amount");
+            assert_eq!(decoded.amount(), MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AMOUNT_CONVERTER
+            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::CVE))
+            .is_err());
+    }
+}
+
 macros::create_amount_converter_wrapper!(connector_name: Adyen, amount_type: MinorUnit);
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -1104,7 +1152,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = utils::convert_amount_for_webhook(
             self.amount_converter_webhooks,
             &utils::convert_back_amount_to_money_for_webhook(
-                &common_utils::types::MinorUnitForConnector,
+                &AMOUNT_CONVERTER,
                 notif.amount.value,
                 notif.amount.currency,
             )?,

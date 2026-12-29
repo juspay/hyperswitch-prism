@@ -201,6 +201,53 @@ fn get_checkout_client_id(connector_config: &ConnectorSpecificConfig) -> Option<
 
 // Type alias for non-generic trait implementations
 
+// https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
+pub(super) const AMOUNT_CONVERTER: common_utils::money::ProcessorMinorUnitConverter =
+    common_utils::money::ProcessorMinorUnitConverter::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::ISK => Some(0),
+            _ => None,
+        }
+    });
+
+#[cfg(test)]
+mod amount_conversion_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit, Money};
+
+    use super::AMOUNT_CONVERTER;
+
+    #[test]
+    fn processor_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::ISK, 50000, 500),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AMOUNT_CONVERTER
+                .convert(&Money::from_minor_unit(MinorUnit::new(domain), currency))
+                .expect("encode processor amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AMOUNT_CONVERTER
+                .convert_back(converted, currency)
+                .expect("decode processor amount");
+            assert_eq!(decoded.amount(), MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AMOUNT_CONVERTER
+            .convert(&Money::from_minor_unit(MinorUnit::new(123), Currency::ISK))
+            .is_err());
+    }
+}
+
 macros::create_amount_converter_wrapper!(connector_name: Checkout, amount_type: MinorUnit);
 
 macros::macro_connector_payout_implementation!(
@@ -629,7 +676,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = convert_amount_for_webhook(
             &StringMinorUnitForConnector,
             &domain_types::utils::convert_back_amount_to_money_for_webhook(
-                &common_utils::types::MinorUnitForConnector,
+                &AMOUNT_CONVERTER,
                 dispute_amount,
                 currency,
             )?,

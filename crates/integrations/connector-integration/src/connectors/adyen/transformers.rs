@@ -1668,11 +1668,14 @@ fn get_amount_data<
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         T,
     >,
-) -> Amount {
-    Amount {
+) -> Result<Amount, Error> {
+    Ok(Amount {
         currency: item.router_data.request.currency,
-        value: item.router_data.request.money.amount().to_owned(),
-    }
+        value: domain_types::utils::convert_amount(
+            &super::AMOUNT_CONVERTER,
+            &item.router_data.request.money,
+        )?,
+    })
 }
 
 pub struct AdyenAuthType {
@@ -2621,7 +2624,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, card_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let (recurring_processing_model, store_payment_method, shopper_reference) =
@@ -2651,7 +2654,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             get_adyen_metadata(item.router_data.request.metadata.clone().expose_option());
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -2810,7 +2813,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, wallet_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let payment_method = PaymentMethod::AdyenPaymentMethod(Box::new(
             AdyenPaymentMethod::try_from((wallet_data, &item.router_data.resource_common_data))?,
@@ -2830,7 +2833,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         // payment with 905_1/905_2 ("could not find an acquirer account ...").
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -2986,7 +2989,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, bank_redirect_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let (recurring_processing_model, store_payment_method, shopper_reference) =
@@ -3050,7 +3053,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             billing_address,
             delivery_address,
             country_code: country,
-            line_items: Some(get_line_items(&item)),
+            line_items: Some(get_line_items(&item)?),
             shopper_reference,
             store_payment_method,
             channel: None,
@@ -3113,7 +3116,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, bank_debit_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let (recurring_processing_model, store_payment_method, shopper_reference) =
@@ -3260,7 +3263,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, bank_transfer_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let return_url = item.router_data.request.get_router_return_url()?;
@@ -3419,7 +3422,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, card_redirect_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let return_url = item.router_data.request.get_router_return_url()?;
@@ -3434,7 +3437,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -3538,7 +3541,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, gift_card_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let payment_method = PaymentMethod::AdyenPaymentMethod(Box::new(
             AdyenPaymentMethod::try_from(gift_card_data)?,
@@ -3651,7 +3654,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, token_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let (recurring_processing_model, store_payment_method, shopper_reference) =
@@ -3800,7 +3803,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     ) -> Result<Self, Self::Error> {
         let (item, pay_later_data) = value;
         let payment_method = AdyenPaymentMethod::try_from((&item.router_data, pay_later_data))?;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let return_url = item.router_data.request.get_router_return_url()?;
@@ -3831,7 +3834,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -3868,7 +3871,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             billing_address,
             delivery_address,
             country_code,
-            line_items: Some(get_line_items(&item)),
+            line_items: Some(get_line_items(&item)?),
             shopper_reference,
             store_payment_method,
             channel: None,
@@ -3926,7 +3929,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, voucher_data) = value;
-        let amount = get_amount_data(&item);
+        let amount = get_amount_data(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let payment_method = PaymentMethod::AdyenPaymentMethod(Box::new(
             AdyenPaymentMethod::try_from((voucher_data, &item.router_data))?,
@@ -3968,7 +3971,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             get_recurring_processing_model(&item.router_data)?;
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -4168,7 +4171,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 PaymentMethodData::PaymentMethodToken(token_data) => {
                     let token = token_data.token.clone();
 
-                    let amount = get_amount_data(&item);
+                    let amount = get_amount_data(&item)?;
                     let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
                     let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
                     let (recurring_processing_model, store_payment_method, shopper_reference) =
@@ -4733,7 +4736,6 @@ where
             router_data,
             http_code,
         } = value;
-        let connector = router_data.connector;
         let router_data = router_data.router_data;
         let is_manual_capture = is_manual_capture(capture_method);
         let pmt = payment_method_type;
@@ -4785,7 +4787,7 @@ where
                 .unwrap_or_default();
 
             utils::response_amount_to_money(
-                &connector,
+                &super::AMOUNT_CONVERTER,
                 amount,
                 currency,
                 http_code,
@@ -4889,7 +4891,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             router_data,
             http_code,
         } = value;
-        let connector = router_data.connector;
         let router_data = router_data.router_data;
         // Unwrap the response wrapper to get AdyenPaymentResponse
         let response = repeat_response.0;
@@ -4929,7 +4930,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         }
         .map(|amount| {
             utils::response_amount_to_money(
-                &connector,
+                &super::AMOUNT_CONVERTER,
                 amount,
                 router_data.request.currency,
                 http_code,
@@ -5240,7 +5241,11 @@ pub fn get_adyen_response(
         .and_then(|additional_data| additional_data.transaction_link_id.clone());
 
     let splits = match &response.splits {
-        Some(split_items) => Some(construct_charge_response(response.store, split_items)),
+        Some(split_items) => Some(construct_charge_response(
+            response.store,
+            split_items,
+            status_code,
+        )?),
         None => None,
     };
 
@@ -5343,7 +5348,8 @@ pub fn get_present_to_shopper_response(
         Some(split_items) => Some(construct_charge_response(
             response.store.clone(),
             split_items,
-        )),
+            status_code,
+        )?),
         None => None,
     };
 
@@ -5520,7 +5526,8 @@ pub fn get_qr_code_response(
         Some(split_items) => Some(construct_charge_response(
             response.store.clone(),
             split_items,
-        )),
+            status_code,
+        )?),
         None => None,
     };
 
@@ -5754,7 +5761,17 @@ impl utils::MultipleCaptureSyncResponse for AdyenWebhookResponse {
     fn get_amount_captured(
         &self,
     ) -> Result<Option<MinorUnit>, error_stack::Report<common_utils::errors::ParsingError>> {
-        Ok(self.amount.clone().map(|amount| amount.value))
+        self.amount
+            .as_ref()
+            .map(|amount| {
+                common_utils::types::AmountConvertor::convert_back(
+                    &super::AMOUNT_CONVERTER,
+                    amount.value,
+                    amount.currency,
+                )
+                .map(|money| money.amount())
+            })
+            .transpose()
     }
 }
 
@@ -5836,7 +5853,11 @@ pub fn get_redirection_response(
     let connector_metadata = get_wait_screen_metadata(&response)?;
 
     let splits = match &response.splits {
-        Some(split_items) => Some(construct_charge_response(response.store, split_items)),
+        Some(split_items) => Some(construct_charge_response(
+            response.store,
+            split_items,
+            status_code,
+        )?),
         None => None,
     };
 
@@ -6811,7 +6832,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (store, splits) = match item.router_data.request.split_refunds.as_ref() {
             Some(connector_types::SplitRefundsDetails::AdyenSplitRefund(adyen_split_data)) => {
-                get_adyen_split_request(adyen_split_data, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_data, item.router_data.request.currency)?
             }
             _ => (
                 item.router_data
@@ -6833,7 +6854,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.refund_money.amount(),
+                value: domain_types::utils::convert_amount(
+                    &super::AMOUNT_CONVERTER,
+                    &item.router_data.request.refund_money,
+                )?,
             },
             merchant_refund_reason: item.router_data.request.reason.clone(),
             reference: item.router_data.request.refund_id.clone(),
@@ -6918,7 +6942,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             reference,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.capture_money.amount().to_owned(),
+                value: domain_types::utils::convert_amount(
+                    &super::AMOUNT_CONVERTER,
+                    &item.router_data.request.capture_money,
+                )?,
             },
         })
     }
@@ -6961,7 +6988,8 @@ impl<F> TryFrom<ResponseRouterData<AdyenCaptureResponse, Self>>
             Some(split_items) => Some(construct_charge_response(
                 response.store.clone(),
                 split_items,
-            )),
+                http_code,
+            )?),
             None => None,
         };
 
@@ -7018,7 +7046,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, card_data) = value;
-        let amount = get_amount_data_for_setup_mandate(&item);
+        let amount = get_amount_data_for_setup_mandate(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         let shopper_reference = match item
@@ -7176,7 +7204,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ),
     ) -> Result<Self, Self::Error> {
         let (item, wallet_data) = value;
-        let amount = get_amount_data_for_setup_mandate(&item);
+        let amount = get_amount_data_for_setup_mandate(&item)?;
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         let shopper_interaction = AdyenShopperInteraction::from(&item.router_data);
         // Prefer the already-known Adyen shopper reference (connector_customer) over deriving
@@ -7427,7 +7455,6 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             router_data,
             http_code,
         } = value;
-        let connector = router_data.connector;
         let router_data = router_data.router_data;
         let pmt = router_data.request.payment_method_type;
         // Zero-amount setups stay non-manual (HS parity); a non-zero setup sent as a
@@ -7474,7 +7501,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         }
         .map(|amount| {
             utils::response_amount_to_money(
-                &connector,
+                &super::AMOUNT_CONVERTER,
                 amount,
                 router_data.request.currency,
                 http_code,
@@ -7511,17 +7538,18 @@ fn get_amount_data_for_setup_mandate<
         >,
         T,
     >,
-) -> Amount {
-    Amount {
+) -> Result<Amount, Error> {
+    Ok(Amount {
         currency: item.router_data.request.currency,
         value: item
             .router_data
             .request
             .money
             .as_ref()
-            .map(|money| money.amount())
+            .map(|money| domain_types::utils::convert_amount(&super::AMOUNT_CONVERTER, money))
+            .transpose()?
             .unwrap_or_else(MinorUnit::zero),
-    }
+    })
 }
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -7693,7 +7721,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let mandate_ref_id = item.router_data.request.mandate_reference.clone();
         let amount = Amount {
             currency: item.router_data.request.currency,
-            value: item.router_data.request.money.amount(),
+            value: domain_types::utils::convert_amount(
+                &super::AMOUNT_CONVERTER,
+                &item.router_data.request.money,
+            )?,
         };
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
         // Like the recurring model, an unset off_session is treated as merchant-initiated.
@@ -7834,7 +7865,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(SplitPaymentsDetails::AdyenSplitPayment(adyen_split_payment)) => {
-                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)
+                get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?
             }
             _ => (adyen_metadata.store.clone(), None),
         };
@@ -8680,31 +8711,44 @@ fn get_line_items<
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         T,
     >,
-) -> Vec<LineItem> {
+) -> Result<Vec<LineItem>, Error> {
     let order_details = item.router_data.resource_common_data.order_details.clone();
     match order_details {
         Some(od) => od
             .iter()
             .enumerate()
-            .map(|(i, data)| LineItem {
-                amount_including_tax: Some(data.amount),
-                amount_excluding_tax: Some(data.amount),
-                description: Some(data.product_name.clone()),
-                id: Some(format!("Items #{i}")),
-                tax_amount: None,
-                quantity: Some(data.quantity),
+            .map(|(i, data)| {
+                let amount = domain_types::utils::convert_amount(
+                    &super::AMOUNT_CONVERTER,
+                    &common_utils::types::Money::from_minor_unit(
+                        data.amount,
+                        item.router_data.request.currency,
+                    ),
+                )?;
+                Ok(LineItem {
+                    amount_including_tax: Some(amount),
+                    amount_excluding_tax: Some(amount),
+                    description: Some(data.product_name.clone()),
+                    id: Some(format!("Items #{i}")),
+                    tax_amount: None,
+                    quantity: Some(data.quantity),
+                })
             })
             .collect(),
         None => {
+            let amount = domain_types::utils::convert_amount(
+                &super::AMOUNT_CONVERTER,
+                &item.router_data.request.money,
+            )?;
             let line_item = LineItem {
-                amount_including_tax: Some(item.router_data.request.money.amount()),
-                amount_excluding_tax: Some(item.router_data.request.money.amount()),
+                amount_including_tax: Some(amount),
+                amount_excluding_tax: Some(amount),
                 description: item.router_data.resource_common_data.description.clone(),
                 id: Some(String::from("Items #1")),
                 tax_amount: None,
                 quantity: Some(1),
             };
-            vec![line_item]
+            Ok(vec![line_item])
         }
     }
 }
@@ -8828,22 +8872,31 @@ impl AdditionalData {
 fn get_adyen_split_request(
     split_request: &connector_types::AdyenSplitData,
     currency: common_enums::enums::Currency,
-) -> (Option<String>, Option<Vec<AdyenSplitData>>) {
+) -> Result<(Option<String>, Option<Vec<AdyenSplitData>>), Error> {
     let splits = split_request
         .split_items
         .iter()
         .map(|split_item| {
-            let amount = split_item.amount.map(|value| Amount { currency, value });
-            AdyenSplitData {
+            let amount = split_item
+                .amount
+                .map(|value| {
+                    domain_types::utils::convert_amount(
+                        &super::AMOUNT_CONVERTER,
+                        &common_utils::types::Money::from_minor_unit(value, currency),
+                    )
+                })
+                .transpose()?
+                .map(|value| Amount { currency, value });
+            Ok(AdyenSplitData {
                 amount,
                 reference: split_item.reference.clone(),
                 split_type: split_item.split_type.clone(),
                 account: split_item.account.clone(),
                 description: split_item.description.clone(),
-            }
+            })
         })
-        .collect();
-    (split_request.store.clone(), Some(splits))
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok((split_request.store.clone(), Some(splits)))
 }
 
 fn get_store_id(metadata: serde_json::Value) -> Option<String> {
@@ -8899,7 +8952,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: router_data.request.money.amount(),
+            value: domain_types::utils::convert_amount(
+                &super::AMOUNT_CONVERTER,
+                &router_data.request.money,
+            )?,
         };
 
         let reference = router_data
@@ -9033,7 +9089,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: router_data.request.money.amount(),
+            value: domain_types::utils::convert_amount(
+                &super::AMOUNT_CONVERTER,
+                &router_data.request.money,
+            )?,
         };
 
         let reference = router_data
@@ -9178,7 +9237,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.money.amount().to_owned(),
+                value: domain_types::utils::convert_amount(
+                    &super::AMOUNT_CONVERTER,
+                    &item.router_data.request.money,
+                )?,
             },
             reference: Some(reference),
         })
@@ -9242,22 +9304,41 @@ impl TryFrom<ResponseRouterData<AdyenIncrementalAuthResponse, Self>>
 fn construct_charge_response(
     store: Option<String>,
     split_item: &[AdyenSplitData],
-) -> ConnectorSplitResponseData {
+    http_code: u16,
+) -> Result<ConnectorSplitResponseData, error_stack::Report<ConnectorError>> {
     let splits: Vec<AdyenSplitItem> = split_item
         .iter()
-        .map(|split_item| AdyenSplitItem {
-            amount: split_item.amount.as_ref().map(|amount| amount.value),
-            reference: split_item.reference.clone(),
-            split_type: split_item.split_type.clone(),
-            account: split_item.account.clone(),
-            description: split_item.description.clone(),
+        .map(|split_item| {
+            Ok(AdyenSplitItem {
+                amount: split_item
+                    .amount
+                    .as_ref()
+                    .map(|amount| {
+                        common_utils::types::AmountConvertor::convert_back(
+                            &super::AMOUNT_CONVERTER,
+                            amount.value,
+                            amount.currency,
+                        )
+                        .map(|money| money.amount())
+                    })
+                    .transpose()
+                    .change_context(utils::response_handling_fail_for_connector(
+                        http_code, "adyen",
+                    ))?,
+                reference: split_item.reference.clone(),
+                split_type: split_item.split_type.clone(),
+                account: split_item.account.clone(),
+                description: split_item.description.clone(),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, error_stack::Report<ConnectorError>>>()?;
 
-    ConnectorSplitResponseData::AdyenSplitPayment(connector_types::AdyenSplitData {
-        store,
-        split_items: splits,
-    })
+    Ok(ConnectorSplitResponseData::AdyenSplitPayment(
+        connector_types::AdyenSplitData {
+            store,
+            split_items: splits,
+        },
+    ))
 }
 
 fn get_capture_delay_hours(
