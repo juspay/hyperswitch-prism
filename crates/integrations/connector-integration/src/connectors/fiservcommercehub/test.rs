@@ -396,13 +396,12 @@ fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
 }
 
 #[test]
-fn rate_limit_preserves_status_for_unstructured_bodies(
-) -> common_utils::errors::CustomResult<(), domain_types::errors::ConnectorError> {
+fn rate_limit_preserves_status_for_unstructured_bodies() {
     use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
     use domain_types::payment_method_data::DefaultPCIHolder;
 
     for body in ["", "Try again later", "<html>Try again later</html>"] {
-        let error = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+        let result = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
             Response {
                 headers: None,
                 response: body.into(),
@@ -410,21 +409,25 @@ fn rate_limit_preserves_status_for_unstructured_bodies(
             },
             None,
             &ConnectorSpecificConfig::NoKey,
-        )?;
-        assert_eq!(error.status_code, 429);
-        assert_eq!(error.code, "CONNECTOR_RATE_LIMITED");
-        assert!(error.attempt_status.is_none());
+        );
+        assert_eq!(
+            result.as_ref().ok().map(|error| (
+                error.status_code,
+                error.code.as_str(),
+                error.attempt_status.is_none(),
+            )),
+            Some((429, "CONNECTOR_RATE_LIMITED", true)),
+            "{result:?}"
+        );
     }
-    Ok(())
 }
 
 #[test]
-fn rate_limit_preserves_structured_connector_error(
-) -> common_utils::errors::CustomResult<(), domain_types::errors::ConnectorError> {
+fn rate_limit_preserves_structured_connector_error() {
     use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
     use domain_types::payment_method_data::DefaultPCIHolder;
 
-    let error = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+    let result = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
         Response {
             headers: None,
             response:
@@ -434,8 +437,13 @@ fn rate_limit_preserves_structured_connector_error(
         },
         None,
         &ConnectorSpecificConfig::NoKey,
-    )?;
-    assert_eq!(error.status_code, 429);
-    assert_eq!(error.code, "LIMIT");
-    Ok(())
+    );
+    assert_eq!(
+        result
+            .as_ref()
+            .ok()
+            .map(|error| (error.status_code, error.code.as_str())),
+        Some((429, "LIMIT")),
+        "{result:?}"
+    );
 }
