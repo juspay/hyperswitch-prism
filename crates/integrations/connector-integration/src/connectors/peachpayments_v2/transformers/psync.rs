@@ -22,18 +22,12 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
             amount: response_snapshot.amount,
             currency: response_snapshot.currency,
         });
-        let connector_metadata = serde_json::to_value(&response_snapshot).change_context(
-            crate::utils::response_handling_fail(
-                http_code,
-                "peachpayments_v2: failed to serialize PSync payment response metadata",
-            ),
-        )?;
 
         if response.status == PeachpaymentsV2IntentStatus::Failed {
             return Ok(Self {
                 resource_common_data: PaymentFlowData {
                     status,
-                    connector_feature_data: Some(Secret::new(connector_metadata)),
+                    connector_feature_data: None,
                     ..router_data.resource_common_data.clone()
                 },
                 request: PaymentsSyncData {
@@ -57,7 +51,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
         Ok(Self {
             resource_common_data: PaymentFlowData {
                 status,
-                connector_feature_data: Some(Secret::new(connector_metadata.clone())),
+                connector_feature_data: None,
                 ..router_data.resource_common_data.clone()
             },
             request: PaymentsSyncData {
@@ -67,7 +61,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(payment_id),
                 redirection_data,
-                connector_metadata: Some(connector_metadata),
+                connector_metadata: None,
                 mandate_reference: None,
                 network_txn_id: None,
                 network_txn_link_id: None,

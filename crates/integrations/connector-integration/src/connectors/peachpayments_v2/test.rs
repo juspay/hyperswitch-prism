@@ -624,6 +624,11 @@ fn webhook_event_wire_values_route_to_current_event_types() {
             WebhookEvent::RefundFailed,
             EventType::RefundFailure,
         ),
+        (
+            "refund_review",
+            WebhookEvent::RefundReview,
+            EventType::RefundReview,
+        ),
     ] {
         let decoded: WebhookEvent =
             serde_json::from_value(json!(wire)).expect("known event must deserialize");
@@ -749,6 +754,10 @@ fn payment_webhook_success_and_failure_come_from_nested_status() {
             Some(ResponseId::ConnectorTransactionId(id)) if id.as_str() == "pay_test_001"
         ));
         assert_eq!(
+            response.connector_request_reference_id.as_deref(),
+            Some("merchant_order_001")
+        );
+        assert_eq!(
             response
                 .raw_connector_status
                 .as_ref()
@@ -766,6 +775,7 @@ fn refund_webhook_success_and_failure_come_from_nested_status() {
     for (event, status, expected) in [
         ("refund_succeeded", "succeeded", RefundStatus::Success),
         ("refund_failed", "failed", RefundStatus::Failure),
+        ("refund_review", "review", RefundStatus::ManualReview),
         ("refund_succeeded", "failed", RefundStatus::Failure),
     ] {
         let request = webhook_request(refund_webhook(event, status));

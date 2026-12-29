@@ -235,12 +235,6 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
         )?;
         let refund_status = RefundStatus::from(response_snapshot.status);
         let (error_code, error_message) = refund_error_details(&response);
-        let connector_metadata = serde_json::to_value(&response_snapshot).change_context(
-            crate::utils::response_handling_fail(
-                item.http_code,
-                "peachpayments_v2: failed to serialize refund response metadata",
-            ),
-        )?;
         let typed_connector_response = crate::connectors::macros::serialize_typed_connector_payload(
             &response,
             "typed_connector_response",
@@ -282,7 +276,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
             response: response_data,
             request: RefundsData {
                 integrity_object,
-                refund_connector_metadata: Some(Secret::new(connector_metadata)),
+                refund_connector_metadata: None,
                 ..router_data.request
             },
             resource_common_data: RefundFlowData {

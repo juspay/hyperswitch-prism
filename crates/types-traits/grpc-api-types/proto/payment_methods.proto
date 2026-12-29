@@ -117,7 +117,7 @@ message PaymentMethod {
     NaverpayRedirectWallet naverpay_redirect = 199;      // Naver Pay
     TruemoneyRedirectWallet truemoney_wallet_redirect = 200; // TrueMoney Wallet
     RabbitLinePayRedirectWallet rabbit_line_pay_redirect = 201;    // Rabbit LINE Pay
-    Masterpass masterpass = 205;                         // Masterpass redirect (gateway Scan to Pay rail)
+    Masterpass masterpass_redirect = 205;                         // Masterpass redirect (gateway Scan to Pay rail)
 
     // --- DIRECT WALLETS --- (server-to-server; wallet id rides on the payment_method itself)
     QwikcilverDirectWallet qwikcilver_wallet_direct = 185; // Qwikcilver / Pine Labs stored-value wallet
@@ -201,7 +201,7 @@ message PaymentMethod {
     MandiriVaBankTransfer mandiri_va_bank_transfer = 136;      // Mandiri VA Bank transfer in Indonesia
     LocalBankTransfer local_bank_transfer = 154;              // Generic local bank transfer
     IndonesianBankTransfer indonesian_bank_transfer = 155;     // Indonesian bank transfer method
-    PeachEft peach_eft = 206;                                  // PeachEFT redirect bank transfer
+    PeachEft peach_eft_bank_transfer = 206;                                  // PeachEFT redirect bank transfer
 
     // DIRECT DEBIT (100-109)
     Ach ach = 100;                                              // Ach - Automated Clearing House
@@ -218,10 +218,10 @@ message PaymentMethod {
     Alma alma = 113;                                           // Alma - French BNPL service
     TamaraRedirect tamara_redirect = 114;                                       // Tamara - Middle Eastern BNPL service
     Atome atome = 115;                                         // Atome - Asian BNPL service
-    FloatRedirect float_redirect = 116;                        // Float - redirect-based BNPL service
-    PayflexRedirect payflex_redirect = 117;                    // PayFlex - redirect-based BNPL service
-    HappyPayRedirect happy_pay_redirect = 118;                 // HappyPay - redirect-based BNPL service
-    PayjustnowRedirect payjustnow_redirect = 119;              // PayJustNow - redirect-based BNPL service
+    Float float = 116;                                         // Float - redirect-based BNPL service
+    Payflex payflex = 117;                                     // PayFlex - redirect-based BNPL service
+    HappyPay happy_pay = 118;                                  // HappyPay - redirect-based BNPL service
+    Payjustnow payjustnow = 119;                               // PayJustNow - redirect-based BNPL service
 
     // NETWORK TRANSACTION METHODS (120-129) - For recurring payments with network transaction IDs
     CardDetailsForNetworkTransactionId card_details_for_network_transaction_id = 120; // Card details with network transaction ID
@@ -1290,16 +1290,16 @@ message Atome {
 }
 
 // Float - redirect-based BNPL service
-message FloatRedirect {}
+message Float {}
 
 // PayFlex - redirect-based BNPL service
-message PayflexRedirect {}
+message Payflex {}
 
 // HappyPay - redirect-based BNPL service
-message HappyPayRedirect {}
+message HappyPay {}
 
 // PayJustNow - redirect-based BNPL service
-message PayjustnowRedirect {}
+message Payjustnow {}
 
 /*
 

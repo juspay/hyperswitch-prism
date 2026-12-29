@@ -19,6 +19,7 @@ pub enum PeachpaymentsV2WebhookEventType {
     ActionRequired,
     RefundSucceeded,
     RefundFailed,
+    RefundReview,
     #[serde(other)]
     Unknown,
 }
@@ -115,6 +116,7 @@ pub fn map_webhook_event_type(event_type: &PeachpaymentsV2WebhookEventType) -> E
         PeachpaymentsV2WebhookEventType::ActionRequired => EventType::PaymentActionRequired,
         PeachpaymentsV2WebhookEventType::RefundSucceeded => EventType::RefundSuccess,
         PeachpaymentsV2WebhookEventType::RefundFailed => EventType::RefundFailure,
+        PeachpaymentsV2WebhookEventType::RefundReview => EventType::RefundReview,
         PeachpaymentsV2WebhookEventType::Unknown => EventType::IncomingWebhookEventUnspecified,
     }
 }
@@ -143,7 +145,7 @@ fn webhook_resource_class(
         | EventType::PaymentIntentCaptureSuccess
         | EventType::PaymentIntentExpired
         | EventType::PaymentActionRequired => Some(PeachpaymentsV2WebhookResourceClass::Payment),
-        EventType::RefundSuccess | EventType::RefundFailure => {
+        EventType::RefundSuccess | EventType::RefundFailure | EventType::RefundReview => {
             Some(PeachpaymentsV2WebhookResourceClass::Refund)
         }
         _ => None,
@@ -333,7 +335,7 @@ pub fn build_webhook_payment_response(
         resource_id: Some(ResponseId::ConnectorTransactionId(payment_id)),
         status,
         connector_response_reference_id: None,
-        connector_request_reference_id: None,
+        connector_request_reference_id: payment.merchant_order_reference_id,
         mandate_reference: None,
         error_code,
         error_message: error_message.clone(),

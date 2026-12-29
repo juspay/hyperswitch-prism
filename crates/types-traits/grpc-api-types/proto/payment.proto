@@ -1058,11 +1058,11 @@ enum PaymentMethodType {
   NAVERPAY_WALLET = 149; // Naver Pay
   TRUEMONEY_WALLET = 150; // TrueMoney Wallet
   RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
-  FLOAT = 152;
-  PAYFLEX = 153;
-  HAPPY_PAY = 154;
-  PEACH_EFT = 155;
-  MASTERPASS = 156;
+  FLOAT = 152; // Float BNPL payment method.
+  PAYFLEX = 153; // PayFlex BNPL payment method.
+  HAPPY_PAY = 154; // HappyPay BNPL payment method.
+  PEACH_EFT = 155; // PeachEFT bank transfer payment method.
+  MASTERPASS = 156; // Masterpass wallet redirect payment method.
 }
 
 // Product type enumeration
@@ -6464,12 +6464,19 @@ message PingpongConfig {
 
 // Peach Payments Orchestration API (independent from the BankInt Peachpayments connector).
 message PeachpaymentsV2Config {
+  // Primary profile ID used for 3DS-enabled payments and non-card fallback.
   SecretString threeds_profile_id = 1;
+  // Publishable key configured for the Peach Payments account.
   SecretString publishable_key = 2;
+  // Merchant identifier registered with Peach Payments.
   SecretString merchant_id = 3;
+  // Secret key used to verify HMAC-SHA512 browser redirects and webhook signatures.
   SecretString payment_response_hash_key = 4;
+  // Secret API key sent in the `api-key` header for Orchestration API requests.
   SecretString api_key = 5;
+  // Optional profile ID used for non-3DS card payments.
   optional SecretString no_threeds_profile_id = 6;
+  // Optional host-only override; defaults to the environment config.
   optional string base_url = 50;
 }
 
