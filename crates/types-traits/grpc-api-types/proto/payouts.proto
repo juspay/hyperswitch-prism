@@ -458,8 +458,11 @@ message PayoutMethod {
     TesBankTransferPayout tes = 23;
 
     // WALLET PAYOUTS
+    // Skrill wallet, identified by the recipient's account email
     Skrill skrill = 24;
+    // Neteller wallet, identified by the recipient's account email
     Neteller neteller = 25;
+    // Skrill 1-Tap, identified by the connector's consumer ID for the recipient
     SkrillOneTap skrill_one_tap = 26;
   }
 }
