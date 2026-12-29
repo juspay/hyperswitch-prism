@@ -718,23 +718,15 @@ impl EventServiceImpl {
         let request_data =
             FrmPaymentOutcomeRequest::foreign_try_from(req.clone()).to_grpc_error()?;
 
-        // Connector pre-flight for FRM notifications. Connectors whose status-
-        // update API only accepts terminal outcomes (ClearSale: PGA/PGR, nSure:
-        // fundsCaptured/rejected/…) reject intermediate payment statuses here.
-        // The handler acknowledges the notification with 200 OK and skips the
-        // outbound connector call — same pattern as PSync's
-        // `validate_psync_reference_id`.
-        if let Err(validation_error) = connector_data
+        // Acknowledge notifications the connector does not accept, without
+        // treating an intermediate payment status as a validation failure.
+        if connector_data
             .connector
-            .validate_frm_notification(&request_data)
+            .should_skip_connector_notification(&request_data)
         {
-            let report = validation_error.to_grpc_error();
-            let context = report.current_context();
-            tracing::warn!(
-                error = ?report,
-                error_code = %context.error_code(),
-                "FRM_PAYMENT_OUTCOME_FLOW: connector pre-flight rejected the notification; \
-                 returning 200 OK without calling the connector"
+            tracing::info!(
+                "FRM_PAYMENT_OUTCOME_FLOW: skipping notification; returning 200 OK without \
+                 calling the connector"
             );
             return Ok(tonic::Response::new(NotifyConnectorResponse {
                 status_code: 200,

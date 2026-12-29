@@ -6344,9 +6344,12 @@ message ReddotConfig {
   SecretString mid = 1;
   // RDP merchant secret key, used to build request signatures.
   SecretString secret = 2;
-  // Required true/false string (case-insensitive); invalid values are rejected.
-  // When true (CyberSource-acquired MID), bill_to_* fields are sent to RDP.
-  string acquirer_cybersource = 3;
+  reserved 3;
+  reserved "acquirer_cybersource";
+  // Optional acquirer enum string (case-insensitive): "CYBERSOURCE" or "OTHERS".
+  // Absent or empty is accepted and behaves like OTHERS (no bill_to_* fields sent).
+  // When CYBERSOURCE (CyberSource-acquired MID), bill_to_* fields are sent to RDP.
+  optional string acquirer = 4;
   optional string base_url = 50;
 }
 

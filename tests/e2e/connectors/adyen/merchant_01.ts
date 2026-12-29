@@ -25,6 +25,13 @@ const asynchronousCapture = {
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
   baseConnectorAccount: cardCreditConnectorAccount,
+  // US Visa Credit from https://docs.adyen.com/development-resources/test-cards-and-credentials/test-card-numbers
+  card: {
+    card_number: "4151500000000008",
+    card_exp_month: "03",
+    card_exp_year: "30",
+    card_cvc: "737",
+  },
   threeDsChallenge: {
     // https://docs.adyen.com/development-resources/testing/3d-secure-2-authentication/
     kind: "submit-form",
@@ -35,7 +42,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
       card_holder_name: "Test Customer",
       card_cvc: "737",
     },
-    frameSelectors: ["iframe:visible"],
+    frameSelectors: ["iframe:visible", "iframe:visible"],
     fields: [{ selector: 'input[type="password"]', value: "password" }],
     submitSelector: "#buttonSubmit",
   },

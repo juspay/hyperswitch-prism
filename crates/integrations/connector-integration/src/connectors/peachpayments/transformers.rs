@@ -401,6 +401,7 @@ impl TryFrom<common_enums::CardNetwork> for requests::CardNetworkLowercase {
             common_enums::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
             common_enums::CardNetwork::GeCapital => Ok(Self::GeCapital),
             common_enums::CardNetwork::Uatp => Ok(Self::Uatp),
+            common_enums::CardNetwork::Elo => Ok(Self::Elo),
         }
     }
 }

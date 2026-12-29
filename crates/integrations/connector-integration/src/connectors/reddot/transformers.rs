@@ -160,6 +160,15 @@ fn resolve_reddot_order_id(
         })
 }
 
+/// Acquiring bank behind a RedDot MID, mirrored from the MGA `acquirer`
+/// account detail (same shape as MPGS's acquirer enum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "UPPERCASE", ascii_case_insensitive)]
+pub enum ReddotAcquirer {
+    Cybersource,
+    Others,
+}
+
 /// Red Dot Payment (RDP) credentials.
 ///
 /// Typed RedDot config: `mid` is the RDP merchant id, `secret` is the
@@ -169,13 +178,14 @@ fn resolve_reddot_order_id(
 pub struct ReddotAuthType {
     pub mid: Secret<String>,
     pub secret: Secret<String>,
-    /// Validated account flag; the public config accepts true/false strings.
-    pub acquirer_cybersource: bool,
+    /// Optional validated acquirer; absent/empty config value maps to `None`,
+    /// which behaves like `Others` (no bill_to_* fields sent).
+    pub acquirer: Option<ReddotAcquirer>,
 }
 
 impl ReddotAuthType {
     fn is_cybersource_acquired(&self) -> bool {
-        self.acquirer_cybersource
+        self.acquirer == Some(ReddotAcquirer::Cybersource)
     }
 }
 
@@ -187,21 +197,24 @@ impl TryFrom<&ConnectorSpecificConfig> for ReddotAuthType {
             ConnectorSpecificConfig::Reddot {
                 mid,
                 secret,
-                acquirer_cybersource,
+                acquirer,
                 ..
             } => Ok(Self {
                 mid: mid.to_owned(),
                 secret: secret.to_owned(),
-                acquirer_cybersource: match acquirer_cybersource.to_ascii_lowercase().as_str() {
-                    "true" => true,
-                    "false" => false,
-                    _ => return Err(IntegrationError::InvalidDataFormat {
-                        field_name: "acquirer_cybersource",
-                        context: errors::IntegrationErrorContext {
-                            additional_context: Some("Expected a true or false string".to_string()),
-                            ..Default::default()
-                        },
-                    }.into()),
+                acquirer: match acquirer.as_deref() {
+                    None | Some("") => None,
+                    Some(value) => Some(value.parse::<ReddotAcquirer>().ok().ok_or_else(|| {
+                        error_stack::report!(IntegrationError::InvalidDataFormat {
+                            field_name: "acquirer",
+                            context: errors::IntegrationErrorContext {
+                                additional_context: Some(
+                                    "Expected a CYBERSOURCE or OTHERS string".to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        })
+                    })?),
                 },
             }),
             _ => Err(error_stack::report!(
@@ -291,8 +304,8 @@ pub struct ReddotAuthorizeRequest<
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merchant_reference: Option<String>,
     pub signature: Secret<String>,
-    // bill_to_* — sent only when the MGA account detail `acquirer_cybersource`
-    // is true (mandatory for CyberSource-acquired MIDs, harmless otherwise).
+    // bill_to_* — sent only when the MGA account detail `acquirer`
+    // is CYBERSOURCE (mandatory for CyberSource-acquired MIDs, harmless otherwise).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bill_to_forename: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -562,7 +575,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 })?;
 
                 // bill_to_* only for CyberSource-acquired MIDs (MGA account
-                // detail flag); for those accounts billing is mandatory, so a
+                // detail acquirer = CYBERSOURCE); for those accounts billing is mandatory, so a
                 // missing billing block is a hard error with a clear message.
                 let bill_to = if auth.is_cybersource_acquired() {
                     Some(get_bill_to(&router_data.resource_common_data)?)
