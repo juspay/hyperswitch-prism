@@ -4401,7 +4401,7 @@ pub struct AdyenPaymentsResponseData {
     pub status: AttemptStatus,
     pub error: Option<ErrorResponse>,
     pub payments_response_data: PaymentsResponseData,
-    pub txn_amount: Option<MinorUnit>,
+    pub txn_amount: Option<Amount>,
     pub connector_response: Option<ConnectorResponseData>,
 }
 
@@ -4779,17 +4779,10 @@ where
             _ => None,
         }
         .map(|amount| {
-            let currency = router_data
-                .resource_common_data
-                .money
-                .as_ref()
-                .map(|money| money.currency())
-                .unwrap_or_default();
-
             utils::response_amount_to_money(
                 &super::AMOUNT_CONVERTER,
-                amount,
-                currency,
+                amount.value,
+                amount.currency,
                 http_code,
                 connector_types::ConnectorEnum::Adyen,
             )
@@ -4931,8 +4924,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         .map(|amount| {
             utils::response_amount_to_money(
                 &super::AMOUNT_CONVERTER,
-                amount,
-                router_data.request.currency,
+                amount.value,
+                amount.currency,
                 http_code,
                 connector_types::ConnectorEnum::Adyen,
             )
@@ -5263,7 +5256,7 @@ pub fn get_adyen_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response.amount;
     let connector_response = pmt.and_then(|pmt| {
         response
             .additional_data
@@ -5374,7 +5367,7 @@ pub fn get_present_to_shopper_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response.amount;
 
     Ok(AdyenPaymentsResponseData {
         status,
@@ -5555,7 +5548,7 @@ pub fn get_qr_code_response(
         status,
         error,
         payments_response_data,
-        txn_amount: response.amount.map(|amount| amount.value),
+        txn_amount: response.amount,
         connector_response: None,
     })
 }
@@ -5652,7 +5645,7 @@ pub fn get_webhook_response(
         None
     };
 
-    let txn_amount = response.amount.as_ref().map(|amount| amount.value);
+    let txn_amount = response.amount.clone();
     let connector_response = build_connector_response(&response);
 
     if is_multiple_capture_psync_flow {
@@ -5881,7 +5874,7 @@ pub fn get_redirection_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response.amount;
 
     Ok(AdyenPaymentsResponseData {
         status,
@@ -7502,8 +7495,8 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         .map(|amount| {
             utils::response_amount_to_money(
                 &super::AMOUNT_CONVERTER,
-                amount,
-                router_data.request.currency,
+                amount.value,
+                amount.currency,
                 http_code,
                 connector_types::ConnectorEnum::Adyen,
             )
