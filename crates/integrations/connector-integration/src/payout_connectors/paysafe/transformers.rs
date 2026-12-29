@@ -23,7 +23,7 @@ use domain_types::{
 use error_stack::Report;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
-use std::fmt::Debug;
+use std::{fmt::Debug, str::FromStr};
 
 fn unsupported_payout_method_error(flow: &str, supported: &str) -> Report<IntegrationError> {
     IntegrationError::NotSupported {
@@ -141,7 +141,7 @@ enum PaysafePayoutMethod {
         paysafecard: PaysafePaysafecardPayout,
     },
     Skrill {
-        skrill: PaysafeWalletPayout,
+        skrill: PaysafeSkrillPayout,
     },
     SkrillOneTap {
         #[serde(rename = "skrill1tap")]
@@ -162,6 +162,20 @@ struct PaysafeWalletPayout {
 #[serde(rename_all = "camelCase")]
 struct PaysafeSkrillOneTapPayout {
     consumer_id: Secret<String>,
+    email_subject: String,
+    email_message: String,
+}
+
+// Paysafe rejects Skrill standalone-credit handles without both notification fields (5068).
+const SKRILL_PAYOUT_EMAIL_SUBJECT: &str = "Payout";
+const SKRILL_PAYOUT_EMAIL_MESSAGE: &str = "You have received a payout.";
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct PaysafeSkrillPayout {
+    consumer_id: Email,
+    email_subject: String,
+    email_message: String,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -221,6 +235,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .connector_request_reference_id
             .clone();
 
+        let email_subject = SKRILL_PAYOUT_EMAIL_SUBJECT.to_string();
+        let email_message = item
+            .resource_common_data
+            .description
+            .clone()
+            .filter(|description| !description.trim().is_empty())
+            .unwrap_or_else(|| SKRILL_PAYOUT_EMAIL_MESSAGE.to_string());
+
         let (account_kind, wallet_method) = match item.request.payout_method_data.as_ref() {
             Some(PayoutMethodData::GiftCard(GiftCardPayout::PaySafeCard(_))) => {
                 (PaysafeAccountKind::PaysafeGiftCard, None)
@@ -230,8 +252,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 Some((
                     PaysafePaymentType::Skrill,
                     PaysafePayoutMethod::Skrill {
-                        skrill: PaysafeWalletPayout {
+                        skrill: PaysafeSkrillPayout {
                             consumer_id: skrill.email.clone(),
+                            email_subject,
+                            email_message,
                         },
                     },
                 )),
@@ -243,6 +267,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     PaysafePayoutMethod::SkrillOneTap {
                         skrill_one_tap: PaysafeSkrillOneTapPayout {
                             consumer_id: one_tap.consumer_id.clone(),
+                            email_subject,
+                            email_message,
                         },
                     },
                 )),
@@ -258,10 +284,58 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     },
                 )),
             ),
+            // Closed-loop payout: psp_token is the wallet account returned as
+            // sender_payment_instrument_id on the pay-in.
+            Some(PayoutMethodData::Passthrough(passthrough)) => {
+                let consumer_id =
+                    Email::from_str(passthrough.psp_token.peek()).map_err(|_| {
+                        IntegrationError::InvalidDataFormat {
+                            field_name: "payout_method_data.passthrough.psp_token",
+                            context: IntegrationErrorContext {
+                                additional_context: Some(
+                                    "Paysafe Payout Create Recipient - psp_token must be the wallet account email returned as sender_payment_instrument_id"
+                                        .to_string(),
+                                ),
+                                suggested_action: None,
+                                doc_url: None,
+                            },
+                        }
+                    })?;
+                match passthrough.token_type {
+                    common_enums::PaymentMethodType::Skrill => (
+                        PaysafeAccountKind::Skrill,
+                        Some((
+                            PaysafePaymentType::Skrill,
+                            PaysafePayoutMethod::Skrill {
+                                skrill: PaysafeSkrillPayout {
+                                    consumer_id,
+                                    email_subject,
+                                    email_message,
+                                },
+                            },
+                        )),
+                    ),
+                    common_enums::PaymentMethodType::Neteller => (
+                        PaysafeAccountKind::Neteller,
+                        Some((
+                            PaysafePaymentType::Neteller,
+                            PaysafePayoutMethod::Neteller {
+                                neteller: PaysafeWalletPayout { consumer_id },
+                            },
+                        )),
+                    ),
+                    _ => {
+                        return Err(unsupported_payout_method_error(
+                            "Payout Create Recipient",
+                            "Skrill or Neteller passthrough",
+                        ));
+                    }
+                }
+            }
             Some(_) | None => {
                 return Err(unsupported_payout_method_error(
                     "Payout Create Recipient",
-                    "paysafecard, Skrill, Skrill 1-Tap, or Neteller",
+                    "paysafecard, Skrill, Skrill 1-Tap, Neteller, or passthrough",
                 ));
             }
         };
@@ -304,8 +378,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
 
         if let Some((payment_type, payout_method)) = wallet_method {
-            // Notification fields and browser return links are explicitly deferred.
-            // Skrill/1-Tap acceptance must be verified after their required fields are added.
+            // Browser return links are not required for standalone credits.
             return Ok(Self {
                 merchant_ref_num,
                 transaction_type: PaysafeTransactionType::StandaloneCredit,
@@ -541,7 +614,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             Some(PayoutMethodData::GiftCard(GiftCardPayout::PaySafeCard(_)))
             | Some(PayoutMethodData::Wallet(Wallet::Skrill(_)))
             | Some(PayoutMethodData::Wallet(Wallet::SkrillOneTap(_)))
-            | Some(PayoutMethodData::Wallet(Wallet::Neteller(_))) => {}
+            | Some(PayoutMethodData::Wallet(Wallet::Neteller(_)))
+            | Some(PayoutMethodData::Passthrough(_)) => {}
             _ => {
                 return Err(unsupported_payout_method_error(
                     "Payout Transfer",

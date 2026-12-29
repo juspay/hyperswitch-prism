@@ -159,11 +159,31 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
 
         let typed =
             macros::serialize_typed_connector_payload(&response, "typed_connector_response");
+        // Paysafe's top-level message is generic ("Field error(s)"); the fields are in `fieldErrors`.
+        let reason = response
+            .error
+            .field_errors
+            .as_ref()
+            .filter(|field_errors| !field_errors.is_empty())
+            .map(|field_errors| {
+                field_errors
+                    .iter()
+                    .map(|field_error| format!("{}: {}", field_error.field, field_error.error))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .or_else(|| {
+                response
+                    .error
+                    .details
+                    .as_ref()
+                    .map(|details| details.join(", "))
+            });
         Ok(ErrorResponse {
             status_code: res.status_code,
             code: response.error.code,
             message: response.error.message,
-            reason: None,
+            reason,
             attempt_status: None,
             connector_transaction_id: None,
             network_advice_code: None,

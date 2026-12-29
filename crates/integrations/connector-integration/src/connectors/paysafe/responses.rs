@@ -17,6 +17,22 @@ pub struct PaysafePaymentsResponse {
     pub gateway_reconciliation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Error>,
+    // Processor-specific and free-form, so it is kept untyped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway_response: Option<serde_json::Value>,
+}
+
+impl PaysafePaymentsResponse {
+    /// Wallet account that funded the payment (Skrill `pay_from_email`, Neteller
+    /// `profile.email`). Replayed as the consumerId of a closed-loop standalone credit.
+    pub fn sender_payment_instrument_id(&self) -> Option<String> {
+        let gateway_response = self.gateway_response.as_ref()?;
+        gateway_response
+            .get("pay_from_email")
+            .or_else(|| gateway_response.pointer("/profile/email"))
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
