@@ -3,7 +3,7 @@
 //! This module centralizes all status values used across field-probe to avoid
 //! magic strings and make the codebase more maintainable.
 
-use std::fmt;
+use std::{fmt, str::FromStr};
 
 /// Represents the result status of probing a connector flow.
 ///
@@ -63,10 +63,10 @@ impl From<FlowStatus> for String {
     }
 }
 
-impl TryFrom<&str> for FlowStatus {
-    type Error = String;
+impl FromStr for FlowStatus {
+    type Err = String;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "supported" => Ok(Self::Supported),
             "not_implemented" => Ok(Self::NotImplemented),
@@ -126,19 +126,19 @@ mod tests {
     #[test]
     fn test_status_try_from() {
         assert_eq!(
-            FlowStatus::try_from("supported").unwrap(),
+            FlowStatus::from_str("supported").unwrap(),
             FlowStatus::Supported
         );
         assert_eq!(
-            FlowStatus::try_from("not_implemented").unwrap(),
+            FlowStatus::from_str("not_implemented").unwrap(),
             FlowStatus::NotImplemented
         );
         assert_eq!(
-            FlowStatus::try_from("not_supported").unwrap(),
+            FlowStatus::from_str("not_supported").unwrap(),
             FlowStatus::NotSupported
         );
-        assert_eq!(FlowStatus::try_from("error").unwrap(), FlowStatus::Failed);
-        assert!(FlowStatus::try_from("unknown").is_err());
+        assert_eq!(FlowStatus::from_str("error").unwrap(), FlowStatus::Failed);
+        assert!(FlowStatus::from_str("unknown").is_err());
     }
 
     #[test]

@@ -253,10 +253,10 @@ pub enum StorePaymentMethod {
     MerchantInitiated,
 }
 
-impl TryFrom<&str> for MonerisCardBrand {
-    type Error = Report<IntegrationError>;
+impl FromStr for MonerisCardBrand {
+    type Err = Report<IntegrationError>;
 
-    fn try_from(network: &str) -> Result<Self, Self::Error> {
+    fn from_str(network: &str) -> Result<Self, Self::Err> {
         // Uppercase normalises Apple Pay ("masterCard", "amex") and Google Pay ("MASTERCARD")
         // to match the SCREAMING_SNAKE_CASE serde aliases on common_enums::CardNetwork.
         let card_network: common_enums::CardNetwork =
