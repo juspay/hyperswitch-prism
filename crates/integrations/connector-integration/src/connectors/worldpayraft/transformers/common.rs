@@ -798,6 +798,17 @@ pub(in crate::connectors::worldpayraft) fn initial_authorized_amount<'a>(
         .or(metadata_amount)
 }
 
+pub(super) fn original_transaction_link_id(
+    original_authorization_data: Option<&OriginalAuthorizationData>,
+    metadata_link_id: Option<String>,
+) -> Option<String> {
+    original_authorization_data
+        .and_then(|data| data.network_transaction_link_id.as_ref())
+        .filter(|link_id| !link_id.trim().is_empty())
+        .cloned()
+        .or(metadata_link_id)
+}
+
 impl WorldpayraftConnectorMetadata {
     pub(in crate::connectors::worldpayraft) fn transaction_type(
         &self,

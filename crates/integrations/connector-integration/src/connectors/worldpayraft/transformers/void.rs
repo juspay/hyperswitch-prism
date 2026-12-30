@@ -173,7 +173,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     retrieval_ref_number: retrieval_ref.to_string(),
                     // Credit authorization requests do not accept SystemTraceNumber.
                     system_trace_number: None,
-                    transaction_link_id: metadata.transaction_link_id,
+                    transaction_link_id: original_transaction_link_id(
+                        router_data.request.original_authorization_data.as_ref(),
+                        metadata.transaction_link_id,
+                    ),
                 },
                 world_pay_merchant_id: auth.merchant_id,
                 api_transaction_id,
