@@ -2202,6 +2202,14 @@ impl CardNetwork {
     pub fn is_us_local_network(&self) -> bool {
         matches!(self, Self::Star | Self::Pulse | Self::Accel | Self::Nyce)
     }
+
+    /// Network from an Apple Pay or Google Pay network name ("MasterCard", "AMEX"), case-insensitive.
+    pub fn from_wallet_network(network: &str) -> Option<Self> {
+        use serde::{de::IntoDeserializer, Deserialize};
+        let name: serde::de::value::StringDeserializer<serde::de::value::Error> =
+            network.to_uppercase().into_deserializer();
+        Self::deserialize(name).ok()
+    }
 }
 
 /// The funding type of a card (credit, debit, prepaid, etc.)
@@ -3305,6 +3313,14 @@ impl CanadaStatesAbbreviation {
             _ => None,
         }
     }
+}
+
+/// The platform the customer paid on, as the client's X-Client-Platform header says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientPlatform {
+    Web,
+    Ios,
+    Android,
 }
 
 /// Describes the channel through which the payment was initiated.
