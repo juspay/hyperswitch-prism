@@ -789,16 +789,16 @@ pub struct WorldpayraftConnectorMetadata {
     pub brand_specific_data: Option<WorldpayraftBrandSpecificData>,
 }
 
-impl WorldpayraftConnectorMetadata {
-    pub(in crate::connectors::worldpayraft) fn initial_authorized_amount<'a>(
-        &'a self,
-        original_authorization_data: Option<&'a OriginalAuthorizationData>,
-    ) -> Option<&'a Money> {
-        original_authorization_data
-            .and_then(|data| data.original_authorized_money.as_ref())
-            .or(self.original_authorized_amount.as_ref())
-    }
+pub(in crate::connectors::worldpayraft) fn initial_authorized_amount<'a>(
+    original_authorization_data: Option<&'a OriginalAuthorizationData>,
+    metadata_amount: Option<&'a Money>,
+) -> Option<&'a Money> {
+    original_authorization_data
+        .and_then(|data| data.original_authorized_money.as_ref())
+        .or(metadata_amount)
+}
 
+impl WorldpayraftConnectorMetadata {
     pub(in crate::connectors::worldpayraft) fn transaction_type(
         &self,
     ) -> Result<WorldpayraftTransactionType, error_stack::Report<errors::IntegrationError>> {

@@ -908,8 +908,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let preauthorized_amount = if is_debit {
             None
         } else {
-            metadata
-                .initial_authorized_amount(request.original_authorization_data.as_ref())
+            let original_amount = initial_authorized_amount(
+                router_data.request.original_authorization_data.as_ref(),
+                metadata.original_authorized_amount.as_ref(),
+            );
+            original_amount
                 .or(router_data.resource_common_data.authorized_money.as_ref())
                 .or(router_data.resource_common_data.money.as_ref())
                 .map(|original_amount| {
@@ -1946,11 +1949,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 "connector_feature_data.reference_trace_numbers.authorization_number",
             )());
         }
-        let original_amount = metadata
-            .initial_authorized_amount(request.original_authorization_data.as_ref())
-            .ok_or_else(missing_field_err(
-                "original_authorization_data.original_authorized_amount",
-            ))?;
+        let original_amount = initial_authorized_amount(
+            request.original_authorization_data.as_ref(),
+            metadata.original_authorized_amount.as_ref(),
+        )
+        .ok_or_else(missing_field_err(
+            "original_authorization_data.original_authorized_amount",
+        ))?;
         if original_amount.currency() != amount.currency() {
             return Err(errors::IntegrationError::InvalidDataFormat {
                 field_name: "amount.currency",
