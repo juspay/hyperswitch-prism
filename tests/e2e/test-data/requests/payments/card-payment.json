@@ -1,0 +1,15 @@
+{
+  "amount": 6000,
+  "currency": "USD",
+  "payment_method": "card",
+  "payment_method_type": "credit",
+  "return_url": "https://example.com",
+  "description": "Synthetic E2E card payment",
+  "setup_future_usage": null,
+  "statement_descriptor_name": "SYNTHETIC",
+  "statement_descriptor_suffix": "E2E",
+  "metadata": {
+    "test_suite": "ucs_e2e",
+    "payment_journey": "card"
+  }
+}

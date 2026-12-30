@@ -206,7 +206,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Payment Method"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -1094,6 +1094,32 @@
       "default": {
         "status": "not_supported",
         "error": "SetupMandate Payment Method (only Card supported) is not supported by Airwallex"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for airwallex"
       }
     },
     "verify_redirect": {

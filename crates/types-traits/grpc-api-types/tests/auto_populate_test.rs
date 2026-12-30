@@ -1,5 +1,5 @@
 //! Proves the descriptor-driven `auto_populate` mechanism end-to-end for
-//! `os_based_return_url`, without any hand-written field -> message mapping.
+//! `os_based_return_url` and `webhook_secrets`, without any hand-written field -> message mapping.
 //!
 //! Split into two groups:
 //! - direct-setter tests, exercising `AuthenticatorClientAuthenticationContext`'s
@@ -10,12 +10,13 @@
 
 use std::collections::HashMap;
 
-use grpc_api_types::auto_populate::PopulateOsBasedReturnUrl;
+use grpc_api_types::auto_populate::{PopulateOsBasedReturnUrl, PopulateWebhookSecrets};
 use grpc_api_types::payments::{
     merchant_authentication_service_create_client_authentication_token_request,
-    AuthenticatorClientAuthenticationContext, ClientPlatform,
-    MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest, OsBasedReturnUrl,
-    PaymentClientAuthenticationContext, PaymentServiceVoidRequest,
+    AuthenticatorClientAuthenticationContext, ClientPlatform, CompositeEventHandleRequest,
+    EventServiceHandleRequest, MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest,
+    OsBasedReturnUrl, PaymentClientAuthenticationContext, PaymentServiceVoidRequest,
+    WebhookSecrets,
 };
 
 fn sample_return_url_map() -> HashMap<String, String> {
@@ -268,4 +269,50 @@ fn unrelated_request_with_no_path_to_the_field_is_a_true_noop() {
         req, before,
         "a request with no path to the field must be completely unaffected by populate"
     );
+}
+
+// ---------------------------------------------------------------------
+// webhook_secrets: connector config is the source of truth, so the
+// generated setter always writes (fills when absent, overrides when sent).
+// ---------------------------------------------------------------------
+
+fn config_webhook_secrets() -> WebhookSecrets {
+    WebhookSecrets {
+        secret: "from-config".to_string(),
+        additional_secret: None,
+    }
+}
+
+#[test]
+fn webhook_secrets_filled_when_request_sent_none() {
+    let mut req = EventServiceHandleRequest::default();
+
+    req.populate_webhook_secrets(config_webhook_secrets());
+
+    assert_eq!(req.webhook_secrets, Some(config_webhook_secrets()));
+}
+
+#[test]
+fn webhook_secrets_from_config_override_request_value() {
+    let mut req = CompositeEventHandleRequest {
+        webhook_secrets: Some(WebhookSecrets {
+            secret: "from-request".to_string(),
+            additional_secret: Some("extra".to_string()),
+        }),
+        ..Default::default()
+    };
+
+    req.populate_webhook_secrets(config_webhook_secrets());
+
+    assert_eq!(req.webhook_secrets, Some(config_webhook_secrets()));
+}
+
+#[test]
+fn webhook_secrets_on_request_without_the_field_is_a_noop() {
+    let mut req = PaymentServiceVoidRequest::default();
+    let before = req.clone();
+
+    req.populate_webhook_secrets(config_webhook_secrets());
+
+    assert_eq!(req, before);
 }

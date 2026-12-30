@@ -160,8 +160,8 @@
         "error": "Only card payments are supported is not supported by Silverflow"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Only card payments are supported is not supported by Silverflow"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -754,6 +754,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: setup_mandate flow for silverflow"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for silverflow"
       }
     },
     "verify_redirect": {

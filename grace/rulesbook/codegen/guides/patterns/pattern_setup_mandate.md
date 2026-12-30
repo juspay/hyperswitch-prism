@@ -146,8 +146,13 @@ fn get_url(&self, req: &RouterDataV2<SetupMandate, ...>) -> CustomResult<String,
 **Connectors**: Adyen, Cybersource, Authorizedotnet
 
 ```rust
-// Use zero amount for verification
-let amount = MinorUnit::new(0);
+// Use zero amount for verification. Build domain Money with `Money::zero`
+// (`Money::from_minor_unit` is disallowed in connector-integration, clippy.toml).
+let amount = data.connector.amount_converter
+    .convert(&Money::zero(data.router_data.request.currency))
+    .change_context(IntegrationError::AmountConversionFailed {
+        context: Default::default(),
+    })?;
 ```
 
 #### Minimal Amount (30%)
@@ -155,10 +160,12 @@ let amount = MinorUnit::new(0);
 
 ```rust
 // Use minimal amount (typically $0.01 or equivalent)
-let amount = data.connector.amount_converter.convert(
-    common_utils::types::MinorUnit::new(1),
-    data.router_data.request.currency,
-)?;
+// `Money::one_minor_unit` is one minor unit, not one major unit (tsys/transformers.rs).
+let amount = data.connector.amount_converter
+    .convert(&Money::one_minor_unit(data.router_data.request.currency))
+    .change_context(IntegrationError::AmountConversionFailed {
+        context: Default::default(),
+    })?;
 ```
 
 #### No Amount Required (10%)
@@ -432,7 +439,7 @@ use std::collections::HashMap;
 use common_utils::{
     ext_traits::OptionExt, pii, request::Method,
     // Import only the unit(s) this connector actually uses; all five live in common_utils::types.
-    types::{MinorUnit, StringMinorUnit, StringMajorUnit, FloatMajorUnit, StringTwoDecimalUnit}
+    types::{MinorUnit, Money, StringMinorUnit, StringMajorUnit, FloatMajorUnit, StringTwoDecimalUnit}
 };
 use domain_types::{
     connector_flow::{Authorize, SetupMandate},
@@ -738,8 +745,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
 
         // Minimal amount (e.g., $0.01 or 1 unit)
         let amount = item.connector.amount_converter.convert(
-            MinorUnit::new(1),
-            router_data.request.currency,
+            &Money::one_minor_unit(router_data.request.currency),
         )?;
 
         let payment_data = match &router_data.request.payment_method_data {
@@ -765,7 +771,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
                     };
                     mandate_amount_data.and_then(|amount_data| {
                         item.connector.amount_converter
-                            .convert(amount_data.amount, amount_data.currency)
+                            .convert(&amount_data.money)
                             .ok()
                             .map(|max_amount| {ConnectorName}SubscriptionData {
                                 subscription_type: {ConnectorName}SubscriptionType::Unscheduled,
@@ -870,25 +876,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::mark
             },
             response: Ok(payments_response_data),
             ..router_data.clone()
-        })
-    }
-}
-
-// Helper struct for router data transformation
-pub struct {ConnectorName}RouterData<T, U> {
-    pub amount: {AmountType},
-    pub router_data: T,
-    pub connector: U,
-}
-
-impl<T, U> TryFrom<({AmountType}, T, U)> for {ConnectorName}RouterData<T, U> {
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from((amount, router_data, connector): ({AmountType}, T, U)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            router_data,
-            connector,
         })
     }
 }
@@ -1055,8 +1042,7 @@ fn get_amount_data_for_setup_mandate(item: &AdyenRouterData<...>) -> Amount {
 ```rust
 // In request transformation
 let amount = data.connector.amount_converter.convert(
-    MinorUnit::new(1),  // Minimal amount (e.g., $0.01)
-    data.router_data.request.currency,
+    &Money::one_minor_unit(data.router_data.request.currency),  // Minimal amount (one minor unit, e.g. $0.01)
 )?;
 ```
 
@@ -1079,7 +1065,7 @@ let subscription = router_data.request.setup_mandate_details.as_ref()
             mandate_amount_data.map(|amount_data| SubscriptionData {
                 subscription_type: SubscriptionType::Unscheduled,
                 name: "Recurring Payment".to_string(),
-                max_amount: convert_amount(amount_data.amount),
+                max_amount: convert_amount(&amount_data.money),
             })
         })
     });
@@ -1185,7 +1171,7 @@ These five connectors were added between commits `846fc79da` and `92ebf92a0`. Ea
 - **Request struct**: `pub struct Shift4SetupMandateRequest<T: PaymentMethodDataTypes>` with `captured: bool` (always `false`), optional embedded `customer` payload — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1221`.
 - **Response alias**: `pub type Shift4SetupMandateResponse = Shift4PaymentsResponse` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1254`.
 - **Mandate id extraction**: uses `response.id` (charge id) as `connector_mandate_id`; see response-transformation block starting at `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1363`.
-- **Amount handling**: caller-supplied `minor_amount` — 0 permitted for zero-dollar CoF, but missing is rejected as `MissingRequiredField { field_name: "amount" }` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1330`.
+- **Amount handling**: caller-supplied amount (`request.money: Option<Money>`) — 0 permitted for zero-dollar CoF, but missing is rejected as `MissingRequiredField { field_name: "amount" }` — `crates/integrations/connector-integration/src/connectors/shift4/transformers.rs:1330`.
 
 ### NMI (PR #1060, commit `48437cd7a`)
 
@@ -1282,115 +1268,7 @@ impl ConnectorCommon for {ConnectorName} {
 
 ## Testing Patterns
 
-### Unit Test Structure for SetupMandate
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain_types::connector_types::PaymentFlowData;
-    use common_enums::{Currency, AttemptStatus};
-
-    #[test]
-    fn test_setup_mandate_request_transformation() {
-        // Create test router data for mandate setup
-        let router_data = create_test_setup_mandate_router_data();
-
-        let connector_req = {ConnectorName}SetupMandateRequest::try_from(&router_data);
-
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-
-        // Verify mandate-specific fields
-        assert_eq!(req.confirm, true);  // For Stripe-style
-        assert_eq!(req.usage, Some(common_enums::FutureUsage::OffSession));
-        // OR for zero-auth style
-        // assert_eq!(req.amount, MinorUnit::new(0));
-        // assert_eq!(req.store_payment_method, Some(true));
-    }
-
-    #[test]
-    fn test_setup_mandate_response_transformation() {
-        let response = {ConnectorName}SetupMandateResponse {
-            id: "mandate_test_id".to_string(),
-            status: {ConnectorName}MandateStatus::Succeeded,
-            customer: Some("cust_123".to_string()),
-            client_secret: Some(Secret::new("secret_123".to_string())),
-        };
-
-        let router_data = create_test_setup_mandate_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-
-        let router_data_result = result.unwrap();
-        assert_eq!(router_data_result.resource_common_data.status, AttemptStatus::Charged);
-
-        // Verify mandate reference extraction
-        if let Ok(PaymentsResponseData::TransactionResponse { mandate_reference, .. }) =
-            &router_data_result.response
-        {
-            assert!(mandate_reference.is_some());
-            let mandate_ref = mandate_reference.as_ref().unwrap();
-            assert_eq!(mandate_ref.connector_mandate_id, Some("mandate_test_id".to_string()));
-        } else {
-            panic!("Expected TransactionResponse with mandate_reference");
-        }
-    }
-
-    #[test]
-    fn test_setup_mandate_with_subscription_data() {
-        // Test subscription-based mandate setup (Noon pattern)
-        let router_data = create_test_router_data_with_mandate_details();
-
-        let connector_req = {ConnectorName}SetupMandateRequest::try_from(&router_data);
-        assert!(connector_req.is_ok());
-
-        let req = connector_req.unwrap();
-        assert!(req.subscription.is_some());
-        assert_eq!(req.configuration.tokenize_c_c, Some(true));
-    }
-
-    fn create_test_setup_mandate_router_data() -> RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData, PaymentsResponseData> {
-        // Create test router data structure with mandate setup details
-        // ... implementation
-    }
-}
-```
-
-### Integration Test Pattern
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_setup_mandate_flow_integration() {
-        let connector = {ConnectorName}::new();
-
-        // Mock mandate setup request data
-        let request_data = create_test_setup_mandate_request();
-
-        // Test headers generation
-        let headers = connector.get_headers(&request_data).unwrap();
-        assert!(headers.contains(&("Content-Type".to_string(), "application/json".into())));
-
-        // Test URL generation for mandate endpoint
-        let url = connector.get_url(&request_data).unwrap();
-        assert!(url.contains("setup") || url.contains("payment") || url.contains("customer"));
-
-        // Test request body generation
-        let request_body = connector.get_request_body(&request_data).unwrap();
-        assert!(request_body.is_some());
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1450,13 +1328,7 @@ mod integration_tests {
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test request transformation with card payment method
-  - [ ] Test response transformation with successful mandate
-  - [ ] Test mandate_reference extraction
-  - [ ] Test status mapping for mandate statuses
-  - [ ] Test subscription data building (if applicable)
-  - [ ] Test error handling for mandate-specific errors
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test headers generation
@@ -1522,8 +1394,8 @@ mod integration_tests {
 
 | API Expects | Amount Value | Example |
 |-------------|--------------|---------|
-| Zero amount for verification | `MinorUnit::new(0)` | Adyen, Cybersource |
-| Minimal amount (1 cent/unit) | `MinorUnit::new(1)` | Noon |
+| Zero amount for verification | `Money::zero(currency)` (or `MinorUnit::new(0)` when the field is `MinorUnit`) | Adyen, Cybersource |
+| Minimal amount (1 cent/unit) | `Money::one_minor_unit(currency)` | Noon |
 | No amount required | N/A | Stripe Setup Intents |
 
 ### Mandate Pattern Selection Guide

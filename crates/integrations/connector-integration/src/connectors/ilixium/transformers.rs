@@ -733,7 +733,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(&request.amount)
+            .convert(&request.money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -741,7 +741,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.amount.amount.get_amount_as_i64(),
+                        request.money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -834,10 +834,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: request.amount.amount,
-                currency,
-            })
+            .convert(&request.money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -845,7 +842,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert amount {} {} into Ilixium's transaction.amount \
                          (minor units, digits only, sent as a JSON string).",
-                        request.amount.amount.get_amount_as_i64(),
+                        request.money.amount().get_amount_as_i64(),
                         currency
                     )),
                 },
@@ -1055,7 +1052,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(&request.amount_to_capture)
+            .convert(&request.capture_money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1063,7 +1060,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_amount_to_capture {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.amount_to_capture.amount.get_amount_as_i64(),
+                        request.capture_money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -1183,7 +1180,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         };
 
         let minor_amount = request
-            .amount
+            .money
             .as_ref()
             .ok_or_else(|| missing("amount", "amount"))?;
         let currency = request
@@ -1193,10 +1190,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: minor_amount.amount,
-                currency,
-            })
+            .convert(minor_amount)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1204,7 +1198,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert void amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        minor_amount.amount.get_amount_as_i64(),
+                        minor_amount.amount().get_amount_as_i64(),
                         currency
                     )),
                 },
@@ -1411,7 +1405,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let amount = item
             .connector
             .amount_converter
-            .convert(&request.refund_amount)
+            .convert(&request.refund_money)
             .change_context(errors::IntegrationError::AmountConversionFailed {
                 context: errors::IntegrationErrorContext {
                     suggested_action: None,
@@ -1419,7 +1413,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     additional_context: Some(format!(
                         "Failed to convert minor_refund_amount {} {} into Ilixium's \
                          transaction.amount (minor units, digits only, sent as a JSON string).",
-                        request.refund_amount.amount.get_amount_as_i64(),
+                        request.refund_money.amount().get_amount_as_i64(),
                         request.currency
                     )),
                 },
@@ -2655,8 +2649,8 @@ fn extract_history_period_start(
 ///   knows when the payment was created can sync it at any age.
 /// * **Default** — otherwise `[now - 24h, now]`, the widest window the API allows. A payment
 ///   whose operations all fall outside it simply will not appear in the report, which surfaces as
-///   the explicit "not found in window" error built by [`build_history_not_found_error`] rather
-///   than as a guessed status.
+///   the "status unchanged" response built by [`history_status_unchanged`] rather than as a
+///   guessed status.
 ///
 /// The 24-hour cap is satisfied by construction — the window is *clamped*, never widened — so the
 /// platform can never answer `VA73` because of a period this function chose.
@@ -2983,23 +2977,67 @@ impl IlixiumHistoryResponse {
     /// recent `entryDate` is the current truth. Entries whose `entryDate` is missing or
     /// unparsable sort below every dated entry (`None < Some` for `Option<OffsetDateTime>`), and
     /// ties are broken by document order so that a later duplicate still wins.
+    ///
+    /// **Except a rejected follow-up.** A `CAPTURE` or `REVERSAL` that Ilixium refuses (for
+    /// example a second capture, answered `112` "Transaction already captured") is also appended
+    /// as its own newer entry, but it changes nothing about the payment. When the latest entry is
+    /// such a failed `CAPTURE`/`REVERSAL` and an earlier `SUCCESS` `CAPTURE`/`AUTH_CAP`/`REVERSAL`
+    /// exists, the newest of those successes is returned instead.
     pub fn latest_payment_operation(&self, merchant_ref: &str) -> Option<&IlixiumHistoryOperation> {
-        self.operation
-            .iter()
-            .enumerate()
-            .filter(|(_, operation)| {
+        let candidates = || {
+            self.operation.iter().filter(|operation| {
                 operation.merchant_ref() == Some(merchant_ref)
                     && operation
                         .operation_type
                         .is_some_and(is_payment_lifecycle_operation)
             })
-            .max_by(|(left_index, left), (right_index, right)| {
-                left.entry_instant()
-                    .cmp(&right.entry_instant())
-                    .then_with(|| left_index.cmp(right_index))
-            })
-            .map(|(_, operation)| operation)
+        };
+        let is_follow_up = |operation: &IlixiumHistoryOperation| {
+            matches!(
+                operation.operation_type,
+                Some(IlixiumOperationType::Capture | IlixiumOperationType::Reversal)
+            )
+        };
+
+        let latest = newest_history_entry(candidates())?;
+        let latest_failed = latest.status.as_ref().is_some_and(|status| {
+            matches!(
+                status.code,
+                IlixiumHistoryStatusCode::Declined
+                    | IlixiumHistoryStatusCode::Rejected
+                    | IlixiumHistoryStatusCode::Error
+                    | IlixiumHistoryStatusCode::Exception
+                    | IlixiumHistoryStatusCode::ValidationErrors
+            )
+        });
+        if !(latest_failed && is_follow_up(latest)) {
+            return Some(latest);
+        }
+        newest_history_entry(candidates().filter(|operation| {
+            (is_follow_up(operation)
+                || operation.operation_type == Some(IlixiumOperationType::AuthCap))
+                && operation
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status.code == IlixiumHistoryStatusCode::Success)
+        }))
+        .or(Some(latest))
     }
+}
+
+/// The entry with the latest `entryDate`, ties broken by document order (see
+/// [`IlixiumHistoryResponse::latest_payment_operation`]).
+fn newest_history_entry<'a>(
+    operations: impl Iterator<Item = &'a IlixiumHistoryOperation>,
+) -> Option<&'a IlixiumHistoryOperation> {
+    operations
+        .enumerate()
+        .max_by(|(left_index, left), (right_index, right)| {
+            left.entry_instant()
+                .cmp(&right.entry_instant())
+                .then_with(|| left_index.cmp(right_index))
+        })
+        .map(|(_, operation)| operation)
 }
 
 /// Maps one history `operation[]` entry onto a UCS attempt status.
@@ -3123,48 +3161,37 @@ fn build_history_query_error(
     }
 }
 
-/// The error surfaced when the query succeeded but the payment is **not in the report**.
+/// The response returned when the query succeeded but the payment is **not in the report**.
 ///
-/// This is emphatically *not* a failed payment. Ilixium's report is windowed and capped at 24
-/// hours, so an absent `merchantRef` means one of: the payment is older than the queried window,
-/// it is newer than `periodEndDate`, or the platform has not recorded an operation for it yet.
-/// None of those is a payment outcome, so `attempt_status` echoes the status the sync started
-/// with — `PaymentFlowData::status`, which the framework seeds to `Pending` for a sync — leaving
-/// the caller's view of the payment exactly as it was, and the message spells out the one thing
-/// the caller can actually do about it.
-fn build_history_not_found_error(
-    merchant_ref: &str,
-    current_status: AttemptStatus,
+/// This is not a payment outcome. Ilixium's report is windowed and capped at 24 hours, so an
+/// absent `merchantRef` means one of: the payment is older than the queried window, it is newer
+/// than `periodEndDate`, or the platform has not recorded an operation for it yet (a sync issued
+/// seconds after the authorization lands here). So it is not an error either: the response is
+/// `Ok` with `AttemptStatus::Unknown`, which serializes to `PaymentStatus::Unspecified` and
+/// leaves the caller's view of the payment exactly as it was.
+fn history_status_unchanged(
+    router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
     http_code: u16,
-) -> ErrorResponse {
-    ErrorResponse {
-        status_code: http_code,
-        code: "ILIXIUM_NOT_IN_HISTORY_WINDOW".to_string(),
-        message: format!(
-            "Ilixium's operation history contains no payment operation for \
-             transaction.merchantRef {merchant_ref} in the queried period. The payment's status \
-             is unchanged."
-        ),
-        reason: Some(
-            "POST /history/operations is the only query the Ilixium Direct API offers and it \
-             reports a window of at most 24 hours, which this connector defaults to [now - 24h, \
-             now]. A payment older than that cannot be synced against the default window: \
-             re-issue the sync with connector_feature_data.ilixium_history_period_start set to \
-             the payment's creation time (RFC 3339, e.g. \"2025-12-09T11:56:11Z\") and the \
-             window will be anchored there instead."
-                .to_string(),
-        ),
-        attempt_status: Some(domain_types::router_data::FlowStatus::Payment(
-            current_status,
-        )),
-        connector_transaction_id: None,
-        network_decline_code: None,
-        network_advice_code: None,
-        network_error_message: None,
-        typed_connector_response: None,
-        raw_connector_response: None,
-        raw_connector_request: None,
-        typed_connector_request: None,
+) -> RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData> {
+    RouterDataV2 {
+        response: Ok(PaymentsResponseData::TransactionResponse {
+            resource_id: router_data.request.connector_transaction_id.clone(),
+            redirection_data: None,
+            mandate_reference: None,
+            connector_metadata: None,
+            network_txn_id: None,
+            network_txn_link_id: None,
+            connector_response_reference_id: None,
+            incremental_authorization_allowed: None,
+            splits: None,
+            status_code: http_code,
+            payment_account_reference: None,
+        }),
+        resource_common_data: PaymentFlowData {
+            status: AttemptStatus::Unknown,
+            ..router_data.resource_common_data
+        },
+        ..router_data
     }
 }
 
@@ -3247,25 +3274,11 @@ impl TryFrom<crate::types::ResponseRouterData<IlixiumHistoryResponse, Self>>
         }
 
         let Some(operation) = response.latest_payment_operation(&merchant_ref) else {
-            return Ok(Self {
-                response: Err(build_history_not_found_error(
-                    &merchant_ref,
-                    current_status,
-                    item.http_code,
-                )),
-                ..item.router_data
-            });
+            return Ok(history_status_unchanged(item.router_data, item.http_code));
         };
 
         let Some(operation_status) = operation.status.as_ref() else {
-            return Ok(Self {
-                response: Err(build_history_not_found_error(
-                    &merchant_ref,
-                    current_status,
-                    item.http_code,
-                )),
-                ..item.router_data
-            });
+            return Ok(history_status_unchanged(item.router_data, item.http_code));
         };
 
         let status = map_history_sync_status(
@@ -3604,7 +3617,7 @@ fn build_refund_history_query_error(
 }
 
 /// The error surfaced when the query succeeded but no `type: REFUND` entry for this payment is in
-/// the report — the refund-side counterpart of [`build_history_not_found_error`].
+/// the report.
 ///
 /// This is emphatically *not* a failed refund, so `attempt_status` echoes the status the sync
 /// started with. Three things can put a refund here, and the message names all of them: the refund
@@ -3760,7 +3773,7 @@ impl TryFrom<crate::types::ResponseRouterData<IlixiumRefundHistoryResponse, Self
         let refund_amount = request
             .refund_money
             .as_ref()
-            .map(|money| money.amount.get_amount_as_i64());
+            .map(|money| money.amount().get_amount_as_i64());
 
         let Some(matched) = response.match_refund_operation(
             &merchant_ref,

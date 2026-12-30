@@ -81,6 +81,7 @@ def _build_create_client_authentication_token_request():
                 minor_amount=1000,
                 currency=common_types_pb2.Currency.Value("USD"),
             ),
+            return_url="https://example.com/return",
         ),
     )
 
@@ -211,6 +212,7 @@ def _build_refund_request(connector_transaction_id: str):
             currency=common_types_pb2.Currency.Value("USD"),
         ),
         reason="customer_request",  # Reason for the refund.
+        connector_order_id="connector_order_id",  # Connector-side identifier for the original payment that this refund targets.
     )
 
 def _build_refund_get_request():

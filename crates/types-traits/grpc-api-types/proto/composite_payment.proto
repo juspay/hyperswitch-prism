@@ -66,6 +66,7 @@ message CompositeAuthorizeRequest {
   optional PaymentExperience payment_experience = 28; // Preferred payment experience
   optional string description = 29; // Additional description for the payment
   optional PaymentChannel payment_channel = 30; // Describes the channel through which the payment was initiated
+  optional ClientPlatform client_platform = 74; // The platform the customer paid on, from the client's X-Client-Platform header
   // Mandate Setup Details
   optional SetupMandateDetails setup_mandate_details = 31; // Setup mandate details for the authorization
   // Statement Descriptor
@@ -147,7 +148,7 @@ message CompositeAuthorizeRequest {
   // Details about the recipient of funds for account-funded transactions.
   optional RecipientDetails recipient_details = 61;
 
-  // Additional connector-specific details (e.g. purpose of payment for Checkout.com).
+  // Additional connector-specific details
   optional AdditionalConnectorDetails additional_connector_details = 62;
   optional string business_country = 63;
 
@@ -166,6 +167,22 @@ message CompositeAuthorizeRequest {
 
   // Authorize-only Account Name Verification opt-in, forwarded to PaymentServiceAuthorizeRequest.
   optional bool enable_account_name_verification = 68;
+
+  // Details about the sender of funds for account-funded transactions.
+  optional SenderDetails sender_details = 69;
+
+  // Transaction purpose
+  optional string purpose_of_payment = 70;
+
+  // Merchant account context supplied by the caller.
+  optional MerchantDetails merchant_details = 71;
+
+  // Merchant's identifier for a previously stored payment method.
+  optional string merchant_payment_method_id = 72;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest.
+  optional uint64 payment_expiry = 73;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.
@@ -327,6 +344,8 @@ message CompositeGetRequest {
   // Indicates if partial authorization is enabled. When true, a connector-reported
   // amount lower than the requested amount is not treated as an integrity failure.
   optional bool enable_partial_authorization = 23;
+
+  optional AdditionalConnectorDetails additional_connector_details = 24;
 }
 
 // Response message for composite get flow.
@@ -389,6 +408,9 @@ message CompositeRefundRequest {
 
   // Currency conversion quote and customer decision supplied for the refund.
   optional CurrencyConversionData currency_conversion_data = 23;
+
+  // How the refunded payment was authorized (stored credential, merchant-initiated, etc.); forwarded to Refund.
+  optional OriginalAuthorizationData original_authorization_data = 24;
 }
 
 // Response message for composite refund flow.
@@ -494,6 +516,9 @@ message CompositeVoidRequest {
 
   // Deprecated: use split_settlement instead. Legacy split payment configuration.
   optional SplitPaymentsDetails split_payments = 15 [deprecated = true];
+
+  // Data from the original authorization this Void cancels.
+  optional OriginalAuthorizationData original_authorization_data = 16;
 }
 
 // Response message for composite void flow.
@@ -565,6 +590,12 @@ message CompositeCaptureRequest {
   // flight details. Populated by the caller (for example, Euler Txns from booking
   // data) and forwarded to PaymentServiceCaptureRequest for connector processing.
   optional DomainData domain_data = 21;
+
+  // Total amount authorized so far: the initial authorization plus any incremental authorizations.
+  optional Money total_authorized_amount = 22;
+
+  // Data from the original authorization this Capture settles.
+  optional OriginalAuthorizationData original_authorization_data = 23;
 }
 
 // Response message for composite capture flow.
@@ -670,6 +701,8 @@ message CompositePaymentMethodGetResponse {
   optional MerchantAuthenticationServiceCreateServerAuthenticationTokenResponse access_token_response = 1;
   optional PaymentMethodServiceGetResponse get_response = 2;
   optional PaymentMethodServiceTokenizeResponse tokenize_response = 3;
+  // Separate account-details result; present when requested, supported, and a response is received.
+  optional PaymentMethodServiceGetAccountDetailsResponse get_account_details_response = 4;
 }
 
 // Request message for composite payment method recharge flow.
@@ -894,7 +927,7 @@ message CompositeVerifyRedirectResponseRequest {
   // Details about the recipient of funds for account-funded transactions.
   optional RecipientDetails recipient_details = 57;
 
-  // Additional connector-specific details (e.g. purpose of payment for Checkout.com).
+  // Additional connector-specific details.
   optional AdditionalConnectorDetails additional_connector_details = 58;
   optional string business_country = 59;
 
@@ -913,6 +946,22 @@ message CompositeVerifyRedirectResponseRequest {
 
   // Preserve the Account Name Verification opt-in for authorization after redirect verification.
   optional bool enable_account_name_verification = 64;
+
+  // Details about the sender of funds for account-funded transactions.
+  optional SenderDetails sender_details = 65;
+
+  // Transaction purpose
+  optional string purpose_of_payment = 66;
+
+  // Merchant account details supplied by the caller for authorization after redirect verification.
+  optional MerchantDetails merchant_details = 67;
+
+  // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
+  // PaymentServiceAuthorizeRequest for authorization after redirect verification.
+  optional uint64 payment_expiry = 68;
+
+  // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
+  optional ClientPlatform client_platform = 69;
 }
 
 // Response message for composite verify redirect response flow.

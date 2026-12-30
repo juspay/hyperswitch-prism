@@ -853,7 +853,7 @@ rotation is handled explicitly by a separate SetupMandate flow; see
 
 ### Utility helpers
 
-- Utility reference: [../../utility_functions_reference.md](../../utility_functions_reference.md)
+- Utility reference: [../../utility_functions_reference.md](../../../utility_functions_reference.md)
   — covers `get_unimplemented_payment_method_error_message`, referenced by
   every connector that emits an unsupported-PM error.
 

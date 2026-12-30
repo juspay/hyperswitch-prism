@@ -527,7 +527,7 @@ let create_customer_response = match should_create_connector_customer {
 7. Emit the `ConnectorIntegrationV2` impl via `macros::macro_connector_implementation!` with `flow_name: CreateConnectorCustomer`, `flow_request: ConnectorCustomerData`, `flow_response: ConnectorCustomerResponse`, `resource_common_data: PaymentFlowData`, `http_method: Post`, and a `get_url` that points at the creation endpoint.
 8. Implement the marker trait `connector_types::CreateConnectorCustomer` on the connector struct.
 9. Override `ValidationTrait::should_create_connector_customer` to return `true`.
-10. Verify composition: run the `create_customer_suite` global test suite at `crates/internal/ucs-connector-tests/src/global_suites/create_customer_suite/scenario.json`, then run an Authorize scenario and confirm `connector_customer_id` is reused.
+10. Verify composition: run the `CustomerService/Create` global suite at `tests/regression/src/global_suites/CustomerService_Create/scenario.json`, then run an Authorize scenario and confirm `connector_customer_id` is reused.
 
 ## Best Practices
 
@@ -557,9 +557,9 @@ let create_customer_response = match should_create_connector_customer {
 
 ## Testing Notes
 
-- **Unit tests**: Each transformer `TryFrom` should have a unit test that builds a synthetic `RouterDataV2<CreateConnectorCustomer, ...>` and asserts the connector-native serialized body matches the documented fixture. Follow the convention used in existing connector test modules under `crates/integrations/connector-integration/src/connectors/{connector_name}/transformers.rs` (tests live inline with `#[cfg(test)]`).
-- **Integration-test shape**: The global suite `create_customer_suite` (`crates/internal/ucs-connector-tests/src/global_suites/create_customer_suite/scenario.json`) exercises the standalone gRPC path. Add the connector to its allow-list after implementation.
-- **Composite test shape**: `crates/grpc-server/grpc-server/tests/stripe_payment_flows_test.rs` and `crates/grpc-server/grpc-server/tests/authorizedotnet_payment_flows_test.rs` run the customer → authorize chain end-to-end; mirror one of these for a new full implementation.
+- **No Rust tests**: GRACE does not add `#[cfg(test)]` modules or `#[test]` functions; the flow is proven against the live connector (`1_orchestrator.md` Rule 3).
+- **Integration-test shape**: The global suite `CustomerService/Create` (`tests/regression/src/global_suites/CustomerService_Create/scenario.json`) exercises the standalone gRPC path. Add `"CustomerService/Create"` to `supported_suites` in `tests/regression/src/connector_specs/{connector_name}/specs.json` after implementation.
+- **Composite test shape**: `crates/grpc-server/grpc-server/tests/stripe_payment_flows_test.rs` and `crates/grpc-server/grpc-server/tests/authorizedotnet_payment_flows_test.rs` run the customer → authorize chain end-to-end; read one of these for the expected chain.
 
 | Scenario | Expected outcome |
 |----------|------------------|

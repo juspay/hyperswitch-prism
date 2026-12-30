@@ -259,8 +259,8 @@
         "error": "payment method danamon_va is not supported by PPRO is not supported by ppro"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "payment method duit_now is not supported by PPRO is not supported by ppro"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -1134,6 +1134,32 @@
       "default": {
         "status": "error",
         "error": "Stuck on field: payment_method_type — Missing required field: payment_method_type"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for ppro"
       }
     },
     "verify_redirect": {

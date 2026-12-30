@@ -4,7 +4,11 @@ use std::fmt::Debug;
 
 use common_enums::{AttemptStatus, CurrencyUnit, RefundStatus};
 use common_utils::{
-    errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMinorUnit,
+    crypto::{constant_time_equal, GenerateDigest},
+    errors::CustomResult,
+    events,
+    ext_traits::ByteSliceExt,
+    types::StringMinorUnit,
 };
 use domain_types::{
     connector_flow::{
@@ -36,7 +40,6 @@ use interfaces::{
     decode::BodyDecoding, verification::SourceVerification,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha512};
 use transformers as globalpay;
 use transformers::{
     GlobalpayAccessTokenErrorResponse, GlobalpayAccessTokenRequest, GlobalpayAccessTokenResponse,
@@ -290,7 +293,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 
 // ===== WEBHOOK TRAIT IMPLEMENTATIONS =====
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Globalpay<T>
+    interfaces::webhooks::IncomingWebhook for Globalpay<T>
 {
     fn get_webhook_source_verification_signature(
         &self,
@@ -345,17 +348,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             )
         })?;
 
+        if secrets.secret.is_empty() {
+            return Err(WebhookError::WebhookVerificationSecretInvalid.into());
+        }
+
         let received_signature =
             self.get_webhook_source_verification_signature(&request, &secrets)?;
         let message = self.get_webhook_source_verification_message(&request, &secrets)?;
 
-        let computed_hex = hex::encode(Sha512::digest(&message));
-
-        let received_signature_str = std::str::from_utf8(&received_signature)
+        let expected_digest = common_utils::crypto::Sha512
+            .generate_digest(&message)
             .change_context(WebhookError::WebhookSourceVerificationFailed)
-            .attach_printable("GlobalPay x-gp-signature header value is not valid UTF-8")?;
-
-        Ok(computed_hex == received_signature_str)
+            .attach_printable("Failed to verify the GlobalPay webhook signature")?;
+        Ok(constant_time_equal(
+            hex::encode(expected_digest).as_bytes(),
+            &received_signature,
+        ))
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {
@@ -466,7 +474,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             raw_connector_response: Some(raw_body),
             status_code: 200,
             response_headers: None,
-            amount_captured: None,
+            captured_money: None,
             network_txn_id: None,
             payment_method_update: None,
             sender_payment_instrument_id: None,

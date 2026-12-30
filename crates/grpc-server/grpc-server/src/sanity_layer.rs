@@ -14,7 +14,8 @@ use connector_integration::sanity::sanity_for;
 use domain_types::connector_types::ConnectorVariant;
 #[cfg(feature = "connector-sanity-layer")]
 use grpc_api_types::auto_populate::{
-    PopulateOsBasedReturnUrl, RequestSanitizer, SanityLayer as GeneratedSanityLayer,
+    PopulateOsBasedReturnUrl, PopulateWebhookSecrets, RequestSanitizer,
+    SanityLayer as GeneratedSanityLayer,
 };
 #[cfg(feature = "connector-sanity-layer")]
 use hyperswitch_masking::PeekInterface;
@@ -47,7 +48,11 @@ pub fn wrap<S>(inner: S) -> SanityLayer<S> {
 
 #[cfg(feature = "connector-sanity-layer")]
 impl RequestSanitizer for ConnectorSanitizer {
-    fn sanitize<T: PopulateOsBasedReturnUrl>(&self, metadata: &MetadataMap, req: &mut T) {
+    fn sanitize<T: PopulateOsBasedReturnUrl + PopulateWebhookSecrets>(
+        &self,
+        metadata: &MetadataMap,
+        req: &mut T,
+    ) {
         let Some(connector) = connector_from_metadata(metadata) else {
             return;
         };

@@ -168,8 +168,8 @@
         "error": "Payment method is not supported by Wellsfargo"
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "not_supported",
+        "error": "Payment method is not supported by Wellsfargo"
       },
       "EVoucher": {
         "status": "not_supported",
@@ -874,6 +874,32 @@
       "default": {
         "status": "not_supported",
         "error": "Payment method not supported for SetupMandate is not supported by Wellsfargo"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
+      },
+      "Card": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
+      },
+      "GooglePay": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: payment_method_token flow for wellsfargo"
       }
     },
     "verify_redirect": {

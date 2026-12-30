@@ -1671,7 +1671,7 @@ fn get_amount_data<
 ) -> Amount {
     Amount {
         currency: item.router_data.request.currency,
-        value: item.router_data.request.amount.amount.to_owned(),
+        value: item.router_data.request.money.amount().to_owned(),
     }
 }
 
@@ -1727,10 +1727,12 @@ fn get_adyen_card_network(card_network: common_enums::CardNetwork) -> Option<Car
         | common_enums::CardNetwork::Prop
         | common_enums::CardNetwork::PrivateLabel
         | common_enums::CardNetwork::Dinacard
+        | common_enums::CardNetwork::MyDebit
         | common_enums::CardNetwork::AirPlus
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }
@@ -1892,6 +1894,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::CashappQr(_)
             | WalletData::Mifinity(_)
             | WalletData::BluecodeRedirect { .. }
+            | WalletData::LinePayRedirect {}
             | WalletData::MbWay(_)
             | WalletData::Satispay(_)
             | WalletData::SatispayIntent(_)
@@ -1904,11 +1907,20 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | WalletData::PayURedirect(_)
             | WalletData::EaseBuzzRedirect(_)
             | WalletData::PaymayaRedirect(_)
+            | WalletData::AliPayPlusRedirect {}
+            | WalletData::BoostRedirect {}
             | WalletData::PayhereRedirect {}
             | WalletData::QwikcilverWalletDirect(_)
             | WalletData::GrabpayRedirect { .. }
             | WalletData::Skrill(_)
-            | WalletData::Neteller(_) => Err(IntegrationError::NotImplemented(
+            | WalletData::Neteller(_)
+            | WalletData::PaypayRedirect(_)
+            | WalletData::NaverpayRedirect(_)
+            | WalletData::TruemoneyWalletRedirect(_)
+            | WalletData::AliPayHkQr(_)
+            | WalletData::TruemoneyWalletQr(_)
+            | WalletData::RabbitLinePayRedirect(_)
+            | WalletData::RabbitLinePayQr(_) => Err(IntegrationError::NotImplemented(
                 ("payment_method").into(),
                 Default::default(),
             )
@@ -2068,12 +2080,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
             BankRedirectData::Bizum { .. } => Ok(Self::Bizum),
             BankRedirectData::Blik { blik_code } => Ok(Self::Blik(Box::new(BlikRedirectionData {
-                blik_code: Secret::new(blik_code.clone().ok_or(
-                    IntegrationError::MissingRequiredField {
+                blik_code: blik_code
+                    .clone()
+                    .ok_or(IntegrationError::MissingRequiredField {
                         field_name: "blik_code",
                         context: Default::default(),
-                    },
-                )?),
+                    })?,
             }))),
             BankRedirectData::Eps { bank_name, .. } => {
                 Ok(Self::Eps(Box::new(BankRedirectionWithIssuer {
@@ -2361,7 +2373,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 Ok(Self::Klarna)
             }
             PayLaterData::KlarnaSdk { token } => {
-                if token.is_empty() {
+                if token.peek().is_empty() {
                     return Err(IntegrationError::MissingRequiredField {
                         field_name: "token",
                         context: Default::default(),
@@ -2668,9 +2680,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .and_then(|net| net.cartes_bancaires.as_ref());
 
                             (
-                                cartes_params.as_ref().map(|cb| cb.cavv_algorithm.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_exemption.clone()),
-                                cartes_params.as_ref().map(|cb| cb.cb_score.to_string()),
+                                cartes_params.and_then(|cb| cb.cavv_algorithm.clone()),
+                                cartes_params.map(|cb| cb.cb_exemption.clone()),
+                                cartes_params
+                                    .and_then(|cb| cb.cb_score)
+                                    .map(|score| score.to_string()),
                             )
                         }
                         _ => (None, None, None),
@@ -2886,7 +2900,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .router_data
                 .resource_common_data
                 .get_optional_billing_phone_number(),
-            shopper_name: None,
+            shopper_name: get_shopper_name(
+                item.router_data.resource_common_data.get_optional_billing(),
+            ),
             shopper_email: item
                 .router_data
                 .resource_common_data
@@ -3680,7 +3696,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             authentication_response: common_enums::TransactionStatus::Success,
             cavv: None,
             token_authentication_verification_value: Some(cryptogram),
-            eci: Some("02".to_string()),
+            // The token's own ECI (network-specific, e.g. Visa 05); "02" only as a fallback.
+            eci: Some(token_data.eci.clone().unwrap_or_else(|| "02".to_string())),
             ds_trans_id: None,
             three_ds_version: None,
             challenge_cancel: None,
@@ -4253,6 +4270,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::Upi(_)
                 | PaymentMethodData::OpenBanking(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::CardWithNoCvc(_)
                 | PaymentMethodData::MobilePayment(_) => Err(IntegrationError::NotImplemented(
@@ -4686,6 +4704,7 @@ impl<F, Req, T>
         Option<common_enums::CaptureMethod>,
         bool, // is_multiple_capture_psync_flow
         Option<common_enums::PaymentMethodType>,
+        Option<bool>, // request_incremental_authorization
     )> for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where
     F: Clone,
@@ -4695,11 +4714,18 @@ where
     type Error = error_stack::Report<ConnectorError>;
 
     fn foreign_try_from(
-        (value, capture_method, is_multiple_capture_psync_flow, payment_method_type): (
+        (
+            value,
+            capture_method,
+            is_multiple_capture_psync_flow,
+            payment_method_type,
+            request_incremental_authorization,
+        ): (
             ResponseRouterData<AdyenPaymentResponse, AdyenRouterData<Self, T>>,
             Option<common_enums::CaptureMethod>,
             bool,
             Option<common_enums::PaymentMethodType>,
+            Option<bool>,
         ),
     ) -> Result<Self, Self::Error> {
         let ResponseRouterData {
@@ -4712,7 +4738,7 @@ where
         let is_manual_capture = is_manual_capture(capture_method);
         let pmt = payment_method_type;
 
-        let adyen_payments_response_data = match response {
+        let mut adyen_payments_response_data = match response {
             AdyenPaymentResponse::Response(response) => {
                 get_adyen_response(*response, is_manual_capture, http_code, pmt)?
             }
@@ -4736,6 +4762,14 @@ where
             )?,
         };
 
+        if let PaymentsResponseData::TransactionResponse {
+            incremental_authorization_allowed,
+            ..
+        } = &mut adyen_payments_response_data.payments_response_data
+        {
+            *incremental_authorization_allowed = request_incremental_authorization;
+        }
+
         let amount_captured = match adyen_payments_response_data.status {
             AttemptStatus::Charged
             | AttemptStatus::PartialCharged
@@ -4745,9 +4779,9 @@ where
         .map(|amount| {
             let currency = router_data
                 .resource_common_data
-                .amount
+                .money
                 .as_ref()
-                .map(|money| money.currency)
+                .map(|money| money.currency())
                 .unwrap_or_default();
 
             utils::response_amount_to_money(
@@ -4767,7 +4801,7 @@ where
             ),
             resource_common_data: PaymentFlowData {
                 status: adyen_payments_response_data.status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response: adyen_payments_response_data.connector_response,
                 ..router_data.resource_common_data
             },
@@ -4788,11 +4822,17 @@ where
     ) -> Result<Self, Self::Error> {
         let capture_method = value.router_data.router_data.request.capture_method;
         let payment_method_type = value.router_data.router_data.request.payment_method_type;
+        let request_incremental_authorization = value
+            .router_data
+            .router_data
+            .request
+            .request_incremental_authorization;
         Self::foreign_try_from((
             value,
             capture_method,
             false, // is_multiple_capture_psync_flow = false for authorize
             payment_method_type,
+            request_incremental_authorization,
         ))
     }
 }
@@ -4830,6 +4870,7 @@ where
             capture_method,
             is_multiple_capture_psync_flow,
             payment_method_type,
+            None,
         ))
     }
 }
@@ -4904,7 +4945,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             ),
             resource_common_data: PaymentFlowData {
                 status: adyen_payments_response_data.status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response: adyen_payments_response_data.connector_response,
                 ..router_data.resource_common_data
             },
@@ -5351,7 +5392,10 @@ pub fn get_redirection_error_response(
         response.refusal_reason_code.as_deref(),
         response.refusal_reason.as_deref(),
     );
-    let error = {
+    let error = if status == AttemptStatus::Failure
+        || response.refusal_reason.is_some()
+        || response.refusal_reason_code.is_some()
+    {
         let (network_decline_code, network_error_message) = response
             .additional_data
             .as_ref()
@@ -5394,10 +5438,15 @@ pub fn get_redirection_error_response(
             raw_connector_request: None,
             typed_connector_request: None,
         })
+    } else {
+        None
     };
-    // We don't get connector transaction id for redirections in Adyen.
     let payments_response_data = PaymentsResponseData::TransactionResponse {
-        resource_id: ResponseId::NoResponseId,
+        resource_id: response
+            .psp_reference
+            .clone()
+            .map(ResponseId::ConnectorTransactionId)
+            .unwrap_or(ResponseId::NoResponseId),
         redirection_data: None,
         mandate_reference: None,
         connector_metadata: None,
@@ -5935,6 +5984,7 @@ pub enum WebhookEventCode {
     Authorisation,
     AuthorisationAdjustment,
     Cancellation,
+    Expire,
     Capture,
     CaptureFailed,
     Refund,
@@ -5980,7 +6030,7 @@ pub enum DisputeStatus {
     Unknown,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdyenAdditionalDataWH {
     #[serde(rename = "hmacSignature")]
@@ -6017,6 +6067,9 @@ pub struct AdyenNotificationRequestItemWH {
     pub merchant_reference: String,
     pub success: String,
     pub reason: Option<String>,
+    // Adyen omits `additionalData` on some notifications (e.g. CANCEL_OR_REFUND,
+    // REFUND_FAILED, OFFER_CLOSED, or when no HMAC / extra data is configured).
+    #[serde(default)]
     pub additional_data: AdyenAdditionalDataWH,
 }
 
@@ -6112,26 +6165,54 @@ pub(crate) fn get_adyen_payment_webhook_event(
             if is_success_scenario(&is_success) {
                 Ok(AttemptStatus::Authorized)
             } else {
-                Ok(AttemptStatus::Failure)
+                // The adjustment failed, but the original authorization is still valid.
+                Ok(AttemptStatus::Authorized)
             }
         }
         WebhookEventCode::Cancellation => {
             if is_success_scenario(&is_success) {
                 Ok(AttemptStatus::Voided)
             } else {
-                Ok(AttemptStatus::Authorized)
+                Ok(AttemptStatus::VoidFailed)
             }
         }
         WebhookEventCode::Capture => {
             if is_success_scenario(&is_success) {
                 Ok(AttemptStatus::Charged)
             } else {
-                Ok(AttemptStatus::Failure)
+                Ok(AttemptStatus::CaptureFailed)
             }
         }
-        WebhookEventCode::CaptureFailed => Ok(AttemptStatus::Failure),
-        WebhookEventCode::OfferClosed => Ok(AttemptStatus::Expired),
+        WebhookEventCode::CaptureFailed => Ok(AttemptStatus::CaptureFailed),
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => Ok(AttemptStatus::Expired),
         _ => Err(WebhookError::WebhookProcessingFailed),
+    }
+}
+
+pub(crate) struct AdyenPaymentWebhookReferences {
+    pub resource_id: String,
+    pub connector_response_reference_id: String,
+    pub connector_request_reference_id: String,
+}
+
+pub(crate) fn get_adyen_payment_webhook_references(
+    notif: &AdyenNotificationRequestItemWH,
+) -> AdyenPaymentWebhookReferences {
+    let resource_id = match notif.event_code {
+        WebhookEventCode::Capture
+        | WebhookEventCode::CaptureFailed
+        | WebhookEventCode::Cancellation
+        | WebhookEventCode::AuthorisationAdjustment => notif
+            .original_reference
+            .clone()
+            .unwrap_or_else(|| notif.psp_reference.clone()),
+        _ => notif.psp_reference.clone(),
+    };
+
+    AdyenPaymentWebhookReferences {
+        resource_id,
+        connector_response_reference_id: notif.psp_reference.clone(),
+        connector_request_reference_id: notif.merchant_reference.clone(),
     }
 }
 
@@ -6194,7 +6275,9 @@ pub(crate) fn get_adyen_webhook_event_type(
             }
         }
         WebhookEventCode::CaptureFailed => Ok(EventType::PaymentIntentCaptureFailure),
-        WebhookEventCode::OfferClosed => Ok(EventType::PaymentIntentExpired),
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
+            Ok(EventType::PaymentIntentExpired)
+        }
         WebhookEventCode::Refund | WebhookEventCode::CancelOrRefund => {
             if is_success_scenario(&is_success) {
                 Ok(EventType::RefundSuccess)
@@ -6750,7 +6833,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.refund_amount.amount,
+                value: item.router_data.request.refund_money.amount(),
             },
             merchant_refund_reason: item.router_data.request.reason.clone(),
             reference: item.router_data.request.refund_id.clone(),
@@ -6835,7 +6918,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             reference,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.amount_to_capture.amount.to_owned(),
+                value: item.router_data.request.capture_money.amount().to_owned(),
             },
         })
     }
@@ -7214,8 +7297,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .router_data
                 .resource_common_data
                 .get_optional_billing_phone_number(),
-            // Hyperswitch does not send shopperName for wallet setup mandates.
-            shopper_name: None,
+            shopper_name: get_shopper_name(
+                item.router_data.resource_common_data.get_optional_billing(),
+            ),
             shopper_email: item
                 .router_data
                 .resource_common_data
@@ -7311,6 +7395,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::Upi(_)
                 | PaymentMethodData::OpenBanking(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::NetworkToken(_)
                 | PaymentMethodData::CardWithNoCvc(_)
@@ -7345,7 +7430,14 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         let connector = router_data.connector;
         let router_data = router_data.router_data;
         let pmt = router_data.request.payment_method_type;
-        let is_manual_capture = false;
+        // Zero-amount setups stay non-manual (HS parity); a non-zero setup sent as a
+        // PreAuth is only authorized and must not be reported as charged.
+        let is_manual_capture = router_data
+            .request
+            .money
+            .as_ref()
+            .is_some_and(|money| money.amount() > MinorUnit::zero())
+            && is_manual_capture(router_data.request.capture_method);
         // Unwrap the response wrapper to get AdyenPaymentResponse
         let SetupMandateResponse(adyen_response) = response;
 
@@ -7398,7 +7490,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             ),
             resource_common_data: PaymentFlowData {
                 status: adyen_payments_response_data.status,
-                amount_captured,
+                captured_money: amount_captured,
                 connector_response: adyen_payments_response_data.connector_response,
                 ..router_data.resource_common_data
             },
@@ -7425,9 +7517,9 @@ fn get_amount_data_for_setup_mandate<
         value: item
             .router_data
             .request
-            .amount
+            .money
             .as_ref()
-            .map(|money| money.amount)
+            .map(|money| money.amount())
             .unwrap_or_else(MinorUnit::zero),
     }
 }
@@ -7601,10 +7693,14 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let mandate_ref_id = item.router_data.request.mandate_reference.clone();
         let amount = Amount {
             currency: item.router_data.request.currency,
-            value: item.router_data.request.amount.amount,
+            value: item.router_data.request.money.amount(),
         };
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
-        let shopper_interaction = AdyenShopperInteraction::ContinuedAuthentication;
+        // Like the recurring model, an unset off_session is treated as merchant-initiated.
+        let shopper_interaction = shopper_interaction(
+            item.router_data.request.off_session.or(Some(true)),
+            &item.router_data.request.payment_channel,
+        );
         let (recurring_processing_model, store_payment_method, shopper_reference) =
             get_recurring_processing_model_for_repeat_payment(&item.router_data)?;
         let browser_info = None;
@@ -8201,6 +8297,19 @@ pub struct DisputeServiceResult {
     success: bool,
 }
 
+fn get_defend_dispute_status(
+    result: &DisputeServiceResult,
+) -> Result<common_enums::DisputeStatus, String> {
+    if result.success {
+        Ok(common_enums::DisputeStatus::DisputeChallenged)
+    } else {
+        Err(result
+            .error_message
+            .clone()
+            .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()))
+    }
+}
+
 impl<F, Req> TryFrom<ResponseRouterData<AdyenDefendDisputeResponse, Self>>
     for RouterDataV2<F, DisputeFlowData, Req, DisputeResponseData>
 {
@@ -8216,24 +8325,38 @@ impl<F, Req> TryFrom<ResponseRouterData<AdyenDefendDisputeResponse, Self>>
         } = value;
         match response {
             AdyenDefendDisputeResponse::DefendDisputeSuccessResponse(result) => {
-                let dispute_status = if result.dispute_service_result.success {
-                    common_enums::DisputeStatus::DisputeWon
-                } else {
-                    common_enums::DisputeStatus::DisputeLost
-                };
-
-                Ok(Self {
-                    response: Ok(DisputeResponseData {
-                        dispute_status,
-                        connector_dispute_status: None,
-                        connector_dispute_id: router_data
-                            .resource_common_data
-                            .connector_dispute_id
-                            .clone(),
-                        status_code: http_code,
+                match get_defend_dispute_status(&result.dispute_service_result) {
+                    Ok(dispute_status) => Ok(Self {
+                        response: Ok(DisputeResponseData {
+                            dispute_status,
+                            connector_dispute_status: None,
+                            connector_dispute_id: router_data
+                                .resource_common_data
+                                .connector_dispute_id
+                                .clone(),
+                            status_code: http_code,
+                        }),
+                        ..router_data
                     }),
-                    ..router_data
-                })
+                    Err(error_message) => Ok(Self {
+                        response: Err(ErrorResponse {
+                            code: NO_ERROR_CODE.to_string(),
+                            message: error_message.clone(),
+                            reason: Some(error_message),
+                            status_code: http_code,
+                            attempt_status: None,
+                            connector_transaction_id: None,
+                            network_decline_code: None,
+                            network_advice_code: None,
+                            network_error_message: None,
+                            typed_connector_response: None,
+                            raw_connector_response: None,
+                            raw_connector_request: None,
+                            typed_connector_request: None,
+                        }),
+                        ..router_data
+                    }),
+                }
             }
 
             AdyenDefendDisputeResponse::DefendDisputeFailedResponse(result) => Ok(Self {
@@ -8574,8 +8697,8 @@ fn get_line_items<
             .collect(),
         None => {
             let line_item = LineItem {
-                amount_including_tax: Some(item.router_data.request.amount.amount),
-                amount_excluding_tax: Some(item.router_data.request.amount.amount),
+                amount_including_tax: Some(item.router_data.request.money.amount()),
+                amount_excluding_tax: Some(item.router_data.request.money.amount()),
                 description: item.router_data.resource_common_data.description.clone(),
                 id: Some(String::from("Items #1")),
                 tax_amount: None,
@@ -8776,7 +8899,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: router_data.request.amount.amount,
+            value: router_data.request.money.amount(),
         };
 
         let reference = router_data
@@ -8793,7 +8916,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .resource_common_data
             .return_url
             .clone()
-            .unwrap_or_else(|| "https://hyperswitch.io".to_string());
+            .filter(|url| !url.is_empty())
+            .ok_or(IntegrationError::MissingRequiredField {
+                field_name: "return_url",
+                context: Default::default(),
+            })?;
         validate_checkout_v72_return_url(&return_url)?;
 
         Ok(Self {
@@ -8906,7 +9033,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let amount = Amount {
             currency: router_data.request.currency,
-            value: router_data.request.amount.amount,
+            value: router_data.request.money.amount(),
         };
 
         let reference = router_data
@@ -9051,7 +9178,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             merchant_account: auth_type.merchant_account,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.amount.amount.to_owned(),
+                value: item.router_data.request.money.amount().to_owned(),
             },
             reference: Some(reference),
         })

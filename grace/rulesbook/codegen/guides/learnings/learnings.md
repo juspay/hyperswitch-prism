@@ -21,8 +21,8 @@ seen in generated code and each one fails the build or a review.
   connector. A per-flow `impl<T> SourceVerification<Flow, Data, Req, Resp>` is
   E0107. Exemplar: `connectors/travelhub.rs:175`.
 - **`PaymentsCaptureData` has no `payment_amount`** (E0609) and its
-  `amount_to_capture` is `i64`, not an `Option` (`.is_none()` is E0599). Partial
-  capture is detected by comparing `amount_to_capture` against the authorized
+  `capture_money` is `Money`, not an `Option` (`.is_none()` is E0599). Partial
+  capture is detected by comparing `capture_money.amount()` against the authorized
   amount the connector itself returned.
 - **Webhook argument counts are fixed.** `get_event_type` takes one argument
   besides `&self`; `process_payment_webhook` takes four. Three to either is E0061.

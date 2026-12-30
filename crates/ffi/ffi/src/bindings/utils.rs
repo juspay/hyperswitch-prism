@@ -4,6 +4,7 @@
 //! and handling FFI option decoding.
 
 use bytes::Bytes;
+use common_utils::fp_utils::when;
 use domain_types::connector_types::ConnectorVariant;
 use domain_types::router_data::ConnectorSpecificConfig;
 use domain_types::router_response_types::Response;
@@ -19,6 +20,21 @@ use prost::Message;
 pub fn build_ffi_request_bytes(
     request: &common_utils::request::Request,
 ) -> Result<Vec<u8>, IntegrationError> {
+    // The caller sends this request itself and cannot run the vault proxy steps it needs, so
+    // the card data would go out unencrypted and the request unsigned.
+    when(request.transformation.is_some(), || {
+        Err(IntegrationError {
+            error_message: "This request must be sent through the Hyperswitch vault proxy"
+                .to_string(),
+            error_code: "VAULT_PROXY_REQUIRED".to_string(),
+            suggested_action: Some(
+                "Send this payment through the gRPC proxy flow with the Hyperswitch vault"
+                    .to_string(),
+            ),
+            doc_url: None,
+        })
+    })?;
+
     let mut headers = request.get_headers_map();
     let (body, boundary) = request
         .body

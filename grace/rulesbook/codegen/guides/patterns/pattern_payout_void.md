@@ -59,7 +59,7 @@ or `BodyDecoding`. Do not write those impls for a payout-only connector.
 
 **No `config/superposition.toml` entry and no `connector_specs/<connector>/specs.json` entry are
 required.** Three independent reasons, all in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`:
+`tests/regression/src/bin/check_connector_specs.rs`:
 
 1. `main()` enumerates connectors by reading
    `crates/integrations/connector-integration/src/connectors/` only — a connector under
@@ -364,7 +364,7 @@ REST-shaped cancel endpoint.
   `PayoutVoidResponse` `TryFrom` blocks. The flow is registered-but-inert.
 
 Treat every stub as a **coverage gap, not a decision that the flow should never be covered** — the
-same framing `crates/internal/integration-tests/src/bin/check_connector_specs.rs` applies to
+same framing `tests/regression/src/bin/check_connector_specs.rs` applies to
 uncovered flows.
 
 ## Code Examples
@@ -592,12 +592,10 @@ Follow this ordered sequence when wiring a new connector's `PayoutVoid`:
    For XML connectors, branch on the error element inside the response `TryFrom` first — see
    `crate::utils::build_error_response(error.code, error.message, item.http_code, None)` in
    `payout_connectors/worldpayxml/transformers.rs`.
-7. Add unit tests in `payout_connectors/<name>/transformers.rs` covering (a) missing
+7. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR covering (a) missing
    `connector_payout_id`, (b) successful cancellation, (c) connector reports "cannot cancel, already
-   settled".
-8. Add an integration test alongside
-   `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`. Note that **no `connector_specs`
-   entry is required or possible**: `crates/internal/integration-tests/src/bin/check_connector_specs.rs` enumerates connectors from
+   settled". **No `connector_specs`
+   entry is required or possible**: `tests/regression/src/bin/check_connector_specs.rs` enumerates connectors from
    `connectors/` only, never `payout_connectors/`, and `PayoutService` is in its `IGNORE_SERVICES`
    (and `check_coverage.rs`'s), so payouts sit outside the merge-blocking certification gate. No
    `config/superposition.toml` entry is required either.
@@ -671,14 +669,7 @@ Follow this ordered sequence when wiring a new connector's `PayoutVoid`:
 
 ## Testing Notes
 
-### Unit Tests (in `<connector>/transformers.rs`)
-
-Each connector that implements PayoutVoid should cover:
-
-- `TryFrom<&RouterDataV2<PayoutVoid, ...>>` with `connector_payout_id = Some("abc")` — success path, asserts the serialized body/URL.
-- `TryFrom<&RouterDataV2<PayoutVoid, ...>>` with `connector_payout_id = None` — asserts `IntegrationError::MissingRequiredField`.
-- Response parsing for connector "cancellation accepted" → `PayoutStatus::Cancelled`.
-- Response parsing for connector "cannot cancel, already paid" → error-response branch returning `ErrorResponse`.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 
@@ -693,7 +684,7 @@ Each connector that implements PayoutVoid should cover:
 return `connector_flow_not_implemented`. The in-repo gRPC-level harness is
 `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`. There is no `connector_specs` suite for
 payouts — `PayoutService` is in `IGNORE_SERVICES` in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`, so `PayoutVoid` sits outside
+`tests/regression/src/bin/check_connector_specs.rs`, so `PayoutVoid` sits outside
 the merge-blocking certification gate.
 
 ## Cross-References

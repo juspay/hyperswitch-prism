@@ -279,7 +279,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Stripe<T>
+    interfaces::webhooks::IncomingWebhook for Stripe<T>
 {
     /// The first `v1` signature of the header, hex-decoded. `verify_webhook_source` does not
     /// stop at the first one: it checks every `v1` candidate.
@@ -467,6 +467,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         payment_method: common_enums::PaymentMethod,
         payment_method_type: Option<common_enums::PaymentMethodType>,
         is_wallet_decrypted_network_token: bool,
+        _payment_method_data: Option<
+            &domain_types::payment_method_data::PaymentMethodData<
+                domain_types::payment_method_data::DefaultPCIHolder,
+            >,
+        >,
     ) -> bool {
         matches!(payment_method, common_enums::PaymentMethod::Wallet)
             && (!matches!(

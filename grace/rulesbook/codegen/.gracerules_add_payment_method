@@ -735,11 +735,15 @@ impl<T: PaymentMethodDataTypes + ...> {ConnectorName}AuthorizeRequest<T> {
     fn build_apple_pay_request(
         item: {ConnectorName}RouterData<...>,
         apple_pay: &ApplePayWalletData,
-    ) -> Result<Self, IntegrationError> {
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
         // Build Apple Pay specific request
         // Extract payment token, display name, etc.
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: item.router_data.request.currency,
             payment_method: {ConnectorName}PaymentMethod::ApplePay {
                 token: apple_pay.token.clone(),
@@ -751,10 +755,14 @@ impl<T: PaymentMethodDataTypes + ...> {ConnectorName}AuthorizeRequest<T> {
     fn build_google_pay_request(
         item: {ConnectorName}RouterData<...>,
         google_pay: &GooglePayWalletData,
-    ) -> Result<Self, IntegrationError> {
+    ) -> Result<Self, error_stack::Report<IntegrationError>> {
         // Build Google Pay specific request
         Ok(Self {
-            amount: item.amount,
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             currency: item.router_data.request.currency,
             payment_method: {ConnectorName}PaymentMethod::GooglePay {
                 token: google_pay.token.clone(),
@@ -881,33 +889,22 @@ impl TryFrom<...> for {ConnectorName}RefundRequest {
         // Refunds typically use reference ID, not PM data
         Ok(Self {
             reference: item.router_data.request.connector_transaction_id.clone(),
-            amount: item.amount,
+            // noon/transformers.rs:1417-1420
+            amount: item
+                .connector
+                .amount_converter
+                .convert(&item.router_data.request.refund_money)
+                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
             // ... other fields
         })
     }
 }
 ```
 
-#### STEP 8: Add Tests for New Payment Method
-1. Add unit tests for payment method transformers
-2. Add integration test cases for the new PM
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_apple_pay_request_transform() {
-        // Test Apple Pay request transformation
-    }
-
-    #[test]
-    fn test_google_pay_request_transform() {
-        // Test Google Pay request transformation
-    }
-}
-```
+#### STEP 8: Register the Payment Method in Connector Specs
+1. Add every suite the new PM exercises to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json`
+2. Put PM-specific request or assertion patches in `tests/regression/src/connector_specs/{connector}/override.json` (an `extends` variant of a global scenario)
+3. Do not add Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`); the GRACE test stage runs these suites against the live connector
 
 #### STEP 9: Cargo Build and Debug
 ```bash
@@ -943,7 +940,7 @@ Key differences for payment method addition:
 ```bash
 # Report: "Cannot add payment method - Authorize flow not implemented"
 # Explain: Payment methods require Authorize flow as foundation
-# Suggest: "First add Authorize flow using .gracerules_flow"
+# Suggest: "First add Authorize flow using .gracerules_add_flow"
 ```
 
 ### If Payment Method Already Supported

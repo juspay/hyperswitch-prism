@@ -165,7 +165,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Selected payment method through fiserv"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -670,7 +670,6 @@
           "headers": {
             "api-key": "probe_key",
             "auth-token-type": "HMAC",
-            "authorization": "cHJvYmVfa2V5OnByb2JlX3NlY3JldA==",
             "client-request-id": "00000000-0000-0000-0000-000000000000",
             "content-type": "application/json",
             "timestamp": "0000000000",
@@ -778,6 +777,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: setup_mandate flow for fiserv"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by fiserv connector"
       }
     },
     "verify_redirect": {

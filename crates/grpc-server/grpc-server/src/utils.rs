@@ -109,6 +109,15 @@ pub fn validate_environment(environment: &str) -> Result<Env, String> {
 /// This is the **single entry point** for connector URL resolution. All flows must call this
 /// instead of `connectors_with_connector_config_overrides` directly so that both override
 /// sources are always applied consistently.
+///
+/// # Design notes
+///
+/// - **Behaviour:** caller-supplied URL fields in `connector_config` (`base_url`,
+///   `dispute_base_url`, `endpoint_prefix`, …) take precedence over the configured URLs.
+/// - **Intentional:** needed for per-merchant and per-region endpoints and for test or
+///   mock hosts.
+/// - **Invariant:** the caller already provides the connector credentials and payment data
+///   in the same request, so the override exposes nothing the caller does not already hold.
 pub async fn apply_url_overrides(
     config: &configs::Config,
     connector: &connector_types::ConnectorVariant,
@@ -764,8 +773,9 @@ macro_rules! implement_connector_operation {
         // the call site wouldn't resolve to `run_holder_flow`'s own generic
         // parameter). Any further entries are secondary families, tried before it
         // at `DefaultPCIHolder` — write those exactly as they're used (e.g.
-        // `FrmConnectorData`).
-        connector_data_types: [$connector_data:ident $(, $extra_connector_data_type:ty)* $(,)?],
+        // `FrmConnectorData`). Additional generic families use `+` and are
+        // instantiated with the same holder on both direct and injector paths.
+        connector_data_types: [$connector_data:ident $(+ $additional_connector_data:ident)* $(, $extra_connector_data_type:ty)* $(,)?],
         all_keys_required: $all_keys_required:expr,
         has_payment_method_data: option
     ) => {
@@ -982,7 +992,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$connector_data<domain_types::payment_method_data::VaultTokenHolder>]
+                        [$($additional_connector_data<domain_types::payment_method_data::VaultTokenHolder>,)* $connector_data<domain_types::payment_method_data::VaultTokenHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::VaultTokenHolder>(
@@ -1011,7 +1021,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1041,7 +1051,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1073,7 +1083,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(
@@ -1107,6 +1117,24 @@ macro_rules! implement_connector_operation {
                         ),
                     )))?
                 }
+                // ── Vaulted wallet proxy → authorize only ────────────────────────────
+                Some(domain_types::types::PaymentMethodDataAction::WalletProxy(_)) => {
+                    Err(error_stack::Report::new(ucs_env::error::GrpcError::from(
+                        domain_types::errors::IntegrationError::NotImplemented(
+                            concat!(
+                                $log_prefix,
+                                ": vaulted wallet proxy is only supported on the authorize flow"
+                            )
+                            .to_string(),
+                            domain_types::errors::IntegrationErrorContext {
+                                suggested_action: Some(
+                                    "Send wallet_proxy on the authorize flow only".to_string(),
+                                ),
+                                ..Default::default()
+                            },
+                        ),
+                    )))?
+                }
 
                 // ── No payment method data → try secondary families (e.g. FRM) first,
                 // then the primary family at DefaultPCIHolder, in one resolution. Only
@@ -1120,7 +1148,7 @@ macro_rules! implement_connector_operation {
 
                     let connector_integration = resolve_or_unsupported($crate::resolve_connector_integration!(
                         &metadata_payload.connector,
-                        [$($extra_connector_data_type,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
+                        [$($extra_connector_data_type,)* $($additional_connector_data<domain_types::payment_method_data::DefaultPCIHolder>,)* $connector_data<domain_types::payment_method_data::DefaultPCIHolder>]
                     ))?;
 
                     run_holder_flow::<domain_types::payment_method_data::DefaultPCIHolder>(

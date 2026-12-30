@@ -1337,8 +1337,8 @@ Copy the auth idiom verbatim from a current connector, e.g.
   impl TryFrom<...> for StripeAuthorizeRequest<T> {
       fn try_from(item: ...) -> Result<Self, Self::Error> {
           Ok(Self {
-              amount: item.amount,
-              currency: item.currency,
+              amount: item.router_data.request.money.amount().get_amount_as_i64(),
+              currency: item.router_data.request.currency.to_string(),
               unused_field: None,  // ❌ WRONG - Remove this field entirely
           })
       }
@@ -1353,8 +1353,8 @@ Copy the auth idiom verbatim from a current connector, e.g.
   impl TryFrom<...> for StripeAuthorizeRequest<T> {
       fn try_from(item: ...) -> Result<Self, Self::Error> {
           Ok(Self {
-              amount: item.amount,
-              currency: item.currency,
+              amount: item.router_data.request.money.amount().get_amount_as_i64(),
+              currency: item.router_data.request.currency.to_string(),
           })
       }
   }

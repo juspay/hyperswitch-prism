@@ -2,7 +2,7 @@
 
 use std::fmt::Debug;
 
-use common_utils::types::MinorUnit;
+use common_utils::types::{MinorUnit, Money};
 use domain_types::{
     connector_flow::{
         PayoutCreate, PayoutCreateRecipient, PayoutEnrollDisburseAccount, PayoutGet,
@@ -101,6 +101,30 @@ pub struct StripeConnectPayoutCreateRequest {
     pub transfer_group: Option<String>,
 }
 
+fn validate_payout_currency(
+    money: &Money,
+    destination_currency: common_enums::Currency,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    if money.currency() == destination_currency {
+        Ok(())
+    } else {
+        Err(report!(IntegrationError::InvalidDataFormat {
+            field_name: "destination_currency",
+            context: IntegrationErrorContext {
+                additional_context: Some(
+                    "Stripe transfer amount currency must match destination_currency; this API does not perform currency conversion"
+                        .to_string(),
+                ),
+                suggested_action: Some(
+                    "Provide the transfer amount in destination_currency before calling the connector"
+                        .to_string(),
+                ),
+                doc_url: Some("https://docs.stripe.com/api/transfers/create".to_string()),
+            },
+        }))
+    }
+}
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<
         super::StripePayoutsRouterData<
@@ -129,11 +153,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = StripeAmountConvertor::convert(&common_utils::types::Money {
-            amount: request.amount,
-            currency: request.destination_currency,
-        })?;
-        let currency = request.destination_currency;
+        validate_payout_currency(&request.money, request.destination_currency)?;
+        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let currency = request.money.currency();
 
         let destination = request
             .customer
@@ -239,11 +261,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> Result<Self, Self::Error> {
         let router_data = &item.router_data;
         let request = &router_data.request;
-        let amount = StripeAmountConvertor::convert(&common_utils::types::Money {
-            amount: request.amount,
-            currency: request.destination_currency,
-        })?;
-        let currency = request.destination_currency;
+        validate_payout_currency(&request.money, request.destination_currency)?;
+        let amount = StripeAmountConvertor::convert(&request.money)?;
+        let currency = request.money.currency();
         Ok(Self { amount, currency })
     }
 }
@@ -813,6 +833,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PayoutMethodData::Bank(Bank::Sepa(_)) => Err(unsupported_enroll_rail("SEPA")),
             PayoutMethodData::Bank(Bank::Ted(_)) => Err(unsupported_enroll_rail("TED")),
             PayoutMethodData::Bank(Bank::Pix(_)) => Err(unsupported_enroll_rail("Pix")),
+            PayoutMethodData::Bank(Bank::Tes(_)) => Err(unsupported_enroll_rail("Tes")),
             PayoutMethodData::Bank(Bank::PixKey(_)) => Err(unsupported_enroll_rail("Pix key")),
             PayoutMethodData::Bank(Bank::PixEmv(_)) => Err(unsupported_enroll_rail("Pix EMV")),
             PayoutMethodData::Bank(Bank::OpenBanking(_)) => {
@@ -826,6 +847,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             PayoutMethodData::Wallet(_) => Err(unsupported_enroll_rail("wallet")),
             PayoutMethodData::BankRedirect(_) => Err(unsupported_enroll_rail("bank redirect")),
             PayoutMethodData::Passthrough(_) => Err(unsupported_enroll_rail("passthrough")),
+            PayoutMethodData::GiftCard(_) => Err(unsupported_enroll_rail("gift card")),
         }
     }
 }

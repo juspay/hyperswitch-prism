@@ -331,22 +331,19 @@ match payment_method_data {
 
 ### 4.3 UCS Amount Handling
 ```rust
-// UCS amount conversion
-use common_utils::types::{MinorUnit, StringMinorUnit};
+// UCS amount conversion: request data carries `money: Money` (amount + currency)
+use common_utils::types::{StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector};
 use domain_types::utils;
 
-let amount = item.request.amount; // MinorUnit
 let currency = item.request.currency;
 
-// Convert based on connector requirements
-let connector_amount = match self.get_currency_unit() {
-    api::CurrencyUnit::Base => {
-        utils::to_currency_base_unit(amount, currency)?
-    }
-    api::CurrencyUnit::Minor => {
-        amount.to_string()
-    }
-};
+// Convert with the converter matching the connector's amount unit
+// Major units (e.g. "10.50"):
+let connector_amount: StringMajorUnit =
+    utils::convert_amount(&StringMajorUnitForConnector, &item.request.money)?;
+// Minor units (e.g. "1050"):
+// let connector_amount: StringMinorUnit =
+//     utils::convert_amount(&StringMinorUnitForConnector, &item.request.money)?;
 ```
 
 ## 5. UCS Webhook Implementation
@@ -403,27 +400,9 @@ impl ConnectorCommon for {{connector_name}} {
 
 ## 7. UCS Testing Strategy
 
-### 7.1 gRPC Integration Tests
-```rust
-// File: crates/grpc-server/grpc-server/tests/{{connector_name}}_test.rs
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{{connector_name}}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
-#[tokio::test]
-async fn test_payment_authorize_success() {
-    // Test authorization via gRPC
-}
-
-#[tokio::test]
-async fn test_payment_capture() {
-    // Test capture via gRPC
-}
-
-#[tokio::test]
-async fn test_all_payment_methods() {
-    // Test all supported payment methods
-}
-```
-
-### 7.2 Test Coverage Requirements
+### 7.1 Test Coverage Requirements
 - All payment methods supported by connector
 - All flows (authorize, capture, void, refund, sync)
 - Error scenarios for each flow

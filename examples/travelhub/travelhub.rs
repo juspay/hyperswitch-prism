@@ -79,6 +79,7 @@ pub fn build_authorize_request(capture_method: &str) -> PaymentServiceAuthorizeR
         address: Some(PaymentAddress {
             // Address Information.
             billing_address: Some(Address {
+                country_alpha2_code: Some(CountryAlpha2::Us.into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -134,6 +135,7 @@ pub fn build_proxy_authorize_request() -> PaymentServiceProxyAuthorizeRequest {
         }),
         address: Some(PaymentAddress {
             billing_address: Some(Address {
+                country_alpha2_code: Some(CountryAlpha2::Us.into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -156,6 +158,13 @@ pub fn build_refund_request(connector_transaction_id: &str) -> PaymentServiceRef
         }),
         reason: Some("customer_request".to_string()), // Reason for the refund.
         connector_order_id: Some("connector_order_id".to_string()), // Connector-side identifier for the original payment that this refund targets.
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+pub fn build_verify_redirect_request() -> PaymentServiceVerifyRedirectResponseRequest {
+    PaymentServiceVerifyRedirectResponseRequest {
         ..Default::default()
     }
 }

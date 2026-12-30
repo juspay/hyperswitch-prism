@@ -8,7 +8,7 @@ mod tests {
     pub mod authorize {
         use std::{borrow::Cow, marker::PhantomData, str::FromStr};
 
-        use common_utils::{pii::Email, request::RequestContent, types::MinorUnit};
+        use common_utils::{pii::Email, request::RequestContent};
         use domain_types::{
             connector_flow::Authorize,
             connector_types::{
@@ -17,7 +17,8 @@ mod tests {
             payment_method_data::{DefaultPCIHolder, PaymentMethodData, RawCardNumber},
             router_data::{ConnectorSpecificConfig, ErrorResponse},
             router_data_v2::RouterDataV2,
-            types::{ConnectorParams, Connectors},
+            types::{AuthorizationRequest, ConnectorParams, Connectors},
+            utils::ForeignTryFrom,
         };
         use hyperswitch_masking::Secret;
         use interfaces::{
@@ -26,6 +27,30 @@ mod tests {
         use serde_json::json;
 
         use crate::{connectors::Adyen, types::ConnectorData};
+
+        fn authorization_data() -> PaymentsAuthorizeData<DefaultPCIHolder> {
+            PaymentsAuthorizeData::foreign_try_from((
+                AuthorizationRequest::from(
+                    grpc_api_types::payments::PaymentServiceAuthorizeRequest {
+                        amount: Some(grpc_api_types::payments::Money {
+                            minor_amount: 1000,
+                            currency: grpc_api_types::payments::Currency::Usd.into(),
+                        }),
+                        payment_method: Some(grpc_api_types::payments::PaymentMethod {
+                            payment_method: Some(
+                                grpc_api_types::payments::payment_method::PaymentMethod::Card(
+                                    Default::default(),
+                                ),
+                            ),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+                PaymentMethodData::Card(Default::default()),
+            ))
+            .expect("valid authorization fixture")
+        }
+
         #[test]
         fn test_build_request_valid() {
             let api_key = "test_adyen_api_key".to_string(); // Hardcoded dummy value
@@ -86,8 +111,8 @@ mod tests {
                     ),
                     auth_type: common_enums::AuthenticationType::ThreeDs,
                     connector_feature_data: None,
-                    amount_captured: None,
-                    amount_authorized: None,
+                    captured_money: None,
+                    authorized_money: None,
                     access_token: None,
                     session_token: None,
                     reference_id: None,
@@ -111,8 +136,8 @@ mod tests {
                     vault_headers: None,
                     raw_connector_request: None,
                     typed_connector_request: None,
-                    amount_capturable: None,
-                    amount: None,
+                    capturable_money: None,
+                    money: None,
                     connector_response: None,
                     recurring_mandate_payment_data: None,
                     l2_l3_data: None,
@@ -131,10 +156,12 @@ mod tests {
                     endpoint_prefix: None
 },
                 request: PaymentsAuthorizeData {
+                purpose_of_payment: None,
                     risk_assessment_data: None,
                     split_settlement: None,
                     customer_document_details: None,
                     customer_date_of_birth: None,
+                    client_platform: None,
                     payment_channel: None,
                     authentication_data: None,
                     connector_testing_data: None,
@@ -151,9 +178,9 @@ mod tests {
                             ..Default::default()
                         },
                     ),
-                    amount: common_utils::types::Money { amount: MinorUnit::new(1000), currency: common_enums::Currency::USD },
+                    money: authorization_data().money,
                     order_tax_amount: None,
-                    surcharge_amount: None,
+                    surcharge_money: None,
                     email: Some(
                         Email::try_from("test@example.com".to_string())
                             .expect("Failed to parse email"),
@@ -234,9 +261,12 @@ mod tests {
                     partner_merchant_identifier_details: None,
                     is_account_funding_transaction: None,
                     recipient_details: None,
+                    sender_details: None,
                     business_country: None,
+                    merchant_details: None,
                     enable_avs_check: None,
                     enable_account_name_verification: None,
+                    payment_expiry: None,
                     additional_connector_details: None,
                     customer: None,
 },
@@ -320,8 +350,8 @@ mod tests {
                     ),
                     auth_type: common_enums::AuthenticationType::ThreeDs,
                     connector_feature_data: None,
-                    amount_captured: None,
-                    amount_authorized: None,
+                    captured_money: None,
+                    authorized_money: None,
                     access_token: None,
                     session_token: None,
                     reference_id: None,
@@ -345,8 +375,8 @@ mod tests {
                     vault_headers: None,
                     raw_connector_request: None,
                     typed_connector_request: None,
-                    amount_capturable: None,
-                    amount: None,
+                    capturable_money: None,
+                    money: None,
                     connector_response: None,
                     recurring_mandate_payment_data: None,
                     l2_l3_data: None,
@@ -365,18 +395,20 @@ mod tests {
                     endpoint_prefix: None
 },
                 request: PaymentsAuthorizeData {
+                purpose_of_payment: None,
                     risk_assessment_data: None,
                     split_settlement: None,
                     customer_document_details: None,
                     customer_date_of_birth: None,
+                    client_platform: None,
                     payment_channel: None,
                     authentication_data: None,
                     connector_testing_data: None,
                     currency_conversion_data: None,
                     payment_method_data: PaymentMethodData::Card(Default::default()),
-                    amount: common_utils::types::Money { amount: MinorUnit::new(1000), currency: common_enums::Currency::USD },
+                    money: authorization_data().money,
                     order_tax_amount: None,
-                    surcharge_amount: None,
+                    surcharge_money: None,
                     email: None,
                     customer_name: None,
                     currency: common_enums::Currency::USD,
@@ -425,9 +457,12 @@ mod tests {
                     partner_merchant_identifier_details: None,
                     is_account_funding_transaction: None,
                     recipient_details: None,
+                    sender_details: None,
                     business_country: None,
+                    merchant_details: None,
                     enable_avs_check: None,
                     enable_account_name_verification: None,
+                    payment_expiry: None,
                     additional_connector_details: None,
                     customer: None,
 },
@@ -572,5 +607,32 @@ mod tests {
         //     let result = connector_integration.build_request_v2(&req);
         //     assert!(result.is_err(), "Expected error for invalid fields");
         // }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod webhook_additional_data_tests {
+    use crate::connectors::adyen::transformers::get_webhook_object_from_body;
+
+    #[test]
+    fn notification_without_additional_data_decodes() {
+        let body = serde_json::json!({
+            "live": "false",
+            "notificationItems": [{
+                "NotificationRequestItem": {
+                    "pspReference": "PSP1",
+                    "originalReference": "PSP0",
+                    "amount": { "value": 1000, "currency": "EUR" },
+                    "eventCode": "REFUND_FAILED",
+                    "merchantAccountCode": "Merchant",
+                    "merchantReference": "ref-1",
+                    "success": "true"
+                }
+            }]
+        });
+        let item = get_webhook_object_from_body(body.to_string().into_bytes()).unwrap();
+        assert_eq!(item.psp_reference, "PSP1");
+        assert!(item.additional_data.hmac_signature.is_none());
     }
 }

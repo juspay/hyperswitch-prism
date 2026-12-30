@@ -1,0 +1,379 @@
+{
+  "PaymentService/Authorize": {
+    "no3ds_auto_capture_google_pay_encrypted": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_credit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_debit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_manual_capture_credit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_manual_capture_debit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "threeds_manual_capture_credit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING",
+            "PENDING"
+          ]
+        },
+        "connector_transaction_id": null,
+        "redirection_data.form.endpoint": {
+          "must_exist": true
+        },
+        "redirection_data.form.form_fields.redirect_uri": {
+          "must_exist": true
+        }
+      }
+    },
+    "no3ds_auto_capture_ideal": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_giropay": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_bancontact": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_klarna": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_affirm": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_afterpay_clearpay": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_fail_payment": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_przelewy24": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_alipay": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_eps": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_sepa_bank_transfer": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_ach_bank_transfer": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_bacs_bank_transfer": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_upi_collect": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_upi_intent": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_upi_qr": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    },
+    "no3ds_auto_capture_credit_card_without_optional_address": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "address": {
+          "shipping_address": null,
+          "billing_address": null
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_four_digit_expiry": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "payment_method": {
+          "card": {
+            "card_exp_year": {
+              "value": "2030"
+            }
+          }
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_two_digit_expiry": {
+      "extends": "no3ds_auto_capture_credit_card"
+    },
+    "no3ds_manual_capture_credit_card_without_optional_address": {
+      "extends": "no3ds_manual_capture_credit_card",
+      "grpc_req": {
+        "address": {
+          "shipping_address": null,
+          "billing_address": null
+        }
+      }
+    },
+    "no3ds_auto_capture_credit_card_with_setup_future_usage": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "setup_future_usage": "OFF_SESSION"
+      }
+    },
+    "paypal_no3ds_auto_capture_saved_card_customer_initiated": {
+      "extends": "no3ds_auto_capture_credit_card",
+      "grpc_req": {
+        "is_stored_credential": true,
+        "shipping_cost": null
+      }
+    }
+  },
+  "PaymentService/CompleteAuthorize": {
+    "threeds_complete_authorize_credit_card": {
+      "grpc_req": {
+        "shipping_cost": 100
+      }
+    }
+  },
+  "RecurringPaymentService/Charge": {
+    "RecurringPaymentService/Charge": {
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null
+      }
+    },
+    "recurring_charge": {
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null
+      }
+    },
+    "recurring_charge_low_amount": {
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null
+      }
+    },
+    "recurring_charge_with_order_context": {
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null
+      }
+    },
+    "paypal_recurring_charge_network_transaction_id": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null,
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_mandate_id": {
+            "network_transaction_id": "279246242181739"
+          }
+        },
+        "payment_method": {
+          "card_details_for_network_transaction_id": {
+            "card_number": {
+              "value": "4111111111111111"
+            },
+            "card_exp_month": {
+              "value": "12"
+            },
+            "card_exp_year": {
+              "value": "2030"
+            },
+            "card_network": "VISA",
+            "card_holder_name": {
+              "value": "john smith"
+            }
+          }
+        }
+      }
+    },
+    "paypal_recurring_charge_network_token_with_nti": {
+      "extends": "recurring_charge",
+      "grpc_req": {
+        "payment_method_type": "CREDIT",
+        "connector_customer_id": null,
+        "customer": null,
+        "connector_recurring_payment_id": {
+          "connector_mandate_id": null,
+          "network_token_with_nti": {
+            "network_transaction_id": "279246242181739",
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            }
+          }
+        },
+        "payment_method": {
+          "network_token": {
+            "token_number": {
+              "value": "4111111111111111"
+            },
+            "token_exp_month": {
+              "value": "12"
+            },
+            "token_exp_year": {
+              "value": "2030"
+            },
+            "card_network": "VISA"
+          }
+        }
+      }
+    }
+  },
+  "EventService/HandleEvent": {
+    "payment_succeeded": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null
+      }
+    },
+    "payment_failed": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null
+      }
+    },
+    "refund_succeeded": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null
+      }
+    },
+    "invalid_signature": {
+      "assert": {
+        "event_status": null
+      }
+    }
+  },
+  "PaymentService/Capture": {
+    "paypal_capture_partial_non_final": {
+      "extends": "capture_partial_amount",
+      "grpc_req": {
+        "multiple_capture_data": {
+          "capture_sequence": 1,
+          "capture_reference": "paypal_partial_1"
+        }
+      }
+    },
+    "paypal_capture_overcapture": {
+      "extends": "capture_full_amount",
+      "grpc_req": {
+        "amount_to_capture": {
+          "minor_amount": 6600,
+          "currency": "USD"
+        },
+        "is_overcapture_enabled": true
+      }
+    }
+  },
+  "PaymentService/IncrementalAuthorization": {
+    "paypal_incremental_auth_too_soon": {
+      "extends": "incremental_auth_basic",
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZATION_FAILURE"
+          ]
+        },
+        "connector_authorization_id": null,
+        "error": {
+          "must_exist": true
+        },
+        "error.connector_details.code": {
+          "equals": "REAUTHORIZATION_TOO_SOON"
+        }
+      }
+    }
+  },
+  "PaymentService/SetupRecurring": {
+    "paypal_setup_recurring_wallet_zero_amount": {
+      "extends": "setup_recurring",
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0,
+          "currency": "USD"
+        },
+        "payment_method": {
+          "card": null,
+          "paypal_redirect": {}
+        },
+        "complete_authorize_url": "https://hyperswitch.io/complete",
+        "return_url": "https://hyperswitch.io/return"
+      },
+      "assert": {
+        "mandate_reference.connector_mandate_id.connector_mandate_id": null,
+        "status": {
+          "one_of": [
+            "AUTHENTICATION_PENDING"
+          ]
+        },
+        "redirection_data.form.endpoint": {
+          "equals": "https://www.sandbox.paypal.com/agreements/approve"
+        },
+        "connector_feature_data": {
+          "must_exist": true
+        }
+      }
+    }
+  }
+}

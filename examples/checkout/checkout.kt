@@ -43,6 +43,8 @@ val _defaultConfig: ConnectorConfig = ConnectorConfig.newBuilder()
                 .setApiKey(SecretString.newBuilder().setValue("YOUR_API_KEY").build())
                 .setApiSecret(SecretString.newBuilder().setValue("YOUR_API_SECRET").build())
                 .setProcessingChannelId(SecretString.newBuilder().setValue("YOUR_PROCESSING_CHANNEL_ID").build())
+                .setConnectorClientId(SecretString.newBuilder().setValue("YOUR_CONNECTOR_CLIENT_ID").build())
+                .setConnectorCurrencyAccountId(SecretString.newBuilder().setValue("YOUR_CONNECTOR_CURRENCY_ACCOUNT_ID").build())
                 .setBaseUrl("YOUR_BASE_URL")
                 .build())
             .build()
@@ -390,9 +392,7 @@ fun recurringCharge(txnId: String, config: ConnectorConfig = _defaultConfig) {
     val request = RecurringPaymentServiceChargeRequest.newBuilder().apply {
         connectorRecurringPaymentIdBuilder.apply {  // Reference to existing mandate.
             connectorMandateIdBuilder.apply {  // mandate_id sent by the connector.
-                connectorMandateIdBuilder.apply {
-                    connectorMandateId = "probe-mandate-123"
-                }
+                connectorMandateId = "probe-mandate-123"
             }
         }
         amountBuilder.apply {  // Amount Information.

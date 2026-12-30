@@ -7,9 +7,10 @@
   },
   "scripts": {
     "check": "tsc --noEmit && npm run test:framework",
+    "e2e": "tsx scripts/e2e.ts",
     "list": "playwright test --list --reporter=list",
     "test": "playwright test",
-    "test:framework": "tsx --test framework/*.test.ts",
+    "test:framework": "tsx --test framework/__tests__/*.test.ts framework/__tests__/*/*.test.ts",
     "test:s3": "bash scripts/test-with-s3-credentials.sh",
     "stack:up": "tsx stack/stack.mjs up",
     "stack:down": "tsx stack/stack.mjs down"

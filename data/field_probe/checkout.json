@@ -159,7 +159,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"token\":\"4111111111111111\",\"type\":\"network_token\",\"token_type\":\"applepay\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"eci\":\"05\",\"cryptogram\":\"AAAAAA==\",\"billing_address\":{},\"account_holder\":{\"type\":\"individual\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
+          "body": "{\"source\":{\"token\":\"4111111111111111\",\"type\":\"network_token\",\"token_type\":\"applepay\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"eci\":\"05\",\"cryptogram\":\"AAAAAA==\",\"billing_address\":{},\"phone\":{\"country_code\":\"+1\",\"number\":\"4155552671\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
         }
       },
       "ApplePayThirdPartySdk": {
@@ -268,7 +268,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"type\":\"card\",\"number\":\"4111111111111111\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"737\",\"billing_address\":{},\"phone\":{\"country_code\":\"+1\",\"number\":\"4155552671\"},\"account_holder\":{\"type\":\"individual\",\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
+          "body": "{\"source\":{\"type\":\"card\",\"number\":\"4111111111111111\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"737\",\"billing_address\":{},\"phone\":{\"country_code\":\"+1\",\"number\":\"4155552671\"},\"account_holder\":{\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
         }
       },
       "CashappQr": {
@@ -301,7 +301,7 @@
       },
       "DuitNow": {
         "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "error": "This feature is not implemented: Selected payment method through checkout. Checkout Authorize supports cards, Google Pay / Apple Pay, Checkout tokens, ACH bank debit and network tokens (Visa/Mastercard)"
       },
       "EVoucher": {
         "status": "not_implemented",
@@ -411,7 +411,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"type\":\"network_token\",\"token\":\"4111111111111111\",\"token_type\":\"googlepay\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"eci\":\"05\",\"cryptogram\":\"AAAAAA==\",\"billing_address\":{},\"account_holder\":{\"type\":\"individual\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
+          "body": "{\"source\":{\"type\":\"network_token\",\"token\":\"4111111111111111\",\"token_type\":\"googlepay\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"eci\":\"05\",\"cryptogram\":\"AAAAAA==\",\"billing_address\":{},\"phone\":{\"country_code\":\"+1\",\"number\":\"4155552671\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":true,\"eci\":\"05\",\"cryptogram\":\"cHJvYmVfa2V5OnByb2JlX3NlY3JldA==\",\"xid\":\"00000000-0000-0000-0000-000000000000\",\"version\":\"2.2.0\",\"status\":\"Y\",\"authentication_date\":\"2020-01-01T00:00:00+00:00\"},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false,\"customer\":{\"email\":\"customer.probe@example.com\"},\"shipping\":{\"first_name\":\"Jane\",\"address\":{\"address_line1\":\"123 Main St\",\"city\":\"Seattle\",\"zip\":\"98101\",\"country\":\"US\"}}}"
         }
       },
       "GooglePayThirdPartySdk": {
@@ -923,7 +923,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"type\":\"card\",\"number\":\"{{$card_number}}\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"{{$card_cvc}}\",\"billing_address\":{},\"account_holder\":{\"type\":\"individual\",\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_proxy_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false}"
+          "body": "{\"source\":{\"type\":\"card\",\"number\":\"{{$card_number}}\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"{{$card_cvc}}\",\"billing_address\":{},\"account_holder\":{\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":1000,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":\"https://example.com/return?status=success\",\"failure_url\":\"https://example.com/return?status=failure\",\"capture\":true,\"reference\":\"probe_proxy_txn_001\",\"payment_type\":\"Regular\",\"merchant_initiated\":false}"
         }
       }
     },
@@ -963,7 +963,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"type\":\"card\",\"number\":\"{{$card_number}}\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"{{$card_cvc}}\",\"billing_address\":{},\"account_holder\":{\"type\":\"individual\",\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":0,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":null,\"failure_url\":null,\"capture\":true,\"reference\":\"probe_proxy_mandate_001\",\"payment_type\":\"Unscheduled\",\"merchant_initiated\":false,\"store_for_future_use\":true}"
+          "body": "{\"source\":{\"type\":\"card\",\"number\":\"{{$card_number}}\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"{{$card_cvc}}\",\"billing_address\":{},\"account_holder\":{\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":0,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":null,\"failure_url\":null,\"capture\":true,\"reference\":\"probe_proxy_mandate_001\",\"payment_type\":\"Unscheduled\",\"merchant_initiated\":false,\"store_for_future_use\":true}"
         }
       }
     },
@@ -1107,7 +1107,7 @@
             "content-type": "application/json",
             "via": "HyperSwitch"
           },
-          "body": "{\"source\":{\"type\":\"card\",\"number\":\"4111111111111111\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"737\",\"billing_address\":{},\"account_holder\":{\"type\":\"individual\",\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":0,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":\"https://example.com/mandate-return?status=success\",\"failure_url\":\"https://example.com/mandate-return?status=failure\",\"capture\":true,\"reference\":\"probe_mandate_001\",\"payment_type\":\"Unscheduled\",\"merchant_initiated\":false,\"store_for_future_use\":true}"
+          "body": "{\"source\":{\"type\":\"card\",\"number\":\"4111111111111111\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"cvv\":\"737\",\"billing_address\":{},\"account_holder\":{\"first_name\":\"John\",\"last_name\":\"Doe\"}},\"amount\":0,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":\"https://example.com/mandate-return?status=success\",\"failure_url\":\"https://example.com/mandate-return?status=failure\",\"capture\":true,\"reference\":\"probe_mandate_001\",\"payment_type\":\"Unscheduled\",\"merchant_initiated\":false,\"store_for_future_use\":true}"
         }
       }
     },
@@ -1186,6 +1186,90 @@
           },
           "body": "{\"source\":{\"type\":\"token\",\"token\":\"pm_1AbcXyzStripeTestToken\",\"billing_address\":{}},\"amount\":0,\"currency\":\"USD\",\"processing_channel_id\":\"probe_id\",\"3ds\":{\"enabled\":false},\"success_url\":null,\"failure_url\":null,\"capture\":true,\"reference\":\"probe_tokenized_mandate_001\",\"payment_type\":\"Unscheduled\",\"merchant_initiated\":false,\"store_for_future_use\":true}"
         }
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "supported",
+        "proto_request": {
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "apple_pay_sdk": {
+              "payment_data": {
+                "encrypted_data": "eyJ2ZXJzaW9uIjoiRUNfdjEiLCJkYXRhIjoicHJvYmUiLCJzaWduYXR1cmUiOiJwcm9iZSIsImhlYWRlciI6eyJlcGhlbWVyYWxQdWJsaWNLZXkiOiJwcm9iZSIsInB1YmxpY0tleUhhc2giOiJwcm9iZSIsInRyYW5zYWN0aW9uSWQiOiJwcm9iZV90eG5faWQifX0="
+              },
+              "payment_method": {
+                "display_name": "Visa 1111",
+                "network": "Visa",
+                "type": "debit"
+              },
+              "transaction_identifier": "probe_txn_id"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.checkout.com/tokens",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"type\":\"applepay\",\"token_data\":{\"version\":\"EC_v1\",\"data\":\"probe\",\"signature\":\"probe\",\"header\":{\"ephemeralPublicKey\":\"probe\",\"publicKeyHash\":\"probe\",\"transactionId\":\"probe_txn_id\"}}}"
+        }
+      },
+      "ApplePayDecrypted": {
+        "status": "error",
+        "error": "Stuck on field: Apple pay encrypted data — Missing required field: Apple pay encrypted data"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_implemented",
+        "error": "This feature is not implemented: Selected payment method through checkout. Checkout's POST /tokens exchange only accepts Google Pay and Apple Pay payloads"
+      },
+      "Card": {
+        "status": "supported",
+        "proto_request": {
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "card": {
+              "card_number": "4111111111111111",
+              "card_exp_month": "03",
+              "card_exp_year": "2030",
+              "card_cvc": "737",
+              "card_holder_name": "John Doe"
+            }
+          },
+          "address": {
+            "billing_address": {}
+          }
+        },
+        "sample": {
+          "url": "https://api.sandbox.checkout.com/tokens",
+          "method": "Post",
+          "headers": {
+            "authorization": "Bearer probe_key",
+            "content-type": "application/json",
+            "via": "HyperSwitch"
+          },
+          "body": "{\"type\":\"card\",\"number\":\"4111111111111111\",\"expiry_month\":\"03\",\"expiry_year\":\"2030\",\"name\":\"John Doe\",\"cvv\":\"737\",\"billing_address\":{}}"
+        }
+      },
+      "GooglePay": {
+        "status": "error",
+        "error": "Stuck on field: payment_method_token — Failed to parse Google Pay wallet token"
+      },
+      "GooglePayDecrypted": {
+        "status": "error",
+        "error": "Stuck on field: payment_method_token — Failed to parse Google Pay wallet token"
       }
     },
     "verify_redirect": {

@@ -660,7 +660,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(router_data.request.amount, router_data.request.currency)
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         Ok(Self {
@@ -808,7 +808,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = item
             .connector
             .amount_converter
-            .convert(router_data.request.amount, router_data.request.currency)
+            .convert(&router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?;
 
         // Build payment method
@@ -1063,112 +1063,7 @@ impl TryFrom<ResponseRouterData<{ConnectorName}SessionTokenResponse, Self>>
 
 ## Testing Patterns
 
-### Unit Test Structure for ServerSessionAuthenticationToken Flow
-
-```rust
-#[cfg(test)]
-mod session_token_tests {
-    use super::*;
-
-    #[test]
-    fn test_session_token_request_transformation() {
-        let router_data = create_test_session_token_router_data();
-        let connector_req = {ConnectorName}SessionTokenRequest::try_from(&router_data);
-
-        assert!(connector_req.is_ok());
-        let req = connector_req.unwrap();
-        assert!(!req.client_request_id.is_empty());
-    }
-
-    #[test]
-    fn test_session_token_response_transformation_success() {
-        let response = {ConnectorName}SessionTokenResponse {
-            session_token: Some("test_session_token_123".to_string()),
-            status: {ConnectorName}SessionStatus::Success,
-            error_code: None,
-            error_message: None,
-        };
-
-        let router_data = create_test_session_token_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 200,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-
-        // Assert on the RESPONSE, not on resource_common_data — `MerchantAuthenticationFlowData`
-        // has no `session_token` field.
-        let router_data_result = result.unwrap();
-        let response = router_data_result.response.expect("expected Ok response");
-        assert_eq!(response.session_token, "test_session_token_123");
-    }
-
-    #[test]
-    fn test_session_token_response_transformation_failure() {
-        let response = {ConnectorName}SessionTokenResponse {
-            session_token: None,
-            status: {ConnectorName}SessionStatus::Error,
-            error_code: Some("INVALID_MERCHANT".to_string()),
-            error_message: Some("Merchant not found".to_string()),
-        };
-
-        let router_data = create_test_session_token_router_data();
-        let response_router_data = ResponseRouterData {
-            response,
-            router_data: router_data,
-            http_code: 400,
-        };
-
-        let result = RouterDataV2::try_from(response_router_data);
-        assert!(result.is_ok());
-
-        let router_data_result = result.unwrap();
-        assert!(router_data_result.response.is_err());
-    }
-
-    fn create_test_session_token_router_data() -> RouterDataV2<ServerSessionAuthenticationToken, MerchantAuthenticationFlowData, ServerSessionAuthenticationTokenRequestData, ServerSessionAuthenticationTokenResponseData> {
-        // NOTE: neither `RouterDataV2`, `MerchantAuthenticationFlowData` nor
-        // `ServerSessionAuthenticationTokenRequestData` derives `Default` — `..Default::default()`
-        // does NOT compile here. Every field must be named. Read the two structs before writing
-        // this fixture:
-        //   crates/types-traits/domain_types/src/merchant_authentication_flow_data.rs
-        //   crates/types-traits/domain_types/src/connector_types.rs
-        //     (`pub struct ServerSessionAuthenticationTokenRequestData`)
-        RouterDataV2 {
-            flow: std::marker::PhantomData,
-            resource_common_data: MerchantAuthenticationFlowData {
-                merchant_id: /* common_utils::id_type::MerchantId */ test_merchant_id(),
-                connectors: std::sync::Arc::new(test_connectors()),
-                connector_request_reference_id: "test_order_123".to_string(),
-                test_mode: Some(true),
-                return_url: None,
-                connector_feature_data: None,
-                order_details: None,
-                merchant_request_id: None,
-                raw_connector_response: None,
-                typed_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-                connector_response_headers: None,
-            },
-            connector_config: test_connector_config(),
-            request: ServerSessionAuthenticationTokenRequestData {
-                amount: MinorUnit::new(1000),
-                currency: common_enums::Currency::USD,
-                browser_info: None,
-                customer_id: None,
-                address: None,
-            },
-            response: Ok(ServerSessionAuthenticationTokenResponseData {
-                session_token: String::new(),
-            }),
-        }
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ## Integration Checklist
 
@@ -1211,13 +1106,7 @@ mod session_token_tests {
 
 ### Testing Checklist
 
-- [ ] **Unit Tests**
-  - [ ] Test session token request transformation
-  - [ ] Test session token response transformation (success)
-  - [ ] Test session token response transformation (failure)
-  - [ ] Assert the token on `router_data.response`, not on `resource_common_data`
-  - [ ] Test session token retrieval in Authorize flow
-  - [ ] Test error response handling
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 
 - [ ] **Integration Tests**
   - [ ] Test complete flow: ServerSessionAuthenticationToken → Authorize

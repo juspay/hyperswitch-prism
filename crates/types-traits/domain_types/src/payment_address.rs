@@ -8,7 +8,7 @@ use crate::{
 };
 
 use common_enums::ProductType;
-use common_utils::{ext_traits::ConfigExt, Email, MinorUnit};
+use common_utils::{ext_traits::ConfigExt, Email, MinorUnit, Money};
 use hyperswitch_masking::{PeekInterface, Secret, SerializableSecret};
 
 #[derive(Clone, Default, Debug)]
@@ -254,14 +254,15 @@ impl
     type Error = IntegrationError;
 
     fn foreign_try_from(
-        (name, code, country): (
+        (name, supplied_iso_code, country): (
             Option<Secret<String>>,
             Option<Secret<String>>,
             Option<common_enums::CountryAlpha2>,
         ),
     ) -> Result<Self, error_stack::Report<Self::Error>> {
-        let code = match code {
-            Some(code) => Some(normalize_state_code_iso(code, country)?),
+        let supplied_iso_code = supplied_iso_code.filter(|code| !code.peek().trim().is_empty());
+        let code = match supplied_iso_code.as_ref() {
+            Some(code) => Some(normalize_state_code_iso(code.clone(), country)?),
             None => name.as_ref().and_then(|name| {
                 country.and_then(|country| {
                     let state_name = name.peek();
@@ -547,6 +548,25 @@ impl AddressDetails {
             })
             .transpose()
     }
+
+    /// Prefixes a short subdivision code with the address country when available.
+    pub fn get_optional_country_prefixed_state_code(&self) -> Option<Secret<String>> {
+        let state = self.to_state_code_as_optional().ok().flatten()?;
+        let code = state.peek();
+        match self.get_optional_country() {
+            Some(country)
+                if (1..=3).contains(&code.len())
+                    && code.bytes().all(|byte| byte.is_ascii_alphanumeric()) =>
+            {
+                Some(Secret::new(format!(
+                    "{country}-{}",
+                    code.to_ascii_uppercase()
+                )))
+            }
+            _ => Some(state),
+        }
+    }
+
     pub fn get_optional_zip(&self) -> Option<Secret<String>> {
         self.zip.clone()
     }
@@ -712,8 +732,7 @@ impl OrderDetailsWithAmount {
             .ok_or_else(missing_field_err("order_details[].sku"))
     }
 
-    /// Line total in minor units: the explicit `total_amount` when present, else the unit
-    /// `amount`.
+    /// Line total: the explicit `total_amount` when present, else the unit `amount`.
     pub fn get_total_amount(&self) -> MinorUnit {
         self.total_amount.unwrap_or(self.amount)
     }
@@ -735,8 +754,7 @@ impl OrderDetailsWithAmount {
         self.product_img_link.clone()
     }
 
-    /// Unit price in minor units (`amount` is per-quantity, `unit_price` on most connector
-    /// line items).
+    /// Unit price (`amount` is per-quantity, `unit_price` on most connector line items).
     pub fn get_unit_amount(&self) -> MinorUnit {
         self.amount
     }
@@ -751,5 +769,25 @@ impl OrderDetailsWithAmount {
     /// line items).
     pub fn get_optional_total_tax_amount(&self) -> Option<MinorUnit> {
         self.total_tax_amount
+    }
+
+    /// Uses the enclosing payment's currency for legacy scalar line-item amounts.
+    pub fn get_unit_money(&self, payment: &Money) -> Money {
+        common_utils::types::Money::from_minor_unit(self.amount, payment.currency())
+    }
+
+    pub fn get_total_money(&self, payment: &Money) -> Option<Money> {
+        self.total_amount
+            .map(|amount| common_utils::types::Money::from_minor_unit(amount, payment.currency()))
+    }
+
+    pub fn get_total_tax_money(&self, payment: &Money) -> Option<Money> {
+        self.total_tax_amount
+            .map(|amount| common_utils::types::Money::from_minor_unit(amount, payment.currency()))
+    }
+
+    pub fn get_unit_discount_money(&self, payment: &Money) -> Option<Money> {
+        self.unit_discount_amount
+            .map(|amount| common_utils::types::Money::from_minor_unit(amount, payment.currency()))
     }
 }

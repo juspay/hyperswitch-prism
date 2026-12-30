@@ -275,8 +275,7 @@ impl ConnectorIntegrationV2<Authorize, PaymentsAuthorizeData, PaymentsResponseDa
 - [ ] Customer data transformation
 
 **Testing:**
-- [ ] Unit tests for request transformation
-- [ ] Unit tests for response transformation
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{{connector_name}}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] gRPC integration test for successful authorization
 - [ ] gRPC integration test for failed authorization
 
@@ -451,29 +450,14 @@ impl IncomingWebhook for {{ConnectorName}} {
 **Objective**: Achieve full test coverage
 
 **Test Categories:**
-- [ ] Unit tests for all transformers
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{{connector_name}}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] gRPC integration tests for all flows
 - [ ] Error scenario testing
 - [ ] Payment method specific tests
 - [ ] Webhook testing (if applicable)
 - [ ] Performance testing
 
-**Test Structure:**
-```rust
-// File: crates/grpc-server/grpc-server/tests/{{connector_name}}_test.rs
-
-#[tokio::test]
-async fn test_payment_authorize_card_success() {
-    // Test card authorization via gRPC
-}
-
-#[tokio::test]
-async fn test_payment_authorize_apple_pay() {
-    // Test Apple Pay authorization
-}
-
-// ... comprehensive test suite
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{{connector_name}}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 #### Step 6.2: Error Scenario Handling
 **Objective**: Handle all possible error scenarios
@@ -506,15 +490,12 @@ async fn test_payment_authorize_apple_pay() {
 
 ## 🧪 Testing Strategy
 
-### Unit Testing
-- **Scope**: All transformer functions
-- **Coverage**: Request/response transformations for all payment methods
-- **Location**: `src/connectors/{{connector_name}}/transformers.rs`
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{{connector_name}}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Testing
 - **Scope**: Complete gRPC flows
 - **Coverage**: All implemented flows and payment methods
-- **Location**: `crates/grpc-server/grpc-server/tests/{{connector_name}}_test.rs`
+- **Location**: `tests/regression/src/connector_specs/{{connector_name}}/` (`specs.json`, `override.json`), run by the GRACE grpcurl stage
 
 ### Error Testing
 - **Scope**: All error scenarios
@@ -544,7 +525,7 @@ async fn test_payment_authorize_apple_pay() {
 ```
 
 ### Quality Gates
-- [ ] All unit tests passing
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{{connector_name}}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] All integration tests passing
 - [ ] Error scenarios handled
 - [ ] Code review completed

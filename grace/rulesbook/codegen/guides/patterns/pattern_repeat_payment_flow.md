@@ -421,7 +421,10 @@ impl<T: PaymentMethodDataTypes> TryFrom<&RouterDataV2<RepeatPayment, PaymentFlow
         let mandate_token = extract_mandate_token(&item.request.mandate_reference)?;
 
         Ok(Self {
-            amount: item.request.amount,
+            amount: domain_types::utils::convert_amount(
+                &common_utils::types::StringMajorUnitForConnector,
+                &item.request.money,
+            )?,
             currency: item.request.currency.to_string(),
             mandate_token,
         })

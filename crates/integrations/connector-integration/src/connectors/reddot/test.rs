@@ -15,8 +15,10 @@ use domain_types::{
     connector_flow::{PSync, Refund},
     connector_types::{
         PaymentFlowData, PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundsData,
-        RefundsResponseData,
+        RefundsResponseData, ResponseId,
     },
+    errors::IntegrationError,
+    payment_address::{Address, AddressDetails, PaymentAddress, PhoneDetails},
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
 };
@@ -75,10 +77,14 @@ fn merchant_signature_matches_documented_md5_algorithm() {
 }
 
 fn config() -> ConnectorSpecificConfig {
+    config_with_acquirer(Some("OTHERS"))
+}
+
+fn config_with_acquirer(acquirer: Option<&str>) -> ConnectorSpecificConfig {
     ConnectorSpecificConfig::Reddot {
         mid: Secret::new("test-mid".to_string()),
         secret: Secret::new("test-secret".to_string()),
-        acquirer_cybersource: "false".to_string(),
+        acquirer: acquirer.map(str::to_string),
         base_url: None,
     }
 }
@@ -101,9 +107,9 @@ fn payment_sync_data(
             address: Default::default(),
             auth_type: Default::default(),
             connector_feature_data: Default::default(),
-            amount_captured: Default::default(),
-            amount_capturable: Default::default(),
-            amount: Default::default(),
+            captured_money: Default::default(),
+            capturable_money: Default::default(),
+            money: Default::default(),
             access_token: Default::default(),
             session_token: Default::default(),
             reference_id: Default::default(),
@@ -124,7 +130,7 @@ fn payment_sync_data(
             connector_response: Default::default(),
             recurring_mandate_payment_data: Default::default(),
             order_details: Default::default(),
-            amount_authorized: Default::default(),
+            authorized_money: Default::default(),
             l2_l3_data: Default::default(),
             merchant_request_id: Default::default(),
             sender_payment_instrument_id: Default::default(),
@@ -170,8 +176,8 @@ fn refund_data() -> RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsRes
             webhook_url: Default::default(),
             connector_feature_data: Default::default(),
             refund_connector_metadata: Default::default(),
-            payment_amount: Default::default(),
-            refund_amount: Default::default(),
+            payment_money: common_utils::types::Money::zero(Currency::Unspecified),
+            refund_money: common_utils::types::Money::zero(Currency::Unspecified),
             refund_status: Default::default(),
             merchant_account_id: Default::default(),
             capture_method: Default::default(),
@@ -182,6 +188,7 @@ fn refund_data() -> RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsRes
             connector_order_id: Default::default(),
             payment_method_data: Default::default(),
             currency_conversion_data: Default::default(),
+            original_authorization_data: Default::default(),
         },
         response: Err(ErrorResponse::default()),
     }
@@ -257,12 +264,12 @@ fn refund_omitting_its_optional_id_retains_the_sent_enquiry_key() {
 }
 
 use super::transformers::{
-    ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse, ReddotPSyncRequest,
-    ReddotRefundRequest, ReddotRefundSyncResponse,
+    ReddotAcquirer, ReddotAuthType, ReddotAuthorizeRequest, ReddotAuthorizeResponse,
+    ReddotPSyncRequest, ReddotRefundRequest, ReddotRefundSyncResponse, ReddotTimestamp,
 };
-use super::{Reddot, ReddotRouterData};
+use super::{Reddot, ReddotAmountConvertor, ReddotRouterData};
 use common_enums::{CaptureMethod, Currency, RefundStatus};
-use common_utils::types::{MinorUnit, Money};
+use common_utils::types::StringMajorUnit;
 use domain_types::{
     connector_flow::{Authorize, RSync},
     connector_types::{PaymentsAuthorizeData, RefundSyncData},
@@ -283,10 +290,11 @@ fn authorize_data() -> AuthorizeData {
         resource_common_data: payment_sync_data().resource_common_data,
         connector_config: config(),
         request: PaymentsAuthorizeData {
+            purpose_of_payment: None,
             payment_method_data: PaymentMethodData::Card(Card::default()),
-            amount: Default::default(),
+            money: common_utils::types::Money::zero(Currency::Unspecified),
             order_tax_amount: Default::default(),
-            surcharge_amount: Default::default(),
+            surcharge_money: Default::default(),
             email: Default::default(),
             customer_document_details: Default::default(),
             customer_date_of_birth: Default::default(),
@@ -328,6 +336,7 @@ fn authorize_data() -> AuthorizeData {
             setup_mandate_details: Default::default(),
             connector_feature_data: Default::default(),
             connector_testing_data: Default::default(),
+            client_platform: None,
             payment_channel: Default::default(),
             enable_partial_authorization: Default::default(),
             locale: Default::default(),
@@ -342,20 +351,24 @@ fn authorize_data() -> AuthorizeData {
             currency_conversion_data: Default::default(),
             is_account_funding_transaction: Default::default(),
             recipient_details: Default::default(),
+            sender_details: Default::default(),
             additional_connector_details: Default::default(),
             customer: Default::default(),
             business_country: Default::default(),
+            merchant_details: None,
             enable_avs_check: Default::default(),
             enable_account_name_verification: Default::default(),
+            payment_expiry: Default::default(),
             is_stored_credential: Default::default(),
         },
         response: Err(ErrorResponse::default()),
     };
     data.resource_common_data.connector_request_reference_id = "attempt-1".to_string();
-    data.request.amount = Money {
-        amount: MinorUnit::new(110),
-        currency: Currency::SGD,
-    };
+    data.request.money = ReddotAmountConvertor::convert_back(
+        serde_json::from_value::<StringMajorUnit>(json!("1.10")).unwrap(),
+        Currency::SGD,
+    )
+    .unwrap();
     data.request.currency = Currency::JPY; // Deliberately differ from the authoritative Money.
     data.request.email = Some("payer@example.com".parse().unwrap());
     data.request.router_return_url = Some("https://example.com/return".to_string());
@@ -370,6 +383,7 @@ fn authorize_data() -> AuthorizeData {
         card_holder_name: Some(Secret::new("Test Payer".to_string())),
         ..Default::default()
     });
+    data.resource_common_data.auth_type = common_enums::AuthenticationType::ThreeDs;
     data
 }
 
@@ -379,6 +393,87 @@ fn authorize_request(data: AuthorizeData) -> ReddotAuthorizeRequest<DefaultPCIHo
         router_data: data,
     })
     .unwrap()
+}
+
+fn billing_address() -> PaymentAddress {
+    PaymentAddress::new(
+        None,
+        Some(Address {
+            address: Some(AddressDetails {
+                first_name: Some(Secret::new("Test".to_string())),
+                last_name: Some(Secret::new("Payer".to_string())),
+                line1: Some(Secret::new("123 Test Street".to_string())),
+                city: Some(Secret::new("Singapore".to_string())),
+                country: Some(common_enums::CountryAlpha2::SG),
+                zip: Some(Secret::new("123456".to_string())),
+                ..Default::default()
+            }),
+            phone: Some(PhoneDetails {
+                number: Some(Secret::new("81234567".to_string())),
+                country_code: Some("+65".to_string()),
+            }),
+            ..Default::default()
+        }),
+        None,
+        None,
+    )
+}
+
+#[test]
+fn authorize_cybersource_requires_billing_and_serializes_bill_to_fields() {
+    let mut data = authorize_data();
+    data.connector_config = config_with_acquirer(Some("Cybersource"));
+
+    let result = ReddotAuthorizeRequest::try_from(ReddotRouterData {
+        connector: Reddot::<DefaultPCIHolder>::new().clone(),
+        router_data: data.clone(),
+    });
+    assert!(
+        matches!(
+            result,
+            Err(error) if matches!(
+                error.current_context(),
+                IntegrationError::MissingRequiredField {
+                    field_name: "billing.address",
+                    ..
+                }
+            )
+        ),
+        "CyberSource requires a billing address"
+    );
+
+    data.resource_common_data.address = billing_address();
+    let body = serde_json::to_value(authorize_request(data)).unwrap();
+    let expected = json!({
+        "bill_to_forename": "Test",
+        "bill_to_surname": "Payer",
+        "bill_to_address_line1": "123 Test Street",
+        "bill_to_address_city": "Singapore",
+        "bill_to_address_country": "SG",
+        "bill_to_address_postal_code": "123456",
+        "bill_to_phone": "81234567",
+    });
+    for (field, value) in expected.as_object().unwrap() {
+        assert_eq!(body.get(field), Some(value), "{field}");
+    }
+}
+
+#[test]
+fn authorize_other_or_unspecified_acquirer_omits_bill_to_fields() {
+    for acquirer in [Some("OTHERS"), None] {
+        let mut data = authorize_data();
+        data.connector_config = config_with_acquirer(acquirer);
+        data.resource_common_data.address = billing_address();
+
+        let body = serde_json::to_value(authorize_request(data)).unwrap();
+        assert!(
+            body.as_object()
+                .unwrap()
+                .keys()
+                .all(|field| !field.starts_with("bill_to_")),
+            "unexpected billing fields for {acquirer:?}"
+        );
+    }
 }
 
 fn refund_sync_data(
@@ -428,6 +523,40 @@ fn authorize_rejections_fail_before_authentication() {
         ));
         assert_eq!(error.code, code);
     }
+}
+
+#[test]
+fn authorize_response_timestamps_accept_both_shapes_and_round_trip() {
+    for (created, expired) in [
+        (json!("2026-12-03 18:58:08"), json!(1733222288_i64)),
+        (json!(1733222288_i64), json!("2026-12-03 18:58:08")),
+    ] {
+        let response: ReddotAuthorizeResponse = serde_json::from_value(json!({
+            "response_code": "0",
+            "transaction_id": "payment-1",
+            "created_timestamp": created,
+            "expired_timestamp": expired,
+        }))
+        .unwrap();
+        assert_eq!(
+            matches!(response.created_timestamp, Some(ReddotTimestamp::Str(_))),
+            created.is_string()
+        );
+        assert_eq!(
+            matches!(response.expired_timestamp, Some(ReddotTimestamp::Epoch(_))),
+            expired.is_number()
+        );
+        // raw_connector_response recreates the full body — shapes must survive.
+        let round_trip = serde_json::to_value(&response).unwrap();
+        assert_eq!(round_trip.get("created_timestamp"), Some(&created));
+        assert_eq!(round_trip.get("expired_timestamp"), Some(&expired));
+    }
+    // Anything outside the two known shapes is rejected instead of smuggled through.
+    assert!(serde_json::from_value::<ReddotAuthorizeResponse>(json!({
+        "response_code": "0",
+        "created_timestamp": true
+    }))
+    .is_err());
 }
 
 #[test]
@@ -481,7 +610,7 @@ fn authorize_persists_request_order_id_when_gateway_omits_it() {
 }
 
 #[test]
-fn authorize_rejects_missing_name_and_manual_capture() {
+fn authorize_rejects_missing_name_and_multiple_capture() {
     let mut data = authorize_data();
     if let PaymentMethodData::Card(card) = &mut data.request.payment_method_data {
         card.card_holder_name = None;
@@ -492,7 +621,7 @@ fn authorize_rejects_missing_name_and_manual_capture() {
     })
     .is_err());
     let mut data = authorize_data();
-    data.request.capture_method = Some(CaptureMethod::Manual);
+    data.request.capture_method = Some(CaptureMethod::ManualMultiple);
     assert!(ReddotAuthorizeRequest::try_from(ReddotRouterData {
         connector: Reddot::<DefaultPCIHolder>::new().clone(),
         router_data: data
@@ -503,10 +632,11 @@ fn authorize_rejects_missing_name_and_manual_capture() {
 #[test]
 fn refund_request_uses_money_currency_and_original_order_id() {
     let mut data = refund_data();
-    data.request.refund_amount = Money {
-        amount: MinorUnit::new(110),
-        currency: Currency::SGD,
-    };
+    data.request.refund_money = ReddotAmountConvertor::convert_back(
+        serde_json::from_value::<StringMajorUnit>(json!("1.10")).unwrap(),
+        Currency::SGD,
+    )
+    .unwrap();
     data.request.currency = Currency::JPY;
     data.request.connector_transaction_id = "payment-1".to_string();
     data.request.connector_feature_data =
@@ -619,40 +749,35 @@ fn payment_sync_success_and_pending_preserve_money_and_reference() {
         assert_eq!(result.resource_common_data.status, expected);
         let integrity = result.request.integrity_object.unwrap();
         assert_eq!(integrity.currency, Currency::SGD);
-        assert_eq!(integrity.amount, MinorUnit::new(110));
+        let expected_money = ReddotAmountConvertor::convert_back(
+            serde_json::from_value::<StringMajorUnit>(json!("1.10")).unwrap(),
+            Currency::SGD,
+        )
+        .unwrap();
+        assert_eq!(integrity.amount, expected_money.amount());
         if expected == AttemptStatus::Charged {
             assert_eq!(
-                result.resource_common_data.amount_captured,
-                Some(Money {
-                    amount: MinorUnit::new(110),
-                    currency: Currency::SGD
-                })
+                result.resource_common_data.captured_money,
+                Some(expected_money)
             );
         }
     }
 }
 
 #[test]
-fn cybersource_flag_is_strictly_validated() {
+fn acquirer_enum_is_optional_and_strictly_validated() {
     for (value, expected) in [
-        ("TRUE", Some(true)),
-        ("false", Some(false)),
-        ("true!", None),
-        ("", None),
+        (None, Some(None)),
+        (Some(""), Some(None)),
+        (Some("CYBERSOURCE"), Some(Some(ReddotAcquirer::Cybersource))),
+        (Some("others"), Some(Some(ReddotAcquirer::Others))),
+        (Some("CYBERSOURCE!"), None),
+        (Some("typo"), None),
     ] {
-        let mut config = config();
-        if let ConnectorSpecificConfig::Reddot {
-            acquirer_cybersource,
-            ..
-        } = &mut config
-        {
-            *acquirer_cybersource = value.to_string();
-        }
+        let config = config_with_acquirer(value);
         match expected {
             Some(expected) => assert_eq!(
-                ReddotAuthType::try_from(&config)
-                    .unwrap()
-                    .acquirer_cybersource,
+                ReddotAuthType::try_from(&config).unwrap().acquirer,
                 expected
             ),
             None => assert!(ReddotAuthType::try_from(&config).is_err()),
@@ -663,33 +788,90 @@ fn cybersource_flag_is_strictly_validated() {
 #[test]
 fn webhook_statuses_follow_rdp_mapping_and_are_never_treated_as_verified() {
     use domain_types::connector_types::{EventType, RequestDetails};
-    use interfaces::connector_types::IncomingWebhook;
+    use interfaces::webhooks::IncomingWebhook;
     let connector = Reddot::<DefaultPCIHolder>::new();
-    for (code, expected_status, expected_event) in [
+    for (code, kind, amount, expected_status, expected_event) in [
         (
             json!(0),
+            None,
+            None,
             AttemptStatus::Charged,
             EventType::PaymentIntentSuccess,
         ),
         (
             json!("-01"),
+            None,
+            None,
             AttemptStatus::Pending,
             EventType::PaymentIntentProcessing,
         ),
         (
             json!("-1003"),
+            None,
+            None,
             AttemptStatus::AuthenticationFailed,
             EventType::PaymentIntentFailure,
         ),
         (
             json!("unknown-code"),
+            None,
+            None,
             AttemptStatus::AuthenticationFailed,
             EventType::PaymentIntentFailure,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("0"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("0.00"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some(".00"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("0.0000"),
+            AttemptStatus::Charged,
+            EventType::PaymentIntentSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("abc"),
+            AttemptStatus::Pending,
+            EventType::PaymentIntentProcessing,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            Some("1.10"),
+            AttemptStatus::Authorized,
+            EventType::PaymentIntentAuthorizationSuccess,
+        ),
+        (
+            json!("0"),
+            Some("A"),
+            None,
+            AttemptStatus::Pending,
+            EventType::PaymentIntentProcessing,
         ),
     ] {
         let request = RequestDetails {
             method: domain_types::connector_types::HttpMethod::Post, uri: None, headers: Default::default(), query_params: None,
-            body: serde_json::to_vec(&json!({"response_code": code, "transaction_id": "payment-1", "merchant_reference": "attempt-1"})).unwrap(),
+            body: serde_json::to_vec(&json!({"response_code": code, "transaction_type": kind, "authorized_amount": amount, "transaction_id": "payment-1", "merchant_reference": "attempt-1"})).unwrap(),
         };
         assert!(!connector
             .verify_webhook_source(request.clone(), None, None)
@@ -702,9 +884,129 @@ fn webhook_statuses_follow_rdp_mapping_and_are_never_treated_as_verified() {
             .process_payment_webhook(request, None, None, None)
             .unwrap();
         assert_eq!(response.status, expected_status);
+        assert!(response.captured_money.is_none());
         assert_eq!(
             response.connector_response_reference_id.as_deref(),
             Some("attempt-1")
+        );
+    }
+}
+
+#[test]
+fn zero_amount_uses_authorization_in_both_modes() {
+    for (auth_type, mode) in [
+        (common_enums::AuthenticationType::ThreeDs, "redirection_sop"),
+        (common_enums::AuthenticationType::NoThreeDs, "direct_n3d"),
+    ] {
+        let mut data = authorize_data();
+        data.request.money = common_utils::types::Money::zero(Currency::SGD);
+        data.request.capture_method = Some(CaptureMethod::Automatic);
+        data.resource_common_data.auth_type = auth_type;
+
+        let request = authorize_request(data.clone());
+        assert_eq!(request.api_mode, mode);
+        assert_eq!(request.payment_type, "A");
+        assert_eq!(request.amount.get_amount_as_string(), "0");
+
+        if auth_type == common_enums::AuthenticationType::NoThreeDs {
+            let response: ReddotAuthorizeResponse = serde_json::from_value(json!({
+                "response_code": "0",
+                "transaction_id": "payment-1",
+                "transaction_type": "A",
+                "created_timestamp": "2026-12-03 18:58:08",
+                "authorized_amount": "0",
+                "authorized_ccy": "SGD"
+            }))
+            .unwrap();
+            let result = AuthorizeData::try_from(ResponseRouterData {
+                response,
+                router_data: data,
+                http_code: 200,
+            })
+            .unwrap();
+            assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
+            assert!(result.resource_common_data.captured_money.is_none());
+        }
+    }
+}
+
+#[test]
+fn merchant_enquiry_charges_only_zero_authorizations() {
+    for (amount, expected) in [
+        ("0.00", AttemptStatus::Charged),
+        ("1.10", AttemptStatus::Authorized),
+    ] {
+        let mut data = payment_sync_data();
+        let amount: StringMajorUnit = serde_json::from_value(json!(amount)).unwrap();
+        data.request.money =
+            ReddotAmountConvertor::convert_back(amount.clone(), Currency::SGD).unwrap();
+        data.request.connector_transaction_id =
+            ResponseId::ConnectorTransactionId("payment-1".to_string());
+        let response: ReddotPSyncResponse = serde_json::from_value(json!({
+            "transaction_id": "payment-1",
+            "order_id": "order-1",
+            "authorized_amount": amount,
+            "authorized_currency": "SGD",
+            "transaction_status": "authorized"
+        }))
+        .unwrap();
+        let result = RouterDataV2::try_from(ResponseRouterData {
+            response,
+            router_data: data,
+            http_code: 200,
+        })
+        .unwrap();
+        assert_eq!(result.resource_common_data.status, expected);
+        assert!(result.resource_common_data.captured_money.is_none());
+    }
+}
+
+#[test]
+fn merchant_enquiry_reports_single_partial_capture_for_parent_and_child() {
+    for (status, request_amount) in ["captured", "refunded", "refund pending"]
+        .into_iter()
+        .flat_map(|status| ["330.00", "30.00"].map(|amount| (status, amount)))
+    {
+        let mut data = payment_sync_data();
+        data.request.money = ReddotAmountConvertor::convert_back(
+            serde_json::from_value(json!(request_amount)).unwrap(),
+            Currency::SGD,
+        )
+        .unwrap();
+        data.request.connector_transaction_id =
+            ResponseId::ConnectorTransactionId("payment-1".to_string());
+        let response: ReddotPSyncResponse = serde_json::from_value(json!({
+            "transaction_id": "payment-1",
+            "authorized_amount": "330.00",
+            "authorized_currency": "SGD",
+            "transaction_status": status,
+            "capture": [{
+                "capture_status": "captured",
+                "capture_transaction_id": "capture-1",
+                "capture_amount": "30.00",
+                "capture_currency": "SGD"
+            }]
+        }))
+        .unwrap();
+        let result = RouterDataV2::try_from(ResponseRouterData {
+            response,
+            router_data: data,
+            http_code: 200,
+        })
+        .unwrap();
+        assert_eq!(result.resource_common_data.status, AttemptStatus::Charged);
+        assert_eq!(
+            result
+                .resource_common_data
+                .captured_money
+                .unwrap()
+                .amount()
+                .get_amount_as_i64(),
+            3000
+        );
+        assert_eq!(
+            result.request.integrity_object.unwrap().amount,
+            result.request.money.amount()
         );
     }
 }

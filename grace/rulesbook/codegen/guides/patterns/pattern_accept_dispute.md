@@ -636,31 +636,7 @@ dispute_base_url = "https://disputes.{connector_name}.com"  # Optional: if separ
 
 ## Testing Strategies
 
-### Unit Test Patterns
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_dispute_accept_request_transform() {
-        let router_data = create_test_router_data();
-        let result = {ConnectorName}DisputeAcceptRequest::try_from(router_data);
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap().dispute_id, "test_dispute_id");
-    }
-
-    #[test]
-    fn test_dispute_accept_response_success() {
-        let response = {ConnectorName}DisputeAcceptResponse {
-            status: "accepted".to_string(),
-            id: "disp_123".to_string(),
-        };
-        // Test transformation...
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration Test Scenarios
 
@@ -742,8 +718,7 @@ mod tests {
 
 ### Testing
 
-- [ ] Unit test request transformation
-- [ ] Unit test response transformation
+- [ ] Suite added to `supported_suites` in `tests/regression/src/connector_specs/{connector}/specs.json` (patches in `override.json` as `extends` variants)
 - [ ] Integration test with sandbox environment
 - [ ] Error scenario testing
 - [ ] Verify status mapping correctness
@@ -759,7 +734,7 @@ mod tests {
 
 - [pattern_defend_dispute.md](./pattern_defend_dispute.md) - Defending disputes with evidence
 - [pattern_submit_evidence.md](./pattern_submit_evidence.md) - Submitting evidence for disputes
-- [pattern_webhook.md](./pattern_webhook.md) - Handling dispute webhooks
+- [pattern_IncomingWebhook_flow.md](./pattern_IncomingWebhook_flow.md) - Handling dispute webhooks
 
 ## Example: Complete Adyen Implementation Reference
 

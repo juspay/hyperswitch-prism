@@ -38,9 +38,13 @@ enabled = false
 # collection_interval_secs = 3
 # export_timeout_secs = 10
 
+[health]
+proxy_probe_url = "https://api.stripe.com/healthcheck"
+
 [proxy]
 idle_pool_connection_timeout = 90
 connector_request_timeout = 30
+bypass_hosts = []
 bypass_urls = []
 
 [test]
@@ -59,13 +63,23 @@ psync = "GW_TXN_SYNC"
 
 # Connectors that require an external API call for webhook source verification
 [webhook_source_verification_call] # comma-separated list of connector names (case-insensitive)
-connectors_with_webhook_source_verification_call = "paypal, truelayer"
+connectors_with_webhook_source_verification_call = "paypal, truelayer, fire"
 
 [connectors]
+rapidconnect.base_url = "https://stg.dw.us.fdcnet.biz/rc"
+pingpong.base_url = "https://sandbox-acquirer-payment.pingpongx.com"
+# fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
+fire.base_url = "https://api-preprod.fire.com"
+fire.secondary_base_url = "https://preprod.securebankpay.com"
+ipay.base_url = "https://ecclients-sandbox.btrl.ro"
+revpay.base_url = "https://stg-mpg.revpay-sandbox.com.my"
+asiapay.base_url = "https://test.paydollar.com/b2cDemo"
 betterpayment.base_url = "https://testapi.betterpayment.de"
 ecommpay.base_url = "https://api.ecommpay.com/"
+kgp.base_url = "https://api.omise.co/"
+kgp.secondary_base_url = "https://vault.omise.co/"
 travelhub.base_url = "https://preprod.travel.worldline-solutions.com/travelhub"
-d24.base_url = "https://api-stg.directa24.com"
+eron.base_url = "https://api-stg.eroninternational.com"
 elavon_pg.base_url = "https://api.sandbox.elavonpayments.com"
 payhere.base_url = "https://sandbox.payhere.lk"
 # Redirect/Payment API family (authorize + payment enquiry)
@@ -79,6 +93,7 @@ paydotcom.base_url = "https://api.sandbox.pay.com"
 ilixium.base_url = "https://prprocessing.ilixium.com/platform/ili"
 globalpayments_heartland.base_url = "https://cert.api2.heartlandportico.com/Hps.Exchange.PosGateway/PosGatewayService.asmx"
 worldpayraft.base_url = "https://ws-cert.vantiv.com/merchant/servicing/apitransactions/NativeRaftApi/v1"
+payhound.base_url = "https://sandbox-api.payhound.com"
 grabpay.base_url = "https://partner-api.grab.com/grabpay/partner/v2"
 maya.base_url = "https://pg-sandbox.paymaya.com"
 boost.base_url = "https://stage-api.boostconnect.biz/gateway"
@@ -146,8 +161,9 @@ razorpay.base_url = "https://api.razorpay.com/"
 razorpayv2.base_url = "https://api.razorpay.com/"
 fiserv.base_url = "https://cert.api.fiservapps.com/"
 elavon.base_url = "https://api.demo.convergepay.com/VirtualMerchantDemo/"
+elavon.secondary_base_url = "https://uat.gw.fraud.eu.elavonaws.com"
 xendit.base_url = "https://api.xendit.co/"
-checkout.base_url = "https://api.sandbox.checkout.com/"
+checkout.base_url = "https://{{optional_client_id}}api.sandbox.checkout.com"
 authorizedotnet.base_url = "https://apitest.authorize.net/xml/v1/request.api"
 phonepe.base_url = "https://api-preprod.phonepe.com/apis/hermes/"
 cashfree.base_url = "https://sandbox.cashfree.com/"
@@ -212,10 +228,7 @@ globalpayments_realex.base_url = "https://api.sandbox.realexpayments.com/"
 # auth scheme (`Authorization: securehash`) from the XML gateway above. See
 # the 3DS2 section of connectors/globalpayments_realex/transformers.rs.
 globalpayments_realex.secondary_base_url = "https://api.sandbox.globalpay-ecommerce.com/"
-# {{merchant_endpoint_prefix}} is a per-merchant Netcetera endpoint prefix, substituted
-# per-request in connectors/netcetera.rs (resolve_netcetera_base_url) from the merchant's
-# `endpoint_prefix` forwarded on connector_feature_data.
-netcetera.base_url = "https://{{merchant_endpoint_prefix}}.3ds-server.prev.netcetera-cloud-payment.ch"
+netcetera.base_url = "https://api.prev.euc1.acquiring.cloud.netcetera.com/3ds-server"
 flywire.base_url = "https://api-platform-sandbox.flywire.com"
 
 # Generic Events Configuration

@@ -2,20 +2,23 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
+#[cfg(test)]
+mod test;
+
 use common_enums::CurrencyUnit;
 use common_utils::{
     errors::CustomResult, events, ext_traits::ByteSliceExt, types::StringMajorUnit,
 };
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, IncrementalAuthorization, Refund, RepeatPayment, SetupMandate, Void,
-        VoidPC,
+        Authorize, Capture, IncrementalAuthorization, PSync, Refund, RepeatPayment, SetupMandate,
+        Void, VoidPC, VoidPostRefund,
     },
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData,
         PaymentsCaptureData, PaymentsIncrementalAuthorizationData, PaymentsResponseData,
-        RefundFlowData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        SetupMandateRequestData,
+        PaymentsSyncData, RefundFlowData, RefundVoidPostRefundData, RefundsData,
+        RefundsResponseData, RepeatPaymentData, SetupMandateRequestData,
     },
     errors,
     payment_method_data::PaymentMethodDataTypes,
@@ -36,9 +39,11 @@ use transformers::{
     WorldpayraftAuthorizeRequest, WorldpayraftAuthorizeResponse, WorldpayraftCaptureRequest,
     WorldpayraftCaptureResponse, WorldpayraftIncrementalAuthorizationRequest,
     WorldpayraftIncrementalAuthorizationResponse, WorldpayraftRefundRequest,
-    WorldpayraftRefundResponse, WorldpayraftRepeatPaymentRequest,
-    WorldpayraftRepeatPaymentResponse, WorldpayraftSetupMandateRequest,
-    WorldpayraftSetupMandateResponse, WorldpayraftVoidPCRequest, WorldpayraftVoidPCResponse,
+    WorldpayraftRefundRequest as WorldpayraftRefundReversalRequest, WorldpayraftRefundResponse,
+    WorldpayraftRefundResponse as WorldpayraftRefundReversalResponse,
+    WorldpayraftRepeatPaymentRequest, WorldpayraftRepeatPaymentResponse,
+    WorldpayraftSetupMandateRequest, WorldpayraftSetupMandateResponse, WorldpayraftSyncRequest,
+    WorldpayraftSyncResponse, WorldpayraftVoidPCRequest, WorldpayraftVoidPCResponse,
     WorldpayraftVoidRequest, WorldpayraftVoidResponse,
 };
 
@@ -47,6 +52,11 @@ use crate::{connectors::macros, types::ResponseRouterData, utils, with_error_res
 pub(crate) mod headers {
     pub(crate) const AUTHORIZATION: &str = "Authorization";
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
+}
+
+fn normalize_raft_response_bytes(bytes: bytes::Bytes) -> bytes::Bytes {
+    let response = String::from_utf8_lossy(&bytes);
+    bytes::Bytes::copy_from_slice(response.as_bytes())
 }
 
 // =============================================================================
@@ -69,6 +79,12 @@ macros::create_all_prerequisites!(
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ),
         (
+            flow: PSync,
+            request_body: WorldpayraftSyncRequest,
+            response_body: WorldpayraftSyncResponse,
+            router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ),
+        (
             flow: Capture,
             request_body: WorldpayraftCaptureRequest,
             response_body: WorldpayraftCaptureResponse,
@@ -79,6 +95,12 @@ macros::create_all_prerequisites!(
             request_body: WorldpayraftRefundRequest,
             response_body: WorldpayraftRefundResponse,
             router_data: RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
+        ),
+        (
+            flow: VoidPostRefund,
+            request_body: WorldpayraftRefundReversalRequest,
+            response_body: WorldpayraftRefundReversalResponse,
+            router_data: RouterDataV2<VoidPostRefund, RefundFlowData, RefundVoidPostRefundData, RefundsResponseData>,
         ),
         (
             flow: SetupMandate,
@@ -107,6 +129,19 @@ macros::create_all_prerequisites!(
     ],
     amount_converters: [amount_converter: StringMajorUnit],
     member_functions: {
+        fn preprocess_response_bytes<F, FCD, Req, Res>(
+            &self,
+            _req: &RouterDataV2<F, FCD, Req, Res>,
+            bytes: bytes::Bytes,
+            _status_code: u16,
+        ) -> CustomResult<bytes::Bytes, errors::ConnectorError> {
+            // RAFT may echo UserDefinedData containing invalid UTF-8 even though
+            // the request and the rest of its JSON response are valid. User data
+            // is non-authoritative response data; replace malformed sequences so
+            // they cannot make an otherwise valid payment response undecodable.
+            Ok(normalize_raft_response_bytes(bytes))
+        }
+
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
@@ -223,10 +258,13 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ValidationTrait for Worldpayraft<T>
 {
+    fn requires_authentication_data(&self) -> bool {
+        true
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Worldpayraft<T>
+    interfaces::webhooks::IncomingWebhook for Worldpayraft<T>
 {
 }
 
@@ -267,6 +305,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsAuthorizeData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -293,6 +332,54 @@ macros::macro_connector_implementation!(
     }
 );
 
+// RAFT recovers the original auth/purchase response by replaying APITransactionID.
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentSyncV2 for Worldpayraft<T>
+{
+    fn validate_psync_reference_id(
+        &self,
+        _data: &PaymentsSyncData,
+        payment_flow_data: &PaymentFlowData,
+    ) -> CustomResult<(), errors::IntegrationError> {
+        worldpayraft::sync_api_transaction_id(&payment_flow_data.connector_request_reference_id)
+            .map(|_| ())
+    }
+}
+
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Worldpayraft,
+    curl_request: Json(WorldpayraftSyncRequest),
+    curl_response: WorldpayraftSyncResponse,
+    flow_name: PSync,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentsSyncData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            let base_url = self.connector_base_url_payments(req);
+            let path = match req.request.is_auto_capture() {
+                true => "credit/purchase",
+                false => "credit/authorization",
+            };
+            Ok(format!("{base_url}/{path}"))
+        }
+    }
+);
+
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentIncrementalAuthorization for Worldpayraft<T>
 {
@@ -308,6 +395,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsIncrementalAuthorizationData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -346,6 +434,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsCaptureData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -360,17 +449,8 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
-            let connector_txn_id = req.request.get_connector_transaction_id()
-                .change_context(errors::IntegrationError::MissingRequiredField {
-                    field_name: "connector_transaction_id",
-                    context: errors::IntegrationErrorContext {
-                        additional_context: Some(
-                            "connector_transaction_id is required to route Capture to the correct debit/credit endpoint".to_string(),
-                        ),
-                        ..Default::default()
-                    },
-                })?;
-            let (transaction_type, _, _, _) = worldpayraft::parse_connector_transaction_id(&connector_txn_id)?;
+            let metadata = worldpayraft::WorldpayraftConnectorMetadata::try_from(req.request.connector_feature_data.as_ref())?;
+            let transaction_type = metadata.transaction_type()?;
             let path = if transaction_type.is_debit() { "debit/completion" } else { "credit/completion" };
             Ok(format!("{base_url}/{path}"))
         }
@@ -396,6 +476,7 @@ macros::macro_connector_implementation!(
     flow_request: RefundsData,
     flow_response: RefundsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -410,9 +491,48 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_refunds(req);
-            let (transaction_type, _, _, _) = worldpayraft::parse_connector_transaction_id(&req.request.connector_transaction_id)?;
+            let metadata = worldpayraft::WorldpayraftConnectorMetadata::try_from(req.request.connector_feature_data.as_ref())?;
+            let transaction_type = metadata.transaction_type()?;
             let path = if transaction_type.is_debit() { "debit/refund" } else { "credit/refund" };
             Ok(format!("{base_url}/{path}"))
+        }
+    }
+);
+
+// ===== REFUND REVERSAL TRAIT MARKER =====
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RefundVoidPostRefundV2 for Worldpayraft<T>
+{
+}
+
+// =============================================================================
+// REFUND REVERSAL FLOW IMPLEMENTATION
+// =============================================================================
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Worldpayraft,
+    curl_request: Json(WorldpayraftRefundReversalRequest),
+    curl_response: WorldpayraftRefundReversalResponse,
+    flow_name: VoidPostRefund,
+    resource_common_data: RefundFlowData,
+    flow_request: RefundVoidPostRefundData,
+    flow_response: RefundsResponseData,
+    http_method: Post,
+    preprocess_response: true,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<VoidPostRefund, RefundFlowData, RefundVoidPostRefundData, RefundsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, errors::IntegrationError> {
+            self.build_headers(req)
+        }
+        fn get_url(
+            &self,
+            req: &RouterDataV2<VoidPostRefund, RefundFlowData, RefundVoidPostRefundData, RefundsResponseData>,
+        ) -> CustomResult<String, errors::IntegrationError> {
+            Ok(format!("{}/credit/refund", self.connector_base_url_refunds(req)))
         }
     }
 );
@@ -436,6 +556,7 @@ macros::macro_connector_implementation!(
     flow_request: SetupMandateRequestData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -450,7 +571,14 @@ macros::macro_connector_implementation!(
             req: &RouterDataV2<SetupMandate, PaymentFlowData, SetupMandateRequestData<T>, PaymentsResponseData>,
         ) -> CustomResult<String, errors::IntegrationError> {
             let base_url = self.connector_base_url_payments(req);
-            Ok(format!("{base_url}/tokenization/token"))
+            let is_debit = worldpayraft::is_debit_card(&req.request.payment_method_data);
+            let path = match (is_debit, req.request.is_auto_capture()) {
+                (true, true) => "debit/purchase",
+                (true, false) => "debit/preauth",
+                (false, true) => "credit/purchase",
+                (false, false) => "credit/authorization",
+            };
+            Ok(format!("{base_url}/{path}"))
         }
     }
 );
@@ -474,6 +602,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentVoidData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -511,6 +640,7 @@ macros::macro_connector_implementation!(
     flow_request: PaymentsCancelPostCaptureData,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -562,6 +692,7 @@ macros::macro_connector_implementation!(
     flow_request: RepeatPaymentData<T>,
     flow_response: PaymentsResponseData,
     http_method: Post,
+    preprocess_response: true,
     generic_type: T,
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     other_functions: {
@@ -597,7 +728,6 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         PostAuthenticate,
         PreAuthenticate,
         PaymentMethodToken,
-        PSync,
         RSync,
         CreateOrder,
         ClientAuthenticationToken,
@@ -608,6 +738,5 @@ crate::connectors::macros::macro_connector_flow_status_impls!(
         Accept,
         DefendDispute,
         SubmitEvidence,
-        VoidPostRefund,
     ],
 );

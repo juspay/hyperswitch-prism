@@ -347,7 +347,7 @@ This implements all core flows in sequence.
 
 ### For Adding Specific Flows
 
-Use `.gracerules_flow` when adding flows to an existing connector:
+Use `.gracerules_add_flow` when adding flows to an existing connector:
 
 ```bash
 add {flow_name} flow to {ConnectorName}
@@ -358,7 +358,7 @@ Available flows: Authorize, Capture, Refund, Void, PSync, RSync, SetupMandate, I
 
 ### For Adding Payment Methods
 
-Use `.gracerules_payment_method` when adding payment methods:
+Use `.gracerules_add_payment_method` when adding payment methods:
 
 ```bash
 add {payment_method} to {ConnectorName}
@@ -416,7 +416,6 @@ Each pattern file follows a consistent structure:
 - Common pitfalls
 
 ### 6. **Testing Patterns**
-- Unit test templates
 - Integration test patterns
 - Validation checklists
 
@@ -432,8 +431,8 @@ Choose the right workflow based on your needs:
 | Scenario | Use This | Workflow File |
 |----------|----------|---------------|
 | New connector from scratch | Complete Integration | `.gracerules` |
-| Add missing flow to existing connector | Flow Addition | `.gracerules_flow` |
-| Add payment method to existing connector | Payment Method Addition | `.gracerules_payment_method` |
+| Add missing flow to existing connector | Flow Addition | `.gracerules_add_flow` |
+| Add payment method to existing connector | Payment Method Addition | `.gracerules_add_payment_method` |
 | Resume partial implementation | Depends on state | Use appropriate workflow |
 
 ## 💡 Contributing to Patterns
@@ -482,4 +481,4 @@ All pattern files maintain:
 
 ---
 
-**💡 Pro Tip**: Always choose the right workflow controller for your task. Use `.gracerules` for new connectors, `.gracerules_flow` for adding flows, and `.gracerules_payment_method` for adding payment methods.
+**💡 Pro Tip**: Always choose the right workflow controller for your task. Use `.gracerules` for new connectors, `.gracerules_add_flow` for adding flows, and `.gracerules_add_payment_method` for adding payment methods.

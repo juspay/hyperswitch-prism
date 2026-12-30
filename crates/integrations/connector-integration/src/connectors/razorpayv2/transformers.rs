@@ -27,6 +27,15 @@ use crate::types::ResponseRouterData;
 use domain_types::errors::ConnectorError;
 use domain_types::errors::IntegrationError;
 
+mod common;
+mod psync;
+mod refund;
+mod rsync;
+
+pub use common::*;
+pub use psync::*;
+pub use refund::*;
+
 // ============ Authentication Types ============
 
 #[derive(Debug)]
@@ -77,56 +86,6 @@ impl TryFrom<&ConnectorSpecificConfig> for RazorpayV2AuthType {
         }
     }
 }
-// ============ Router Data Wrapper ============
-
-pub struct RazorpayV2RouterData<
-    T,
-    U: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize,
-> {
-    pub amount: MinorUnit,
-    pub order_id: Option<String>,
-    pub router_data: T,
-    pub billing_address: Option<Address>,
-    #[allow(dead_code)]
-    phantom: Option<std::marker::PhantomData<U>>,
-}
-
-impl<T, U: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<(MinorUnit, T, Option<String>, Option<Address>)> for RazorpayV2RouterData<T, U>
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        (amount, item, order_id, billing_address): (MinorUnit, T, Option<String>, Option<Address>),
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            order_id,
-            router_data: item,
-            billing_address,
-            phantom: None,
-        })
-    }
-}
-
-// Keep backward compatibility for existing usage
-impl<T, U: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<(MinorUnit, T, Option<String>)> for RazorpayV2RouterData<T, U>
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(
-        (amount, item, order_id): (MinorUnit, T, Option<String>),
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            amount,
-            order_id,
-            router_data: item,
-            billing_address: None,
-            phantom: None,
-        })
-    }
-}
 
 // ============ Create Order Types ============
 
@@ -140,8 +99,6 @@ pub struct RazorpayV2CreateOrderRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<RazorpayV2Notes>,
 }
-
-pub type RazorpayV2Notes = Value;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RazorpayV2CreateOrderResponse {
@@ -229,69 +186,6 @@ pub struct RazorpayV2UpiDetails {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct RazorpayV2PaymentsResponse {
-    pub id: String,
-    pub entity: String,
-    pub amount: i64,
-    pub currency: String,
-    pub status: RazorpayStatus,
-    pub order_id: Option<String>,
-    pub invoice_id: Option<String>,
-    pub international: Option<bool>,
-    pub method: String,
-    pub amount_refunded: Option<i64>,
-    pub refund_status: Option<String>,
-    pub captured: Option<bool>,
-    pub description: Option<String>,
-    pub card_id: Option<String>,
-    pub bank: Option<String>,
-    pub wallet: Option<String>,
-    pub vpa: Option<Secret<String>>,
-    pub email: Email,
-    pub contact: Secret<String>,
-    pub notes: Option<Value>,
-    pub fee: Option<i64>,
-    pub tax: Option<i64>,
-    pub error_code: Option<String>,
-    pub error_description: Option<String>,
-    pub error_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RazorpayStatus {
-    Created,
-    Authorized,
-    Captured,
-    Refunded,
-    Failed,
-}
-
-fn get_psync_razorpay_payment_status(razorpay_status: RazorpayStatus) -> AttemptStatus {
-    match razorpay_status {
-        RazorpayStatus::Created => AttemptStatus::Pending,
-        RazorpayStatus::Authorized => AttemptStatus::Authorized,
-        RazorpayStatus::Captured => AttemptStatus::Charged,
-        RazorpayStatus::Refunded => AttemptStatus::AutoRefunded,
-        RazorpayStatus::Failed => AttemptStatus::Failure,
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RazorpayV2OrderPaymentsCollectionResponse {
-    pub entity: String,
-    pub count: i32,
-    pub items: Vec<RazorpayV2PaymentsResponse>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum RazorpayV2SyncResponse {
-    PaymentResponse(Box<RazorpayV2PaymentsResponse>),
-    OrderPaymentsCollection(RazorpayV2OrderPaymentsCollectionResponse),
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RazorpayV2UpiPaymentsResponse {
     SuccessIntent {
@@ -304,24 +198,6 @@ pub enum RazorpayV2UpiPaymentsResponse {
     Error {
         error: RazorpayV2ErrorResponse,
     },
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum RazorpayV2ErrorResponse {
-    StandardError { error: RazorpayV2ErrorDetails },
-    SimpleError { message: String },
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RazorpayV2ErrorDetails {
-    pub code: String,
-    pub description: String,
-    pub source: Option<String>,
-    pub step: Option<String>,
-    pub reason: Option<String>,
-    pub metadata: Option<Value>,
-    pub field: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -468,211 +344,6 @@ impl<U: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             customer_id: None,
             save: Some(false),
             recurring: None,
-        })
-    }
-}
-
-// ============ Refund Types ============
-
-#[derive(Debug, Serialize)]
-pub struct RazorpayV2RefundRequest {
-    pub amount: i64,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RazorpayV2RefundResponse {
-    pub id: String,
-    pub entity: String,
-    pub amount: i64,
-    pub currency: String,
-    pub payment_id: String,
-    pub status: String,
-    pub speed_requested: Option<String>,
-    pub speed_processed: Option<String>,
-    pub receipt: Option<String>,
-    pub created_at: i64,
-}
-
-impl<U: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
-    TryFrom<&RazorpayV2RouterData<&RefundsData, U>> for RazorpayV2RefundRequest
-{
-    type Error = error_stack::Report<IntegrationError>;
-
-    fn try_from(item: &RazorpayV2RouterData<&RefundsData, U>) -> Result<Self, Self::Error> {
-        let amount_in_minor_units = item.amount.get_amount_as_i64();
-        Ok(Self {
-            amount: amount_in_minor_units,
-        })
-    }
-}
-
-// ============ Response Transformations ============
-
-impl
-    ForeignTryFrom<(
-        RazorpayV2RefundResponse,
-        Self,
-        u16,
-        Vec<u8>, // raw_response
-    )> for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
-{
-    type Error = ConnectorError;
-
-    fn foreign_try_from(
-        (response, data, _status_code, _raw_response): (
-            RazorpayV2RefundResponse,
-            Self,
-            u16,
-            Vec<u8>,
-        ),
-    ) -> Result<Self, Self::Error> {
-        // Map Razorpay refund status to internal status
-        let status = match response.status.as_str() {
-            "processed" => RefundStatus::Success,
-            "pending" | "created" => RefundStatus::Pending,
-            "failed" => RefundStatus::Failure,
-            _ => RefundStatus::Pending,
-        };
-
-        let refunds_response_data = RefundsResponseData {
-            connector_refund_id: response.id,
-            refund_status: status,
-            status_code: _status_code,
-            acquirer_reference_number: None,
-        };
-
-        Ok(Self {
-            response: Ok(refunds_response_data),
-            resource_common_data: RefundFlowData {
-                status,
-                ..data.resource_common_data.clone()
-            },
-            ..data
-        })
-    }
-}
-
-impl
-    ForeignTryFrom<(
-        RazorpayV2RefundResponse,
-        Self,
-        u16,
-        Vec<u8>, // raw_response
-    )> for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
-{
-    type Error = ConnectorError;
-
-    fn foreign_try_from(
-        (response, data, _status_code, _raw_response): (
-            RazorpayV2RefundResponse,
-            Self,
-            u16,
-            Vec<u8>,
-        ),
-    ) -> Result<Self, Self::Error> {
-        // Map Razorpay refund status to internal status
-        let status = match response.status.as_str() {
-            "processed" => RefundStatus::Success,
-            "pending" | "created" => RefundStatus::Pending,
-            "failed" => RefundStatus::Failure,
-            _ => RefundStatus::Pending,
-        };
-
-        let refunds_response_data = RefundsResponseData {
-            connector_refund_id: response.id,
-            refund_status: status,
-            status_code: _status_code,
-            acquirer_reference_number: None,
-        };
-
-        Ok(Self {
-            response: Ok(refunds_response_data),
-            resource_common_data: RefundFlowData {
-                status,
-                ..data.resource_common_data.clone()
-            },
-            ..data
-        })
-    }
-}
-
-impl
-    ForeignTryFrom<(
-        RazorpayV2SyncResponse,
-        Self,
-        u16,
-        Vec<u8>, // raw_response
-    )> for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
-{
-    type Error = ConnectorError;
-
-    fn foreign_try_from(
-        (sync_response, data, _status_code, _raw_response): (
-            RazorpayV2SyncResponse,
-            Self,
-            u16,
-            Vec<u8>,
-        ),
-    ) -> Result<Self, Self::Error> {
-        // Extract the payment response from either format
-        let payment_response = match sync_response {
-            RazorpayV2SyncResponse::PaymentResponse(payment) => *payment,
-            RazorpayV2SyncResponse::OrderPaymentsCollection(collection) => {
-                // Get the first (and typically only) payment from the collection
-                collection.items.into_iter().next().ok_or(
-                    crate::utils::response_handling_fail_for_connector(_status_code, "razorpayv2"),
-                )?
-            }
-        };
-
-        // Map Razorpay payment status to internal status, preserving original status
-        let status = get_psync_razorpay_payment_status(payment_response.status);
-
-        let payments_response_data = match payment_response.status {
-            RazorpayStatus::Created
-            | RazorpayStatus::Authorized
-            | RazorpayStatus::Captured
-            | RazorpayStatus::Refunded => Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(payment_response.id),
-                redirection_data: None,
-                connector_metadata: None,
-                mandate_reference: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: payment_response.order_id,
-                incremental_authorization_allowed: None,
-                status_code: _status_code,
-                splits: None,
-                payment_account_reference: None,
-            }),
-            RazorpayStatus::Failed => Err(ErrorResponse {
-                code: payment_response
-                    .error_code
-                    .unwrap_or_else(|| consts::NO_ERROR_CODE.to_string()),
-                message: payment_response
-                    .error_description
-                    .unwrap_or_else(|| consts::NO_ERROR_MESSAGE.to_string()),
-                reason: payment_response.error_reason,
-                status_code: _status_code,
-                attempt_status: Some(FlowStatus::Payment(status)),
-                connector_transaction_id: Some(payment_response.id),
-                network_decline_code: None,
-                network_advice_code: None,
-                network_error_message: None,
-                typed_connector_response: None,
-                raw_connector_response: None,
-                raw_connector_request: None,
-                typed_connector_request: None,
-            }),
-        };
-
-        Ok(Self {
-            response: payments_response_data,
-            resource_common_data: PaymentFlowData {
-                status,
-                ..data.resource_common_data.clone()
-            },
-            ..data
         })
     }
 }

@@ -38,9 +38,13 @@ enum FieldShape {
 #[derive(Clone, Copy)]
 enum AutoPopulateField {
     OsBasedReturnUrl,
+    WebhookSecrets,
 }
 
-const AUTO_POPULATE_FIELDS: &[AutoPopulateField] = &[AutoPopulateField::OsBasedReturnUrl];
+const AUTO_POPULATE_FIELDS: &[AutoPopulateField] = &[
+    AutoPopulateField::OsBasedReturnUrl,
+    AutoPopulateField::WebhookSecrets,
+];
 
 impl AutoPopulateField {
     fn trait_ident(self) -> Ident {
@@ -54,53 +58,65 @@ impl AutoPopulateField {
     fn field_name(self) -> &'static str {
         match self {
             Self::OsBasedReturnUrl => "os_based_return_url",
+            Self::WebhookSecrets => "webhook_secrets",
         }
     }
 
     fn trait_name(self) -> &'static str {
         match self {
             Self::OsBasedReturnUrl => "PopulateOsBasedReturnUrl",
+            Self::WebhookSecrets => "PopulateWebhookSecrets",
         }
     }
 
     fn method_name(self) -> &'static str {
         match self {
             Self::OsBasedReturnUrl => "populate_os_based_return_url",
+            Self::WebhookSecrets => "populate_webhook_secrets",
         }
     }
 
     fn value_type(self) -> TokenStream {
         match self {
             Self::OsBasedReturnUrl => quote! { crate::payments::OsBasedReturnUrl },
+            Self::WebhookSecrets => quote! { crate::payments::WebhookSecrets },
         }
     }
 
     fn setter_body(self, shape: FieldShape, message_name: &str) -> TokenStream {
-        match self {
-            Self::OsBasedReturnUrl => match shape {
-                FieldShape::Optional => quote! {
-                    if let Some(existing) = self.os_based_return_url.as_mut() {
-                        if existing.os_type != 0 {
-                            existing.return_url_map = value.return_url_map;
-                        }
-                    }
-                },
-                FieldShape::Required => quote! {
-                    if self.os_based_return_url.os_type != 0 {
-                        self.os_based_return_url.return_url_map = value.return_url_map;
-                    }
-                },
-                FieldShape::Repeated => {
-                    let method = self.method_name();
-                    let field_name = self.field_name();
-                    let error = format!(
-                        "{method}: `{message_name}.{field_name}` exists but is `repeated`, which this generator does not support — add explicit handling in codegen/auto_populate.rs",
-                    );
-                    quote! {
-                        let _ = value;
-                        compile_error!(#error);
+        if matches!(shape, FieldShape::Repeated) {
+            let method = self.method_name();
+            let field_name = self.field_name();
+            let error = format!(
+                "{method}: `{message_name}.{field_name}` exists but is `repeated`, which this generator does not support — add explicit handling in codegen/auto_populate.rs",
+            );
+            return quote! {
+                let _ = value;
+                compile_error!(#error);
+            };
+        }
+
+        match (self, shape) {
+            (Self::OsBasedReturnUrl, FieldShape::Optional) => quote! {
+                if let Some(existing) = self.os_based_return_url.as_mut() {
+                    if existing.os_type != 0 {
+                        existing.return_url_map = value.return_url_map;
                     }
                 }
+            },
+            (Self::OsBasedReturnUrl, _) => quote! {
+                if self.os_based_return_url.os_type != 0 {
+                    self.os_based_return_url.return_url_map = value.return_url_map;
+                }
+            },
+            // Connector config is the source of truth for the webhook secret:
+            // a connector that populates this overrides whatever the caller
+            // sent in the request.
+            (Self::WebhookSecrets, FieldShape::Optional) => quote! {
+                self.webhook_secrets = Some(value);
+            },
+            (Self::WebhookSecrets, _) => quote! {
+                self.webhook_secrets = value;
             },
         }
     }

@@ -68,7 +68,7 @@ or `BodyDecoding`. Do not write those impls for a payout-only connector.
 
 **No `config/superposition.toml` entry and no `connector_specs/<connector>/specs.json` entry are
 required.** Three independent reasons, all in
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs`:
+`tests/regression/src/bin/check_connector_specs.rs`:
 
 1. `main()` enumerates connectors by reading
    `crates/integrations/connector-integration/src/connectors/` only — a connector under
@@ -225,7 +225,7 @@ Current implementation coverage: **0 of 10 payout connectors.**
 | _(none)_ | — | — | — | — | See Stub Implementations below. |
 
 This is a **coverage gap, not a decision that the flow should never be covered** — the same framing
-`crates/internal/integration-tests/src/bin/check_connector_specs.rs` applies to uncovered flows.
+`tests/regression/src/bin/check_connector_specs.rs` applies to uncovered flows.
 
 ### Stub Implementations
 
@@ -577,13 +577,11 @@ examples use `StringMajorUnitForConnector` — `ItaubankTransferRequest::try_fro
 6. Pipe `webhook_url` (on `pub struct PayoutCreateLinkRequest` in
    `crates/types-traits/domain_types/src/payouts/payouts_types.rs`) into the connector's
    webhook-callback field if exposed, so the beneficiary-claim event lands back on the caller.
-7. Write unit tests covering: link creation success, unsupported currency, link creation with `payout_method_data = None` (if the connector allows it), and malformed `webhook_url`.
-8. Write an integration test alongside `crates/grpc-server/grpc-server/tests/payout_flows_test.rs`
-   that creates a link, polls via `PayoutGet`, and asserts eventual `Success`.
-9. **Register the connector at all six sites** listed in the scope note above (the four shared wiring sites below plus the connector file itself and its `payout_connectors.rs` export), and add
+7. Do not add Rust tests or a `payout_flows_test.rs` case (`grace/workflow/1_orchestrator.md` Rule 3); record a manual sandbox run in the PR covering: link creation success, unsupported currency, link creation with `payout_method_data = None` (if the connector allows it), malformed `webhook_url`, and a link polled via `PayoutGet` to eventual `Success`.
+8. **Register the connector at all six sites** listed in the scope note above (the four shared wiring sites below plus the connector file itself and its `payout_connectors.rs` export), and add
    **no** `config/superposition.toml` entry and **no** `connector_specs/<connector>/specs.json`
    entry — `PayoutService` is in `IGNORE_SERVICES` in both
-   `crates/internal/integration-tests/src/bin/check_connector_specs.rs` and `check_coverage.rs`.
+   `tests/regression/src/bin/check_connector_specs.rs` and `check_coverage.rs`.
 
 ## Best Practices
 
@@ -629,14 +627,7 @@ examples use `StringMajorUnitForConnector` — `ItaubankTransferRequest::try_fro
 
 ## Testing Notes
 
-### Unit Tests
-
-Each connector implementing PayoutCreateLink should cover:
-
-- `TryFrom<&RouterDataV2<PayoutCreateLink, ...>>` with a complete request — asserts URL and body.
-- `TryFrom<&RouterDataV2<PayoutCreateLink, ...>>` with `webhook_url = Some(...)` — asserts the webhook URL propagates into the connector body.
-- Response parsing for a successful link creation → `PayoutStatus::RequiresFulfillment` with `connector_payout_id` populated.
-- Error path — connector rejects with "unsupported currency" → `ErrorResponse`.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Payouts have no `connector_specs` suite, so prove the cases below with a manual sandbox run recorded in the PR.
 
 ### Integration Scenarios
 
@@ -648,7 +639,7 @@ Each connector implementing PayoutCreateLink should cover:
 | Beneficiary claims link (downstream) | poll via PayoutGet | `Success` | 200 |
 
 No payout connector exercises these scenarios today. There is no `connector_specs` suite for
-payouts either — `crates/internal/integration-tests/src/bin/check_connector_specs.rs` enumerates
+payouts either — `tests/regression/src/bin/check_connector_specs.rs` enumerates
 connectors from `connectors/` only, never `payout_connectors/`, and `PayoutService` is in its
 `IGNORE_SERVICES` (and `check_coverage.rs`'s), so this flow sits outside the merge-blocking
 certification gate. The in-repo gRPC-level harness is

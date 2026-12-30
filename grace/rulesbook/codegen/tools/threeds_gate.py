@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """3DS dispatch gate for UCS connectors.
 
-Three static checks over a connector's source, plus an optional cross-check against
+Four static checks over a connector's source, plus an optional cross-check against
 the run's plan.json:
 
   TDS-01  The PostAuthenticate leg must not move money. The composite loop
@@ -14,6 +14,14 @@ the run's plan.json:
           next_authentication_step has to be able to return it, and it must agree
           with plan.json .three_ds.legs_used.
   TDS-03  next_authentication_step must terminate from every reachable state.
+  TDS-04  Zero-leg 3DS (no marker declared, plan.json .three_ds.applicable): the plan's
+          legs_used is [] and return_leg is authorize_redirect_response | psync; the
+          Authorize response conversion maps AttemptStatus::AuthenticationPending and sets
+          redirection_data to something other than None; and for
+          authorize_redirect_response the connector reads request.redirect_response, the
+          branch that tells the return Authorize from the initial charge. Without a plan,
+          or with three_ds not applicable, a connector with no markers is TDS-00
+          not_applicable.
 
 Exit codes: 0 pass, 1 fail, 2 could not parse (treated as fail by the caller).
 Stdlib only.
@@ -186,21 +194,23 @@ def postauth_request_impls(text):
         if "PaymentsPostAuthenticateData" not in header and "PaymentsPostAuthenticateData" not in body:
             continue
         # The response direction is `... for RouterDataV2<...>`; skip it.
-        tail = header
-        depth, cut = 0, None
-        for i, c in enumerate(header):
-            if c == "<":
-                depth += 1
-            elif c == ">":
-                depth -= 1
-            elif depth == 0 and header.startswith(" for ", i):
-                cut = i + 5
-        if cut is not None:
-            tail = header[cut:]
-        if re.match(r"\s*RouterDataV2\b", tail):
+        if re.match(r"\s*RouterDataV2\b", _impl_target(header) or header):
             continue
         found.append((header, body, body_start))
     return found
+
+
+def _impl_target(header):
+    """The type after the top-level ` for ` of an impl header, or None for an inherent impl."""
+    depth, cut = 0, None
+    for i, c in enumerate(header):
+        if c == "<":
+            depth += 1
+        elif c == ">":
+            depth -= 1
+        elif depth == 0 and header.startswith(" for ", i):
+            cut = i + 5
+    return None if cut is None else header[cut:]
 
 
 # ------------------------------------------------------------------ declared markers
@@ -448,11 +458,11 @@ def check_tds01(sources, plan, declared):
                     line_text = raw.splitlines()[_line_of(text, idx) - 1] if raw else ""
                     evidence.append(_ev(path, text, idx, line_text, "A:" + sig))
                     break
-            m = re.search(r"\brequest\.amount\b", body)
+            m = re.search(r"\brequest\.(?:money|amount)\b", body)
             if m:
                 idx = body_start + m.start()
                 line_text = raw.splitlines()[_line_of(text, idx) - 1] if raw else ""
-                warn.append(_ev(path, text, idx, line_text, "C:request.amount"))
+                warn.append(_ev(path, text, idx, line_text, "C:" + m.group(0)))
 
     # Signal B -- PostAuthenticate posts to the same URL as Authorize.
     urls = {}
@@ -591,6 +601,226 @@ def check_tds03(arms, hook_path, plan):
     }
 
 
+RETURN_LEGS = ("authorize_redirect_response", "psync")
+
+
+def _blank_strings(text):
+    """Blank string- and char-literal contents (offsets kept) so a brace in a format string or
+    a `'{'` is not counted as nesting. Char literals go first: `'"'` (adyen) would otherwise
+    open a string that runs to the next quote."""
+    return re.sub(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"",
+                  lambda m: m.group(0)[0] + "".join(c if c == "\n" else " "
+                                                    for c in m.group(0)[1:-1]) + m.group(0)[-1],
+                  text, flags=re.S)
+
+
+def _response_impls(text):
+    """[(header, body, body_start, target)] for impls whose target is RouterDataV2<...>.
+    `target` is the header text after the top-level ` for `."""
+    found = []
+    for m in re.finditer(r"\bimpl\b", text):
+        hb = impl_header_and_body(text, m.start())
+        if not hb:
+            continue
+        header, body, body_start = hb
+        target = (_impl_target(header) or "").strip()
+        if re.match(r"RouterDataV2\b", target):
+            found.append((header, body, body_start, target))
+    return found
+
+
+def _fn_bodies(text, plain, lo, hi):
+    """{name: (body, body_start, fn_at)} for every `fn` between lo and hi of `text`."""
+    out = {}
+    for m in re.finditer(r"\bfn\s+(\w+)\b", plain[lo:hi]):
+        at = lo + m.end()
+        sig_end = _match_delim(plain, at, "(", ")")
+        body_end = _match_delim(plain, sig_end, "{", "}") if sig_end >= 0 else -1
+        if body_end < 0 or body_end > hi:
+            continue
+        start = plain.index("{", sig_end)
+        out.setdefault(m.group(1), (text[start:body_end], start, lo + m.start()))
+    return out
+
+
+def _helper_fns(text):
+    """({name: (body, start)} free fns at brace depth 0, {name: (body, start)} methods of
+    inherent `impl X { ... }` blocks -- citigate `response.attempt_status()`, mollie
+    `status.to_attempt_status()`)."""
+    plain = _blank_strings(text)
+    free = {}
+    for name, (body, start, fn_at) in _fn_bodies(text, plain, 0, len(plain)).items():
+        if plain.count("{", 0, fn_at) == plain.count("}", 0, fn_at):
+            free[name] = (body, start)
+    methods = {}
+    for m in re.finditer(r"\bimpl\b", plain):
+        hb = impl_header_and_body(plain, m.start())
+        if hb and _impl_target(hb[0]) is None:
+            lo = hb[2] + 1
+            for name, (body, start, _at) in _fn_bodies(text, plain, lo,
+                                                        lo + len(hb[1]) - 1).items():
+                methods.setdefault(name, (body, start))
+    return free, methods
+
+
+def _type_aliases(sources):
+    """{alias: target} from `use ... A as B` and `type B = A;`, so a response_body named by
+    an alias (rapyd `RapydPaymentsResponse as RapydAuthorizeResponse`, ppro / pinelabs_online
+    `pub type ...AuthorizeResponse = ...;`) still finds the impl written against its target."""
+    out = {}
+    for _path, (_raw, text) in sources.items():
+        for m in re.finditer(r"\b(\w+)\s+as\s+(\w+)\b", text):
+            out.setdefault(m.group(2), m.group(1))
+        for m in re.finditer(r"\btype\s+(\w+)(?:\s*<[^=;]*>)?\s*=\s*(?:\w+::)*(\w+)", text):
+            out.setdefault(m.group(1), m.group(2))
+    return out
+
+
+def authorize_response_closure(sources):
+    """[(path, text, body_start, body)]: the Authorize response conversion plus what it
+    delegates to -- a generic `RouterDataV2<F, ...>` impl when it calls `Self::try_from`
+    (stripe) or `Self::foreign_try_from` (adyen), the free fns (ilixium `map_attempt_status`)
+    and inherent methods (citigate `.attempt_status()`) it calls, and `From<_> for
+    AttemptStatus` impls when it converts a status (stripe), to a fixed point.
+
+    The conversion is an impl for `RouterDataV2<Authorize, ...>`, one for
+    `RouterDataV2<F, PaymentFlowData, PaymentsAuthorizeData<..>, ...>` (braintree), or one
+    whose `ResponseRouterData<X, ...>` names the Authorize `response_body` or an alias of it;
+    for a locally answered Authorize (payhere `macro_connector_local_flow_implementation!`) it
+    is the macro's `handle_response` fn.
+
+    ponytail: name-level reachability, not a call graph -- a helper with the same name in
+    another file of the connector is pulled in too. Over-inclusion can only make the check
+    pass more easily, never fail a correct connector.
+    """
+    aliases = _type_aliases(sources)
+    resp_types, local_handlers = set(), set()
+    for _path, (_raw, text) in sources.items():
+        for m in re.finditer(r"macro_connector_local_flow_implementation!\s*\(", text):
+            body = text[m.start():_match_delim(text, m.start(), "(", ")")]
+            hm = re.search(r"\bhandle_response\s*:\s*(\w+)", body)
+            if hm and re.search(r"\bflow_name\s*:\s*Authorize\s*,", body):
+                local_handlers.add(hm.group(1))
+        for m in re.finditer(r"create_all_prerequisites!\s*\(", text):
+            end = _match_delim(text, m.start(), "(", ")")
+            for em in re.finditer(r"\bflow\s*:\s*Authorize\s*,\s*request_body\s*:\s*[^,]+,\s*"
+                                  r"response_body\s*:\s*(\w+)", text[m.start():end]):
+                name = em.group(1)
+                while name not in resp_types:
+                    resp_types.add(name)
+                    name = aliases.get(name, name)
+
+    impls, fns, methods, status_from_impls = [], {}, {}, []
+    for path, (_raw, text) in sources.items():
+        for header, body, start, target in _response_impls(text):
+            impls.append((path, text, start, body, header, target))
+        free, meth = _helper_fns(text)
+        for name, (body, start) in free.items():
+            fns.setdefault(name, (path, text, start, body))
+        for name, (body, start) in meth.items():
+            methods.setdefault(name, (path, text, start, body))
+        for m in re.finditer(r"\bimpl\b", text):
+            hb = impl_header_and_body(text, m.start())
+            if hb and re.search(r"\bFrom<[^{]*>\s+for\s+(?:\w+::)*AttemptStatus$", hb[0].strip()):
+                status_from_impls.append((path, text, hb[2], hb[1].replace("Self::", "AttemptStatus::")))
+
+    picked = [i for i in impls
+              if re.match(r"RouterDataV2\s*<\s*(?:Authorize\b|\w+\s*,\s*PaymentFlowData\s*,"
+                          r"\s*PaymentsAuthorizeData\b)", i[5])
+              or any(re.search(r"ResponseRouterData\s*<\s*(?:\w+::)*%s\b" % re.escape(t), i[4])
+                     for t in resp_types)]
+    closure = [(p, t, s, b) for p, t, s, b, _h, _g in picked]
+    closure += [fns[h] for h in sorted(local_handlers) if h in fns]
+    seen, generic_added, from_added = set(), False, False
+    for _round in range(8):
+        before = len(closure)
+        joined = "\n".join(b for _p, _t, _s, b in closure)
+        if not generic_added and re.search(r"\b(?:Self|RouterDataV2)::(?:foreign_)?try_from\(",
+                                           joined):
+            generic_added = True
+            closure += [(p, t, s, b) for p, t, s, b, _h, g in impls
+                        if re.match(r"RouterDataV2\s*<\s*[A-Z]\w*\s*,", g)
+                        and (p, t, s, b) not in closure]
+        if not from_added and re.search(r"AttemptStatus::from\(|\.into\(\)", joined):
+            from_added = True
+            closure += status_from_impls
+        calls = [(fns, n) for n in re.findall(r"(?<![.\w])([a-z_]\w*)\s*\(", joined)]
+        calls += [(methods, n) for n in re.findall(r"\.\s*([a-z_]\w*)\s*\(", joined)]
+        for table, name in calls:
+            if name in table and (id(table), name) not in seen:
+                seen.add((id(table), name))
+                closure.append(table[name])
+        if len(closure) == before:
+            break
+    return closure, bool(closure)
+
+
+def check_tds04(sources, three_ds):
+    """Zero-leg 3DS: Authorize itself returns the redirect, and the return leg is wired."""
+    evidence = []
+    legs = list(three_ds.get("legs_used") or [])
+    ret = three_ds.get("return_leg")
+    if legs:
+        evidence.append({"file": "plan.json", "line": 0,
+                         "text": "three_ds.legs_used %s but the connector declares no "
+                                 "authentication markers" % legs,
+                         "signal": "TDS-04:legs_used_not_empty"})
+    if ret not in RETURN_LEGS:
+        evidence.append({"file": "plan.json", "line": 0,
+                         "text": "three_ds.return_leg %r is not one of %s" % (ret, list(RETURN_LEGS)),
+                         "signal": "TDS-04:return_leg_missing"})
+
+    closure, found = authorize_response_closure(sources)
+    if not found:
+        evidence.append({"file": "", "line": 0,
+                         "text": "no Authorize response conversion found (no impl for "
+                                 "RouterDataV2<Authorize, ...> or for the Authorize response_body)",
+                         "signal": "TDS-04:no_authorize_response"})
+    else:
+        pending = redirect = None
+        for path, text, start, body in closure:
+            pending = pending or re.search(r"\bAttemptStatus::AuthenticationPending\b", body)
+            for rm in re.finditer(r"\bredirection_data\b", body):
+                if not re.match(r"\s*[:=]\s*(?:None\b|Box::new\(\s*None\s*\))", body[rm.end():]):
+                    redirect = redirect or rm
+        if pending is None:
+            evidence.append({"file": closure[0][0], "line": _line_of(closure[0][1], closure[0][2]),
+                             "text": "the Authorize response never maps to "
+                                     "AttemptStatus::AuthenticationPending",
+                             "signal": "TDS-04:no_authentication_pending"})
+        if redirect is None:
+            evidence.append({"file": closure[0][0], "line": _line_of(closure[0][1], closure[0][2]),
+                             "text": "the Authorize response only ever sets redirection_data: None",
+                             "signal": "TDS-04:no_redirection_data"})
+
+    if ret == "authorize_redirect_response":
+        reads = [(p, t, m) for p, (_r, t) in sources.items()
+                 for m in [re.search(r"\.\s*redirect_response\b", t)] if m]
+        if not reads:
+            evidence.append({"file": "", "line": 0,
+                             "text": "return_leg is authorize_redirect_response but no code reads "
+                                     "request.redirect_response, so the return Authorize would "
+                                     "re-run the initial charge",
+                             "signal": "TDS-04:no_redirect_response_branch"})
+    return {
+        "id": "TDS-04", "name": "zero_leg_redirect", "pass": not evidence,
+        "evidence": evidence, "warnings": [],
+        "message": ("Zero-leg 3DS is not wired: Authorize must return AuthenticationPending "
+                    "with redirection_data, and the plan's return_leg must be served."
+                    if evidence else "Authorize returns the 3DS redirect and the return leg is wired."),
+    }
+
+
+def zero_leg_check(sources, plan):
+    """No authentication marker declared: TDS-04 when the plan says 3DS applies (Authorize
+    carries the redirect), else TDS-00 not_applicable."""
+    three_ds = (plan or {}).get("three_ds") or {}
+    if three_ds.get("applicable"):
+        return check_tds04(sources, three_ds)
+    return {"id": "TDS-00", "name": "not_applicable", "pass": True, "evidence": [],
+            "warnings": [], "message": "Connector declares no authentication markers."}
+
+
 def main():
     ap = argparse.ArgumentParser(description="3DS dispatch gate for UCS connectors")
     ap.add_argument("--connector", required=True)
@@ -615,10 +845,7 @@ def main():
               "unparsed": [], "needs_human": []}
 
     if not declared and not any("PaymentsPostAuthenticateData" in t for _r, t in sources.values()):
-        report["checks"].append({
-            "id": "TDS-00", "name": "not_applicable", "pass": True, "evidence": [],
-            "warnings": [], "message": "Connector declares no authentication markers.",
-        })
+        report["checks"].append(zero_leg_check(sources, plan))
     else:
         try:
             arms, hook_path = parse_hook(sources)
@@ -782,12 +1009,140 @@ def _replay():
     """
     assert check_tds01(src(ok), None, set())["pass"], check_tds01(src(ok), None, set())
 
+    # -- TDS-04: zero-leg 3DS, where Authorize itself returns the redirect ----------------
+    # a char literal holding a quote must not open a string that swallows the next fn (adyen)
+    assert "fn after" in _blank_strings("let q = '\"'; fn after() {}"), "char literal opened a string"
+    zl = {"applicable": True, "legs_used": [], "return_leg": "authorize_redirect_response"}
+    prereq = """
+    create_all_prerequisites!(connector_name: Acme, api: [
+        (flow: Authorize, request_body: AcmeAuthorizeRequest<T>, response_body: AcmePaymentResponse,
+         response_router_data: x,), ],);
+    """
+    # ilixium shape: the status comes from a free helper fn the response impl calls
+    resp = """
+    fn map_attempt_status(r: &AcmePaymentResponse) -> AttemptStatus {
+        match r.code { Code::Pending => AttemptStatus::AuthenticationPending, _ => AttemptStatus::Charged }
+    }
+    impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<AcmePaymentResponse, Self>>
+        for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
+    {
+        fn try_from(item: ResponseRouterData<AcmePaymentResponse, Self>) -> Result<Self, Self::Error> {
+            let status = map_attempt_status(&item.response);
+            let redirection_data = item.response.acs_url.map(|u| Box::new(RedirectForm::from(u)));
+            Ok(Self { response: Ok(PaymentsResponseData::TransactionResponse { redirection_data, }), })
+        }
+    }
+    """
+    branch = """
+    impl<T: PaymentMethodDataTypes> TryFrom<AcmeRouterData<RouterDataV2<Authorize, F, PaymentsAuthorizeData<T>, R>, T>>
+        for AcmeAuthorizeRequest<T>
+    {
+        fn try_from(item: X) -> Result<Self, Self::Error> {
+            if item.router_data.request.redirect_response.is_some() { return complete(item); }
+            Ok(Self::sale(item))
+        }
+    }
+    """
+    c = check_tds04(src(prereq + resp + branch), zl)
+    assert c["pass"], c
+    # Authorize answers the challenge with a plain Pending: HS never sends the shopper away
+    c = check_tds04(src(prereq + resp.replace("AuthenticationPending", "Pending") + branch), zl)
+    assert not c["pass"] and [e["signal"] for e in c["evidence"]] == [
+        "TDS-04:no_authentication_pending"], c
+    # a return leg that comes back through Authorize but nothing reads redirect_response:
+    # the second Authorize would re-run the initial charge
+    c = check_tds04(src(prereq + resp), zl)
+    assert not c["pass"] and [e["signal"] for e in c["evidence"]] == [
+        "TDS-04:no_redirect_response_branch"], c
+    # stripe shape: delegate via Self::try_from to a generic impl, status via From for AttemptStatus;
+    # a psync return needs no redirect_response branch
+    stripe = """
+    impl From<StripeStatus> for common_enums::AttemptStatus {
+        fn from(s: StripeStatus) -> Self { match s { S::RequiresCustomerAction => Self::AuthenticationPending, _ => Self::Charged } }
+    }
+    impl<F, Req> TryFrom<ResponseRouterData<PaymentIntentResponse, Self>>
+        for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
+    {
+        fn try_from(item: X) -> Result<Self, Self::Error> {
+            let status = common_enums::AttemptStatus::from(item.response.status);
+            Ok(Self { response: Ok(TransactionResponse { redirection_data: redirection_data.map(Box::new), }) })
+        }
+    }
+    impl<T> TryFrom<ResponseRouterData<AcmePaymentResponse, Self>>
+        for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
+    {
+        fn try_from(item: X) -> Result<Self, Self::Error> { Self::try_from(ResponseRouterData { response: item.response.0 }) }
+    }
+    """
+    c = check_tds04(src(prereq + stripe), dict(zl, return_leg="psync"))
+    assert c["pass"], c
+    # the Authorize response_body is an alias of the type the impl is written against (rapyd
+    # `use .. as`, ppro `pub type`), the status comes from an inherent method (citigate), and a
+    # generic-F impl over PaymentsAuthorizeData is the Authorize conversion (braintree)
+    psync = dict(zl, return_leg="psync")
+    aliased = """
+    use transformers::{AcmePaymentsResponse as AcmeAuthorizeResponse};
+    create_all_prerequisites!(connector_name: Acme, api: [
+        (flow: Authorize, request_body: AcmeAuthorizeRequest<T>, response_body: AcmeAuthorizeResponse,
+         response_router_data: x,), ],);
+    impl AcmePaymentsResponse {
+        fn attempt_status(&self) -> AttemptStatus {
+            match self.code { Code::ThreeDs => AttemptStatus::AuthenticationPending, _ => AttemptStatus::Charged }
+        }
+    }
+    impl<F> TryFrom<ResponseRouterData<AcmePaymentsResponse, Self>>
+        for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
+    {
+        fn try_from(item: X) -> Result<Self, Self::Error> {
+            let status = item.response.attempt_status();
+            Ok(Self { response: Ok(TransactionResponse { redirection_data: form.map(Box::new), }) })
+        }
+    }
+    """
+    assert check_tds04(src(aliased), psync)["pass"], check_tds04(src(aliased), psync)
+    typed = aliased.replace("use transformers::{AcmePaymentsResponse as AcmeAuthorizeResponse};",
+                            "pub type AcmeAuthorizeResponse = AcmePaymentsResponse;")
+    assert check_tds04(src(typed), psync)["pass"], "a `pub type` alias must resolve too"
+    # without the alias the impl is not found; without the method the status is not seen
+    c = check_tds04(src(aliased.replace("as AcmeAuthorizeResponse", "as Unrelated")), psync)
+    assert [e["signal"] for e in c["evidence"]] == ["TDS-04:no_authorize_response"], c
+    c = check_tds04(src(aliased.replace("item.response.attempt_status()", "Code::x()")), psync)
+    assert [e["signal"] for e in c["evidence"]] == ["TDS-04:no_authentication_pending"], c
+    braintree = aliased.replace("response_body: AcmeAuthorizeResponse", "response_body: Other").replace(
+        "PaymentsSyncData", "PaymentsAuthorizeData<T>")
+    assert check_tds04(src(braintree), psync)["pass"], check_tds04(src(braintree), psync)
+    # payhere: a locally answered Authorize is its macro's handle_response fn
+    local = """
+    macros::macro_connector_local_flow_implementation!(
+        connector: Payhere, flow_name: Authorize, flow_request: PaymentsAuthorizeData<T>,
+        handle_response: handle_authorize_response, generic_type: T,);
+    fn handle_authorize_response(router_data: R) -> Result<R, E> {
+        router_data.response = Ok(TransactionResponse { redirection_data: Some(Box::new(form)), });
+        router_data.resource_common_data.status = AttemptStatus::AuthenticationPending;
+        Ok(router_data)
+    }
+    """
+    assert check_tds04(src(local), psync)["pass"], check_tds04(src(local), psync)
+
+    # a non-3DS connector, or a plan with no three_ds, is still not_applicable
+    assert zero_leg_check(src(prereq + resp), None)["id"] == "TDS-00"
+    assert zero_leg_check(src(prereq + resp), {"three_ds": None})["id"] == "TDS-00"
+    assert zero_leg_check(src(prereq + stripe), {"three_ds": dict(zl, return_leg="psync")})["id"] == "TDS-04"
+    # a plan that names legs, or no return_leg, cannot be zero-leg
+    c = check_tds04(src(prereq + resp + branch), {"applicable": True, "legs_used": ["Authenticate"]})
+    assert {e["signal"] for e in c["evidence"]} == {
+        "TDS-04:legs_used_not_empty", "TDS-04:return_leg_missing"}, c
+
     print("replay OK: comment stripping preserves offsets so line numbers stay true, "
           "_match_delim reports -1 on an unbalanced delimiter, declared_markers subtracts "
           "parked legs and reads a locally-answered leg, resolve is first-match-wins with the Authorize default, TDS-02 catches "
           "a dead leg / a parked return / plan disagreement, TDS-03 passes with no hook and "
           "flags a PostAuthenticate cycle, and TDS-01 flags a PostAuthenticate builder that "
-          "reads capture_method while skipping the response-direction impl")
+          "reads capture_method while skipping the response-direction impl; TDS-04 passes a "
+          "zero-leg Authorize redirect (helper-fn, inherent-method, aliased response_body, generic-F, "
+          "local-handler and delegated-impl shapes), fails one that is "
+          "never AuthenticationPending or whose redirect_response return has no branch, and a "
+          "plan without three_ds stays TDS-00")
     return 0
 
 

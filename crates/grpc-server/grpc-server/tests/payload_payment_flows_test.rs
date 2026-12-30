@@ -159,6 +159,7 @@ fn create_authorize_request(capture_method: CaptureMethod) -> PaymentServiceAuth
 
 fn create_payment_sync_request(transaction_id: &str, amount: i64) -> PaymentServiceGetRequest {
     PaymentServiceGetRequest {
+        additional_connector_details: None,
         enable_partial_authorization: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,
@@ -408,6 +409,7 @@ async fn test_health() {
 }
 
 #[tokio::test]
+#[ignore = "Waiting on payload creds"]
 async fn test_authorize_psync_void() {
     grpc_test!(client, PaymentServiceClient<Channel>, {
         // Wait 30 seconds before making API call to avoid parallel test conflicts
@@ -470,6 +472,7 @@ async fn test_authorize_psync_void() {
 }
 
 #[tokio::test]
+#[ignore = "Waiting on payload creds"]
 async fn test_authorize_capture_refund_rsync() {
     grpc_test!(client, PaymentServiceClient<Channel>, {
         // Wait 30 seconds before making API call to avoid parallel test conflicts
@@ -532,6 +535,7 @@ async fn test_authorize_capture_refund_rsync() {
 
         // Step 4: RSync (Refund Sync)
         let rsync_request = PaymentServiceGetRequest {
+            additional_connector_details: None,
             enable_partial_authorization: None,
             integrity_specifications: None,
             is_overcapture_enabled: None,

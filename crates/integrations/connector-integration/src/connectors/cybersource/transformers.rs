@@ -6,7 +6,7 @@ use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     ext_traits::{BytesExt, OptionExt, ValueExt},
     pii,
-    types::{MinorUnit, SemanticVersion, StringMajorUnit},
+    types::{SemanticVersion, StringMajorUnit},
 };
 
 use crate::{connectors::cybersource::CybersourceRouterData, types::ResponseRouterData, utils};
@@ -292,6 +292,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     WalletData::AliPayQr(_)
                     | WalletData::AliPayRedirect(_)
                     | WalletData::AliPayHkRedirect(_)
+                    | WalletData::AliPayHkQr(_)
                     | WalletData::AmazonPayRedirect(_)
                     | WalletData::BluecodeRedirect {}
                     | WalletData::MomoRedirect(_)
@@ -301,6 +302,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     | WalletData::ApplePayRedirect(_)
                     | WalletData::ApplePayThirdPartySdk(_)
                     | WalletData::DanaRedirect {}
+                    | WalletData::LinePayRedirect {}
                     | WalletData::GrabpayRedirect {}
                     | WalletData::GooglePayRedirect(_)
                     | WalletData::GooglePayThirdPartySdk(_)
@@ -330,10 +332,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     | WalletData::PayURedirect(_)
                     | WalletData::EaseBuzzRedirect(_)
                     | WalletData::PaymayaRedirect(_)
+                    | WalletData::AliPayPlusRedirect {}
+                    | WalletData::BoostRedirect {}
                     | WalletData::PayhereRedirect {}
                     | WalletData::QwikcilverWalletDirect(_)
                     | WalletData::Skrill(_)
-                    | WalletData::Neteller(_) => {
+                    | WalletData::Neteller(_)
+                    | WalletData::PaypayRedirect(_)
+                    | WalletData::NaverpayRedirect(_)
+                    | WalletData::TruemoneyWalletRedirect(_)
+                    | WalletData::TruemoneyWalletQr(_)
+                    | WalletData::RabbitLinePayRedirect(_)
+                    | WalletData::RabbitLinePayQr(_) => {
                         Err(error_stack::report!(IntegrationError::NotSupported {
                             message:
                                 domain_types::utils::get_unimplemented_payment_method_error_message(
@@ -361,6 +371,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::OpenBanking(_)
                 | PaymentMethodData::PaymentMethodToken(_)
                 | PaymentMethodData::NetworkToken(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                     Err(error_stack::report!(IntegrationError::NotSupported {
@@ -633,6 +644,11 @@ fn get_authentication_data_for_validation_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
+        authentication_stage: None,
     }
 }
 
@@ -820,6 +836,11 @@ fn get_authentication_data_for_authenticate_response(
         challenge_code_reason: None,
         message_extension: None,
         authentication_type: None,
+        acs_signed_content: None,
+        acs_reference_number: None,
+        directory_server_id: None,
+        scheme_id: None,
+        authentication_stage: None,
     }
 }
 
@@ -1583,10 +1604,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: item.router_data.request.amount.amount.to_owned(),
-                currency: item.router_data.request.currency,
-            })
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -1643,11 +1661,10 @@ fn build_l2_l3_order_data<
         T,
     >,
 ) -> Result<L2L3OrderData, error_stack::Report<IntegrationError>> {
-    let currency = item.router_data.request.currency;
-    let convert = |amount: MinorUnit, field: &str| {
+    let convert = |money: &common_utils::types::Money, field: &str| {
         item.connector
             .amount_converter
-            .convert(&common_utils::types::Money { amount, currency })
+            .convert(money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: IntegrationErrorContext {
                     additional_context: Some(format!(
@@ -1666,6 +1683,8 @@ fn build_l2_l3_order_data<
             order_details
                 .into_iter()
                 .map(|detail| {
+                    let unit_money = detail.get_unit_money(&item.router_data.request.money);
+                    let tax_money = detail.get_total_tax_money(&item.router_data.request.money);
                     Ok(LineItem {
                         product_name: detail.product_name,
                         // Cybersource's productCode is a product category (it
@@ -1673,9 +1692,9 @@ fn build_l2_l3_order_data<
                         product_code: detail.category,
                         product_sku: detail.sku,
                         quantity: detail.quantity,
-                        unit_price: convert(detail.amount, "order_details.amount")?,
-                        tax_amount: detail
-                            .total_tax_amount
+                        unit_price: convert(&unit_money, "order_details.amount")?,
+                        tax_amount: tax_money
+                            .as_ref()
                             .map(|tax| convert(tax, "order_details.total_tax_amount"))
                             .transpose()?,
                         unit_of_measure: detail.unit_of_measure,
@@ -1686,10 +1705,14 @@ fn build_l2_l3_order_data<
         })
         .transpose()?;
 
-    let order_tax_amount = l2_l3_data.and_then(L2L3Data::get_order_tax_amount);
+    let order_tax_amount = l2_l3_data
+        .and_then(|data| data.tax_info.as_ref())
+        .and_then(|tax| tax.get_order_tax_money(&item.router_data.request.money));
     let purchase_order_number = l2_l3_data.and_then(L2L3Data::get_merchant_order_reference_id);
     // `taxable` is required by Cybersource when tax is charged on the order.
-    let taxable = order_tax_amount.map(|tax| tax.get_amount_as_i64() > 0);
+    let taxable = order_tax_amount
+        .as_ref()
+        .map(|tax| tax.amount().get_amount_as_i64() > 0);
     let invoice_details =
         (purchase_order_number.is_some() || taxable.is_some()).then_some(InvoiceDetails {
             purchase_order_number,
@@ -1700,18 +1723,25 @@ fn build_l2_l3_order_data<
         line_items,
         invoice_details,
         tax_amount: order_tax_amount
+            .as_ref()
             .map(|tax| convert(tax, "tax_info.order_tax_amount"))
             .transpose()?,
         discount_amount: l2_l3_data
-            .and_then(L2L3Data::get_discount_amount)
+            .and_then(|data| data.order_info.as_ref())
+            .and_then(|order| order.get_discount_money(&item.router_data.request.money))
+            .as_ref()
             .map(|discount| convert(discount, "order_info.discount_amount"))
             .transpose()?,
         duty_amount: l2_l3_data
-            .and_then(L2L3Data::get_duty_amount)
+            .and_then(|data| data.order_info.as_ref())
+            .and_then(|order| order.get_duty_money(&item.router_data.request.money))
+            .as_ref()
             .map(|duty| convert(duty, "order_info.duty_amount"))
             .transpose()?,
         freight_amount: l2_l3_data
-            .and_then(L2L3Data::get_shipping_cost)
+            .and_then(|data| data.order_info.as_ref())
+            .and_then(|order| order.get_shipping_money(&item.router_data.request.money))
+            .as_ref()
             .map(|freight| convert(freight, "order_info.shipping_cost"))
             .transpose()?,
     })
@@ -3086,6 +3116,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 WalletData::AliPayQr(_)
                 | WalletData::AliPayRedirect(_)
                 | WalletData::AliPayHkRedirect(_)
+                | WalletData::AliPayHkQr(_)
                 | WalletData::AmazonPayRedirect(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::MomoRedirect(_)
@@ -3095,6 +3126,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::ApplePayRedirect(_)
                 | WalletData::ApplePayThirdPartySdk(_)
                 | WalletData::DanaRedirect {}
+                | WalletData::LinePayRedirect {}
                 | WalletData::GrabpayRedirect {}
                 | WalletData::GooglePayRedirect(_)
                 | WalletData::GooglePayThirdPartySdk(_)
@@ -3123,10 +3155,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::PayURedirect(_)
                 | WalletData::EaseBuzzRedirect(_)
                 | WalletData::PaymayaRedirect(_)
+                | WalletData::AliPayPlusRedirect {}
+                | WalletData::BoostRedirect {}
                 | WalletData::PayhereRedirect {}
                 | WalletData::QwikcilverWalletDirect(_)
                 | WalletData::Skrill(_)
-                | WalletData::Neteller(_) => {
+                | WalletData::Neteller(_)
+                | WalletData::PaypayRedirect(_)
+                | WalletData::NaverpayRedirect(_)
+                | WalletData::TruemoneyWalletRedirect(_)
+                | WalletData::TruemoneyWalletQr(_)
+                | WalletData::RabbitLinePayRedirect(_)
+                | WalletData::RabbitLinePayQr(_) => {
                     Err(error_stack::report!(IntegrationError::NotSupported {
                         message:
                             domain_types::utils::get_unimplemented_payment_method_error_message(
@@ -3197,6 +3237,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::Voucher(_)
             | PaymentMethodData::GiftCard(_)
             | PaymentMethodData::OpenBanking(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: domain_types::utils::get_unimplemented_payment_method_error_message(
@@ -3296,6 +3337,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
@@ -3361,7 +3403,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&item.router_data.request.amount_to_capture)
+            .convert(&item.router_data.request.capture_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -3463,7 +3505,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             value
                 .router_data
                 .request
-                .amount
+                .money
                 .ok_or(IntegrationError::MissingRequiredField {
                     field_name: "amount",
                     context: Default::default(),
@@ -3471,10 +3513,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = value
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: amount.amount,
-                currency,
-            })
+            .convert(&amount)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -3556,7 +3595,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let order_information = value
             .router_data
             .request
-            .amount
+            .money
             .as_ref()
             .map(|amount| {
                 let total_amount = value
@@ -3569,7 +3608,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 Ok::<_, Self::Error>(OrderInformation {
                     amount_details: Amount {
                         total_amount,
-                        currency: amount.currency,
+                        currency: amount.currency(),
                         discount_amount: None,
                         duty_amount: None,
                         freight_amount: None,
@@ -3875,7 +3914,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let additional_amount = item
             .connector
             .amount_converter
-            .convert(&request.amount)
+            .convert(&request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })
@@ -4192,8 +4231,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
                     redirection_data: Some(Box::new(RedirectForm::CybersourceAuthSetup {
                         access_token: info_response
                             .consumer_authentication_information
-                            .access_token
-                            .expose(),
+                            .access_token,
                         ddc_url: info_response
                             .consumer_authentication_information
                             .device_data_collection_url,
@@ -4269,11 +4307,19 @@ pub enum CybersourceDeviceChannel {
     Sdk,
 }
 
-impl From<&DeviceChannel> for CybersourceDeviceChannel {
-    fn from(channel: &DeviceChannel) -> Self {
+impl TryFrom<&DeviceChannel> for CybersourceDeviceChannel {
+    type Error = error_stack::Report<IntegrationError>;
+
+    fn try_from(channel: &DeviceChannel) -> Result<Self, Self::Error> {
         match channel {
-            DeviceChannel::Browser => Self::Browser,
-            DeviceChannel::App => Self::Sdk,
+            DeviceChannel::Browser => Ok(Self::Browser),
+            DeviceChannel::App => Ok(Self::Sdk),
+            DeviceChannel::ThreeRi => Err(IntegrationError::NotSupported {
+                message: "3DS Requestor Initiated authentication".to_string(),
+                connector: "Cybersource",
+                context: Default::default(),
+            }
+            .into()),
         }
     }
 }
@@ -4441,6 +4487,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
@@ -4459,15 +4506,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: item.router_data.request.amount.amount,
-                currency: item.router_data.request.currency.ok_or(
-                    IntegrationError::MissingRequiredField {
-                        field_name: "currency",
-                        context: Default::default(),
-                    },
-                )?,
-            })
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -4568,7 +4607,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::CybersourceConsumerAuth {
-                                access_token: token.expose(),
+                                access_token: token,
                                 step_up_url,
                             })
                         }
@@ -4731,6 +4770,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PaymentMethodData::OpenBanking(_)
             | PaymentMethodData::PaymentMethodToken(_)
             | PaymentMethodData::NetworkToken(_)
+            | PaymentMethodData::WalletProxy(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_) => {
                 Err(IntegrationError::NotImplemented(
@@ -4749,15 +4789,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: item.router_data.request.amount.amount,
-                currency: item.router_data.request.currency.ok_or(
-                    IntegrationError::MissingRequiredField {
-                        field_name: "currency",
-                        context: Default::default(),
-                    },
-                )?,
-            })
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -4827,7 +4859,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .request
             .device_channel
             .as_ref()
-            .map(CybersourceDeviceChannel::from);
+            .map(CybersourceDeviceChannel::try_from)
+            .transpose()?;
 
         Ok(Self {
             payment_information,
@@ -5464,10 +5497,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: item.router_data.request.refund_amount.amount.to_owned(),
-                currency: item.router_data.request.currency,
-            })
+            .convert(&item.router_data.request.refund_money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -5709,11 +5739,12 @@ impl ForeignTryFrom<&Response> for ErrorResponse {
                 res.status_code,
                 "cybersource: 5xx response body did not match the expected server-error format.",
             ))?;
-        let attempt_status = match response.reason {
-            Some(Reason::SystemError) => {
-                Some(FlowStatus::Payment(common_enums::AttemptStatus::Failure))
-            }
-            Some(Reason::ServerTimeout)
+        // A 5xx is a processing fault: the authorization may or may not exist at Cybersource,
+        // so the outcome is left unknown (like the timeouts) rather than terminally failed,
+        // which would invite a retry and a possible double charge.
+        let attempt_status: Option<FlowStatus> = match response.reason {
+            Some(Reason::SystemError)
+            | Some(Reason::ServerTimeout)
             | Some(Reason::ServiceTimeout)
             | Some(Reason::Unknown)
             | None => None,
@@ -5892,10 +5923,12 @@ fn get_cybersource_card_type(card_network: common_enums::CardNetwork) -> Option<
         | common_enums::CardNetwork::Prop
         | common_enums::CardNetwork::PrivateLabel
         | common_enums::CardNetwork::Dinacard
+        | common_enums::CardNetwork::MyDebit
         | common_enums::CardNetwork::AirPlus
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }
@@ -6013,6 +6046,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | PaymentMethodData::Voucher(_)
                 | PaymentMethodData::GiftCard(_)
                 | PaymentMethodData::OpenBanking(_)
+                | PaymentMethodData::WalletProxy(_)
                 | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
                 | PaymentMethodData::PaymentMethodToken(_) => {
                     Err(IntegrationError::NotImplemented(
@@ -6340,10 +6374,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let total_amount = item
             .connector
             .amount_converter
-            .convert(&common_utils::types::Money {
-                amount: item.router_data.request.amount.amount.to_owned(),
-                currency: item.router_data.request.currency,
-            })
+            .convert(&item.router_data.request.money)
             .change_context(IntegrationError::AmountConversionFailed {
                 context: Default::default(),
             })?;
@@ -6423,10 +6454,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         .as_ref()
                         .and_then(|recurring_mandate_payment_data| {
                             recurring_mandate_payment_data
-                                .original_payment_authorized_amount
+                                .original_payment_authorized_money
                                 .clone()
                         })
-                        .map(|original_amount| (original_amount.amount, original_amount.currency));
+                        .map(|original_amount| {
+                            (original_amount.amount(), original_amount.currency())
+                        });
 
                     let original_authorized_amount = match original_authorized_amount {
                         Some((original_amount, original_currency)) => {
@@ -6487,9 +6520,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .as_ref()
                                 .and_then(|recurring_mandate_payment_data| {
                                     recurring_mandate_payment_data
-                                        .original_payment_authorized_amount
+                                        .original_payment_authorized_money
                                         .as_ref()
-                                        .map(|money| money.amount)
+                                        .map(|money| money.amount())
                                 });
 
                             let original_currency = item
@@ -6499,9 +6532,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .as_ref()
                                 .and_then(|recurring_mandate_payment_data| {
                                     recurring_mandate_payment_data
-                                        .original_payment_authorized_amount
+                                        .original_payment_authorized_money
                                         .as_ref()
-                                        .map(|money| money.currency)
+                                        .map(|money| money.currency())
                                 });
 
                             (original_amount, original_currency)
@@ -6565,9 +6598,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .as_ref()
                                 .and_then(|recurring_mandate_payment_data| {
                                     recurring_mandate_payment_data
-                                        .original_payment_authorized_amount
+                                        .original_payment_authorized_money
                                         .as_ref()
-                                        .map(|money| money.amount)
+                                        .map(|money| money.amount())
                                 });
 
                             let original_currency = item
@@ -6577,9 +6610,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 .as_ref()
                                 .and_then(|recurring_mandate_payment_data| {
                                     recurring_mandate_payment_data
-                                        .original_payment_authorized_amount
+                                        .original_payment_authorized_money
                                         .as_ref()
-                                        .map(|money| money.currency)
+                                        .map(|money| money.currency())
                                 });
 
                             (original_amount, original_currency)

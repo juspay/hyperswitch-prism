@@ -621,12 +621,7 @@ certification tooling reads these lists.
 
 ## Testing Notes
 
-### Unit tests
-
-- `TryFrom` for the connector's Authenticate request: assert return URL, card fields, and any `threeds_server_transaction_id` from the upstream `authentication_data` round-trip.
-- `TryFrom` for the success response with challenge: assert `redirection_data.is_some()`, `authentication_data.is_none()`, and `resource_common_data.status == AuthenticationPending`.
-- `TryFrom` for the frictionless response: assert `authentication_data.is_some()` with non-empty CAVV and ECI.
-- Error-response path.
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ### Integration scenarios
 

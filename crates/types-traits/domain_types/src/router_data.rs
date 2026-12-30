@@ -138,6 +138,19 @@ impl ConnectorAuthType {
     }
 }
 
+/// How a Rapid Connect terminal takes payments.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub enum RapidconnectPaymentChannel {
+    Ecommerce {
+        /// Ecommerce Merchant ID, sent as MerchID.
+        merchant_id: Secret<String>,
+        /// Ecommerce Datawire ID, sent as DID.
+        datawire_id: Secret<String>,
+        /// Sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
+        merchant_website_url: String,
+    },
+}
+
 /// Connector-specific authentication types.
 ///
 /// Each variant holds the exact credentials a specific connector needs,
@@ -152,6 +165,8 @@ pub struct PaysafePaymentMethodDetails {
     pub apple_pay: Option<HashMap<common_enums::enums::Currency, PaysafeApplePayAccountId>>,
     /// Skrill wallet processing accounts, keyed by currency.
     pub skrill: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
+    /// Skrill 1-Tap processing accounts, keyed by currency.
+    pub skrill_one_tap: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// Neteller wallet processing accounts, keyed by currency.
     pub neteller: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// paysafecard processing accounts, keyed by currency.
@@ -212,6 +227,7 @@ pub enum PaysafeAccountKind {
     Interac,
     ApplePay(PaysafeApplePayFlow),
     Skrill,
+    SkrillOneTap,
     Neteller,
     PaysafeGiftCard,
 }
@@ -274,6 +290,13 @@ impl PaysafePaymentMethodDetails {
                     .and_then(|skrill| skrill.three_ds.clone()),
                 "Missing skrill account_id",
             ),
+            PaysafeAccountKind::SkrillOneTap => (
+                self.skrill_one_tap
+                    .as_ref()
+                    .and_then(|accounts| accounts.get(&currency))
+                    .and_then(|account| account.three_ds.clone()),
+                "Missing skrill_one_tap account_id",
+            ),
             PaysafeAccountKind::Neteller => (
                 self.neteller
                     .as_ref()
@@ -304,6 +327,55 @@ impl PaysafePaymentMethodDetails {
                     ..Default::default()
                 },
             })
+    }
+}
+
+/// Validated AsiaPay Secure Hash function for the domain connector config.
+/// Protobuf-specific missing and unknown values are handled during config conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub enum AsiapaySecureHashAlgorithm {
+    Sha1,
+    Sha256,
+}
+
+impl ForeignTryFrom<i32> for AsiapaySecureHashAlgorithm {
+    type Error = errors::IntegrationError;
+
+    fn foreign_try_from(value: i32) -> Result<Self, error_stack::Report<Self::Error>> {
+        use grpc_api_types::payments::AsiapaySecureHashAlgorithm as ProtoAlgorithm;
+
+        match ProtoAlgorithm::try_from(value) {
+            Ok(ProtoAlgorithm::Sha1) => Ok(Self::Sha1),
+            Ok(ProtoAlgorithm::Sha256) => Ok(Self::Sha256),
+            Ok(ProtoAlgorithm::Unspecified) => {
+                Err(errors::IntegrationError::MissingRequiredField {
+                    field_name: "secure_hash_algorithm",
+                    context: errors::IntegrationErrorContext {
+                        additional_context: Some(
+                            "asiapay: secure_hash_algorithm must match the merchant panel setting; \
+                             missing or UNSPECIFIED values are not inferred"
+                                .to_string(),
+                        ),
+                        suggested_action: Some(
+                            "Set secure_hash_algorithm explicitly to SHA1 or SHA256.".to_string(),
+                        ),
+                        doc_url: None,
+                    },
+                }
+                .into())
+            }
+            Err(_) => Err(errors::IntegrationError::InvalidDataFormat {
+                field_name: "secure_hash_algorithm",
+                context: errors::IntegrationErrorContext {
+                    additional_context: Some(format!(
+                        "asiapay: unsupported secure hash algorithm value `{value}` \
+                         (expected SHA1 or SHA256)"
+                    )),
+                    ..Default::default()
+                },
+            }
+            .into()),
+        }
     }
 }
 
@@ -367,6 +439,17 @@ pub enum ConnectorSpecificConfig {
     Paydotcom {
         api_key: Secret<String>,
         base_url: Option<String>,
+    },
+    /// Netcetera 3DS Server. Transport auth is mTLS; the certificate pair is optional
+    /// because an external vault (e.g. VGS) may terminate TLS on the outbound route.
+    /// The base URL is the shared 3DS Server host, with an optional per-request override.
+    Netcetera {
+        certificate: Option<Secret<String>>,
+        private_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        merchant_configuration_id: Option<String>,
+        three_ds_requestor_id: Option<String>,
+        three_ds_requestor_name: Option<String>,
     },
     Imerchantsolutions {
         api_key: Secret<String>,
@@ -633,9 +716,14 @@ pub enum ConnectorSpecificConfig {
         base_url: Option<String>,
     },
     Checkout {
+        /// Payment public key (`pk_...`), used by `POST /tokens` only.
         api_key: Secret<String>,
+        /// Secret key (`sk_...`), the Bearer credential on every request.
         api_secret: Secret<String>,
         processing_channel_id: Secret<String>,
+        connector_client_id: Option<Secret<String>>,
+        /// Payout-only Checkout currency account (`ca_...`) used as `source.id`.
+        connector_currency_account_id: Option<Secret<String>>,
         base_url: Option<String>,
     },
     Cybersource {
@@ -657,6 +745,7 @@ pub enum ConnectorSpecificConfig {
         ssl_user_id: Secret<String>,
         ssl_pin: Secret<String>,
         base_url: Option<String>,
+        ssl_vendor_id: Option<Secret<String>>,
     },
     Fiserv {
         api_key: Secret<String>,
@@ -896,7 +985,9 @@ pub enum ConnectorSpecificConfig {
     },
     GotymeSanlam {
         api_key: Secret<String>,
-        profile_id: Secret<String>,
+        profile_id: String,
+        merchant_id: String,
+        connector_id: String,
         base_url: Option<String>,
     },
     PinelabsOnline {
@@ -1023,8 +1114,8 @@ pub enum ConnectorSpecificConfig {
         /// Customer type for the order `b2bB2c` field ("b2b"/"b2c");
         /// merchant-specific, stored on the RiskManagementAccount.
         b2b_b2c: Option<String>,
-        /// ClearSale product id for the order `product` field, when the
-        product: Option<i32>,
+        /// ClearSale product id for the order `product` field. Stored as text
+        product: Option<String>,
         base_url: Option<String>,
     },
     Grabpay {
@@ -1083,6 +1174,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Option<Secret<String>>,
+        stp_terminal_id: Option<Secret<String>>,
     },
     JpmorganOrbital {
         username: Secret<String>,
@@ -1122,7 +1215,7 @@ pub enum ConnectorSpecificConfig {
         key1: Secret<String>,
         base_url: Option<String>,
     },
-    D24 {
+    Eron {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
@@ -1168,7 +1261,7 @@ pub enum ConnectorSpecificConfig {
     Reddot {
         mid: Secret<String>,
         secret: Secret<String>,
-        acquirer_cybersource: String,
+        acquirer: Option<String>,
         base_url: Option<String>,
     },
     /// Ecommpay Gate API v2.
@@ -1179,6 +1272,83 @@ pub enum ConnectorSpecificConfig {
     Ecommpay {
         project_id: Secret<String>,
         secret_key: Secret<String>,
+        base_url: Option<String>,
+    },
+    /// Payhound — hosted crypto invoice gateway. HMAC-SHA512 signed requests, so the
+    /// credentials are an API key plus the signing secret; there is no third credential.
+    Payhound {
+        api_key: Secret<String>,
+        api_secret: Secret<String>,
+        base_url: Option<String>,
+    },
+    /// revPAY (Revenue Group Berhad). There is no HTTP auth header — every
+    /// request carries its credentials in the body: `merchant_id` is the
+    /// revPAY `Revpay_Merchant_ID`, `merchant_key` the Merchant Key used only
+    /// to compute the in-body SHA-512 signature, and `key_index` the
+    /// `Key_Index` identifying that key. Names follow revPAY's vocabulary.
+    Revpay {
+        merchant_id: Secret<String>,
+        merchant_key: Secret<String>,
+        key_index: Secret<String>,
+        base_url: Option<String>,
+    },
+    /// AsiaPay (PayDollar) DPC integration.
+    /// `merchant_id` = `merchantId`, sent on every payment and merchant-API call.
+    /// `login_id` / `password` = Merchant API credentials (Capture/Void/Refund/Query).
+    /// `secure_hash_secret` = Secure Hash key for request signing and data-feed
+    /// verification; never transmitted.
+    Asiapay {
+        merchant_id: Secret<String>,
+        login_id: Secret<String>,
+        password: Secret<String>,
+        secure_hash_secret: Secret<String>,
+        secure_hash_algorithm: Option<AsiapaySecureHashAlgorithm>,
+        base_url: Option<String>,
+    },
+    Fire {
+        client_id: Secret<String>,
+        client_key: Secret<String>,
+        refresh_token: Secret<String>,
+        ican_to: Secret<String>,
+        base_url: Option<String>,
+    },
+    Kgp {
+        api_key: Secret<String>,
+        public_key: Option<Secret<String>>,
+        base_url: Option<String>,
+        secondary_base_url: Option<String>,
+    },
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+        base_url: Option<String>,
+    },
+    Rapidconnect {
+        group_id: Secret<String>,
+        terminal_id: Secret<String>,
+        tpp_id: Secret<String>,
+        payment_channel: RapidconnectPaymentChannel,
+        // Optional overrides of Fiserv's merchant record, sent per transaction when set.
+        /// Sent as CustSvcPhoneNumber: digits only, 1-10.
+        customer_service_phone_number: Option<Secret<String>>,
+        /// Sent as MerchCatCode: exactly 4 digits.
+        merchant_category_code: Option<String>,
+        /// Sent as MerchName: 1-38 characters.
+        merchant_name: Option<String>,
+        /// Sent as MerchAddr: 1-30 characters.
+        merchant_street_address: Option<Secret<String>>,
+        /// Sent as MerchCity: 1-20 characters.
+        merchant_city: Option<String>,
+        /// Sent as MerchState: exactly 2 letters or digits.
+        merchant_state: Option<String>,
+        /// Sent as MerchPostalCode: 1-9 letters, digits or spaces.
+        merchant_postal_code: Option<String>,
+        base_url: Option<String>,
+    },
+    Pingpong {
+        acc_id: Secret<String>,
+        client_id: Secret<String>,
+        secret_salt: Secret<String>,
         base_url: Option<String>,
     },
 }
@@ -1330,7 +1500,9 @@ impl ConnectorSpecificConfig {
             AbsaSanlam { api_key, base_url },
             GotymeSanlam {
                 api_key,
-                profile_id
+                profile_id,
+                merchant_id,
+                connector_id
             },
             Bamboraapac {
                 username,
@@ -1611,7 +1783,7 @@ impl ConnectorSpecificConfig {
                 password,
                 merchant_id
             },
-            D24 {
+            Eron {
                 api_key,
                 key1,
                 api_secret
@@ -1634,16 +1806,52 @@ impl ConnectorSpecificConfig {
             Reddot {
                 mid,
                 secret,
-                acquirer_cybersource,
+                acquirer,
                 base_url
             },
             Ecommpay {
                 project_id,
                 secret_key
             },
+            Payhound {
+                api_key,
+                api_secret
+            },
+            Revpay {
+                merchant_id,
+                merchant_key,
+                key_index
+            },
+            Asiapay {
+                merchant_id,
+                login_id,
+                password,
+                secure_hash_secret
+            },
+            Fire {
+                client_id,
+                client_key,
+                refresh_token,
+                ican_to,
+                base_url
+            },
+            Kgp { api_key },
+            Ipay { username, password },
+            Rapidconnect {
+                group_id,
+                terminal_id,
+                tpp_id,
+                payment_channel
+            },
+            Pingpong {
+                acc_id,
+                client_id,
+                secret_salt
+            },
             Imerchantsolutions { api_key },
             Interpayments { api_key },
             Paydotcom { api_key },
+            Netcetera {},
             TwocTwopPaco {
                 access_token,
                 office_id,
@@ -1711,6 +1919,9 @@ impl ConnectorSpecificConfig {
                 secondary_base_url, ..
             }
             | Self::Mollie {
+                secondary_base_url, ..
+            }
+            | Self::Kgp {
                 secondary_base_url, ..
             }
             | Self::Truelayer {
@@ -1989,7 +2200,9 @@ impl ConnectorSpecificConfig {
                 AbsaSanlam { api_key, base_url },
                 GotymeSanlam {
                     api_key,
-                    profile_id
+                    profile_id,
+                    merchant_id,
+                    connector_id
                 },
                 Trustpay {
                     api_key,
@@ -2166,7 +2379,7 @@ impl ConnectorSpecificConfig {
                     password,
                     merchant_id
                 },
-                D24 {
+                Eron {
                     api_key,
                     key1,
                     api_secret
@@ -2189,16 +2402,52 @@ impl ConnectorSpecificConfig {
                 Reddot {
                     mid,
                     secret,
-                    acquirer_cybersource,
+                    acquirer,
                     base_url
                 },
                 Ecommpay {
                     project_id,
                     secret_key
                 },
+                Payhound {
+                    api_key,
+                    api_secret
+                },
+                Revpay {
+                    merchant_id,
+                    merchant_key,
+                    key_index
+                },
+                Asiapay {
+                    merchant_id,
+                    login_id,
+                    password,
+                    secure_hash_secret
+                },
+                Fire {
+                    client_id,
+                    client_key,
+                    refresh_token,
+                    ican_to,
+                    base_url
+                },
+                Kgp { api_key },
+                Ipay { username, password },
+                Rapidconnect {
+                    group_id,
+                    terminal_id,
+                    tpp_id,
+                    payment_channel
+                },
+                Pingpong {
+                    acc_id,
+                    client_id,
+                    secret_salt
+                },
                 Imerchantsolutions { api_key },
                 Interpayments { api_key },
                 Paydotcom { api_key },
+                Netcetera {},
                 TwocTwopPaco {
                     access_token,
                     office_id,
@@ -2325,6 +2574,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 api_key: checkout.api_key.ok_or_else(err)?,
                 api_secret: checkout.api_secret.ok_or_else(err)?,
                 processing_channel_id: checkout.processing_channel_id.ok_or_else(err)?,
+                connector_client_id: checkout.connector_client_id,
+                connector_currency_account_id: checkout.connector_currency_account_id,
                 base_url: checkout.base_url,
             }),
             AuthType::Cryptopay(cryptopay) => Ok(Self::Cryptopay {
@@ -2356,6 +2607,7 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 ssl_user_id: elavon.ssl_user_id.ok_or_else(err)?,
                 ssl_pin: elavon.ssl_pin.ok_or_else(err)?,
                 base_url: elavon.base_url,
+                ssl_vendor_id: elavon.ssl_vendor_id,
             }),
             AuthType::Fiserv(fiserv) => Ok(Self::Fiserv {
                 api_key: fiserv.api_key.ok_or_else(err)?,
@@ -2548,7 +2800,9 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             }),
             AuthType::GotymeSanlam(gotyme_sanlam) => Ok(Self::GotymeSanlam {
                 api_key: gotyme_sanlam.api_key.ok_or_else(err)?,
-                profile_id: gotyme_sanlam.profile_id.ok_or_else(err)?,
+                merchant_id: gotyme_sanlam.merchant_id,
+                profile_id: gotyme_sanlam.profile_id,
+                connector_id: gotyme_sanlam.connector_id,
                 base_url: gotyme_sanlam.base_url,
             }),
             AuthType::Redsys(redsys) => Ok(Self::Redsys {
@@ -2932,6 +3186,8 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 license: worldpayraft.license.ok_or_else(err)?,
                 merchant_id: worldpayraft.merchant_id.ok_or_else(err)?,
                 base_url: worldpayraft.base_url,
+                stp_bank_id: worldpayraft.stp_bank_id,
+                stp_terminal_id: worldpayraft.stp_terminal_id,
             }),
             AuthType::JpmorganOrbital(jpmorgan_orbital) => Ok(Self::JpmorganOrbital {
                 username: jpmorgan_orbital.username.ok_or_else(err)?,
@@ -2945,6 +3201,14 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             AuthType::Paydotcom(paydotcom) => Ok(Self::Paydotcom {
                 api_key: paydotcom.api_key.ok_or_else(err)?,
                 base_url: paydotcom.base_url,
+            }),
+            AuthType::Netcetera(netcetera) => Ok(Self::Netcetera {
+                certificate: netcetera.certificate,
+                private_key: netcetera.private_key,
+                base_url: netcetera.base_url,
+                merchant_configuration_id: netcetera.merchant_configuration_id,
+                three_ds_requestor_id: netcetera.three_ds_requestor_id,
+                three_ds_requestor_name: netcetera.three_ds_requestor_name,
             }),
             AuthType::Saferpay(saferpay) => Ok(Self::Saferpay {
                 api_key: saferpay.api_key.ok_or_else(err)?,
@@ -2964,11 +3228,11 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 key1: paynearme.key1.ok_or_else(err)?,
                 base_url: paynearme.base_url,
             }),
-            AuthType::D24(d24) => Ok(Self::D24 {
-                api_key: d24.api_key.ok_or_else(err)?,
-                key1: d24.key1.ok_or_else(err)?,
-                api_secret: d24.api_secret.ok_or_else(err)?,
-                base_url: d24.base_url,
+            AuthType::Eron(eron) => Ok(Self::Eron {
+                api_key: eron.api_key.ok_or_else(err)?,
+                key1: eron.key1.ok_or_else(err)?,
+                api_secret: eron.api_secret.ok_or_else(err)?,
+                base_url: eron.base_url,
             }),
             AuthType::ElavonPg(elavon_pg) => Ok(Self::ElavonPg {
                 api_key: elavon_pg.api_key.ok_or_else(err)?,
@@ -2991,13 +3255,117 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
             AuthType::Reddot(reddot) => Ok(Self::Reddot {
                 mid: reddot.mid.ok_or_else(err)?,
                 secret: reddot.secret.ok_or_else(err)?,
-                acquirer_cybersource: reddot.acquirer_cybersource,
+                acquirer: reddot.acquirer,
                 base_url: reddot.base_url,
             }),
             AuthType::Ecommpay(ecommpay) => Ok(Self::Ecommpay {
                 project_id: ecommpay.project_id.ok_or_else(err)?,
                 secret_key: ecommpay.secret_key.ok_or_else(err)?,
                 base_url: ecommpay.base_url,
+            }),
+            AuthType::Payhound(payhound) => Ok(Self::Payhound {
+                api_key: payhound.api_key.ok_or_else(err)?,
+                api_secret: payhound.api_secret.ok_or_else(err)?,
+                base_url: payhound.base_url,
+            }),
+            AuthType::Revpay(revpay) => Ok(Self::Revpay {
+                // Per-field errors name the exact missing credential in logs.
+                merchant_id: revpay.merchant_id.ok_or_else(|| {
+                    errors::IntegrationError::MissingRequiredField {
+                        field_name: "Revpay.merchant_id (revPAY Revpay_Merchant_ID)",
+                        context: errors::IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Configure merchant_id in the revPAY connector credentials"
+                                    .to_string(),
+                            ),
+                            doc_url: None,
+                            additional_context: Some(
+                                "Revpay_Merchant_ID is required for every revPAY request and signature"
+                                    .to_string(),
+                            ),
+                        },
+                    }
+                })?,
+                merchant_key: revpay.merchant_key.ok_or_else(|| {
+                    errors::IntegrationError::MissingRequiredField {
+                        field_name: "Revpay.merchant_key (revPAY Merchant Key)",
+                        context: errors::IntegrationErrorContext {
+                            suggested_action: Some(
+                                "Configure merchant_key in the revPAY connector credentials"
+                                    .to_string(),
+                            ),
+                            doc_url: None,
+                            additional_context: Some(
+                                "The Merchant Key is required to sign requests and verify revPAY responses"
+                                    .to_string(),
+                            ),
+                        },
+                    }
+                })?,
+                // Key_Index defaults to "1" when omitted: revPAY issues merchant
+                // key #1 first (spec Appendix D) and single-key accounts always
+                // use index 1. A wrong index surfaces as revPAY code 3A.
+                key_index: revpay
+                    .key_index
+                    .unwrap_or_else(|| Secret::new("1".to_string())),
+                base_url: revpay.base_url,
+            }),
+            AuthType::Asiapay(asiapay) => Ok(Self::Asiapay {
+                merchant_id: asiapay.merchant_id.ok_or_else(err)?,
+                login_id: asiapay.login_id.ok_or_else(err)?,
+                password: asiapay.password.ok_or_else(err)?,
+                secure_hash_secret: asiapay.secure_hash_secret.ok_or_else(err)?,
+                secure_hash_algorithm: match asiapay.secure_hash_algorithm {
+                    None | Some(0) => None,
+                    Some(value) => Some(AsiapaySecureHashAlgorithm::foreign_try_from(value)?),
+                },
+                base_url: asiapay.base_url,
+            }),
+            AuthType::Fire(fire) => Ok(Self::Fire {
+                client_id: fire.client_id.ok_or_else(err)?,
+                client_key: fire.client_key.ok_or_else(err)?,
+                refresh_token: fire.refresh_token.ok_or_else(err)?,
+                ican_to: fire.ican_to.ok_or_else(err)?,
+                base_url: fire.base_url,
+            }),
+            AuthType::Kgp(kgp) => Ok(Self::Kgp {
+                api_key: kgp.api_key.ok_or_else(err)?,
+                public_key: kgp.public_key,
+                base_url: kgp.base_url,
+                secondary_base_url: kgp.secondary_base_url,
+            }),
+            AuthType::Ipay(ipay) => Ok(Self::Ipay {
+                username: ipay.username.ok_or_else(err)?,
+                password: ipay.password.ok_or_else(err)?,
+                base_url: ipay.base_url,
+            }),
+            AuthType::Rapidconnect(rapidconnect) => Ok(Self::Rapidconnect {
+                group_id: rapidconnect.group_id.ok_or_else(err)?,
+                terminal_id: rapidconnect.terminal_id.ok_or_else(err)?,
+                tpp_id: rapidconnect.tpp_id.ok_or_else(err)?,
+                payment_channel: match rapidconnect.payment_channel.ok_or_else(err)? {
+                    grpc_api_types::payments::rapidconnect_config::PaymentChannel::Ecommerce(
+                        ecommerce,
+                    ) => RapidconnectPaymentChannel::Ecommerce {
+                        merchant_id: ecommerce.merchant_id.ok_or_else(err)?,
+                        datawire_id: ecommerce.datawire_id.ok_or_else(err)?,
+                        merchant_website_url: ecommerce.merchant_website_url.ok_or_else(err)?,
+                    },
+                },
+                customer_service_phone_number: rapidconnect.customer_service_phone_number,
+                merchant_category_code: rapidconnect.merchant_category_code,
+                merchant_name: rapidconnect.merchant_name,
+                merchant_street_address: rapidconnect.merchant_street_address,
+                merchant_city: rapidconnect.merchant_city,
+                merchant_state: rapidconnect.merchant_state,
+                merchant_postal_code: rapidconnect.merchant_postal_code,
+                base_url: rapidconnect.base_url,
+            }),
+            AuthType::Pingpong(pingpong) => Ok(Self::Pingpong {
+                acc_id: pingpong.acc_id.ok_or_else(err)?,
+                client_id: pingpong.client_id.ok_or_else(err)?,
+                secret_salt: pingpong.secret_salt.ok_or_else(err)?,
+                base_url: pingpong.base_url,
             }),
             AuthType::Imerchantsolutions(imerchantsolutions) => Ok(Self::Imerchantsolutions {
                 api_key: imerchantsolutions.api_key.ok_or_else(err)?,
@@ -3634,6 +4002,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         api_key: api_key.clone(),
                         api_secret: api_secret.clone(),
                         processing_channel_id: key1.clone(),
+                        connector_client_id: None,
+                        connector_currency_account_id: None,
                         base_url: None,
                     }),
                     _ => Err(err().into()),
@@ -3676,6 +4046,19 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         ssl_user_id: key1.clone(),
                         ssl_pin: api_secret.clone(),
                         base_url: None,
+                        ssl_vendor_id: None,
+                    }),
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Elavon {
+                        ssl_merchant_id: api_key.clone(),
+                        ssl_user_id: key1.clone(),
+                        ssl_pin: api_secret.clone(),
+                        base_url: None,
+                        ssl_vendor_id: Some(key2.clone()),
                     }),
                     _ => Err(err().into()),
                 },
@@ -4357,6 +4740,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         license: api_key.clone(),
                         merchant_id: key1.clone(),
                         base_url: None,
+                        stp_bank_id: None,
+                        stp_terminal_id: None,
                     }),
                     _ => Err(err().into()),
                 },
@@ -4393,12 +4778,12 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
-                ConnectorEnum::D24 => match auth {
+                ConnectorEnum::Eron => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
                         key1,
                         api_secret,
-                    } => Ok(Self::D24 {
+                    } => Ok(Self::Eron {
                         api_key: api_key.clone(),
                         key1: key1.clone(),
                         api_secret: api_secret.clone(),
@@ -4443,11 +4828,10 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 ConnectorEnum::Reddot => Err(errors::IntegrationError::FailedToObtainAuthType {
                     context: crate::errors::IntegrationErrorContext {
                         additional_context: Some(
-                            "Legacy RedDot auth cannot specify acquirer_cybersource".to_string(),
+                            "Legacy RedDot auth cannot specify acquirer".to_string(),
                         ),
                         suggested_action: Some(
-                            "Use typed RedDot config with mid, secret, and acquirer_cybersource"
-                                .to_string(),
+                            "Use typed RedDot config with mid, secret, and acquirer".to_string(),
                         ),
                         ..Default::default()
                     },
@@ -4457,6 +4841,115 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ecommpay {
                         secret_key: api_key.clone(),
                         project_id: key1.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                // Payhound signs every request with an HMAC-SHA512 secret, so it is configured as
+                // a SignatureKey pair; `key1` is unused because Payhound has no third credential.
+                ConnectorEnum::Payhound => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1: _,
+                        api_secret,
+                    } => Ok(Self::Payhound {
+                        api_key: api_key.clone(),
+                        api_secret: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Payhound {
+                        api_key: api_key.clone(),
+                        api_secret: key1.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Revpay => match auth {
+                    // revPAY's credentials travel in the request body / signature,
+                    // not in headers: api_key = Merchant ID, key1 = Merchant Key
+                    // (signature secret), api_secret = Key_Index. The legacy
+                    // 3-slot `SignatureKey` header shape maps onto revPAY's
+                    // merchant_id / merchant_key / key_index config fields.
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Revpay {
+                        merchant_id: api_key.clone(),
+                        merchant_key: key1.clone(),
+                        key_index: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Asiapay => match auth {
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Asiapay {
+                        merchant_id: api_key.clone(),
+                        login_id: key1.clone(),
+                        password: api_secret.clone(),
+                        secure_hash_secret: key2.clone(),
+                        secure_hash_algorithm: None,
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Fire => match auth {
+                    ConnectorAuthType::MultiAuthKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                        key2,
+                    } => Ok(Self::Fire {
+                        client_id: api_key.clone(),
+                        client_key: key1.clone(),
+                        refresh_token: api_secret.clone(),
+                        ican_to: key2.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Kgp => match auth {
+                    // api_key = Omise secret key (api.omise.co)
+                    // key1    = Omise public key (vault.omise.co tokens)
+                    ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: None,
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Kgp {
+                        api_key: api_key.clone(),
+                        public_key: Some(key1.clone()),
+                        base_url: None,
+                        secondary_base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                ConnectorEnum::Ipay => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                        username: key1.clone(),
+                        password: api_key.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                // The legacy creds path cannot carry the payment channel,
+                // so Rapidconnect is configured only via RapidconnectConfig.
+                ConnectorEnum::Rapidconnect => Err(err().into()),
+                ConnectorEnum::Pingpong => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Pingpong {
+                        acc_id: api_key.clone(),
+                        client_id: key1.clone(),
+                        secret_salt: api_secret.clone(),
                         base_url: None,
                     }),
                     _ => Err(err().into()),
@@ -4540,13 +5033,6 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 // is not used for Qwikcilver — configure via the proto
                 // QwikcilverConfig path instead.
                 ConnectorEnum::Qwikcilver => Err(err().into()),
-                // Netcetera is an authentication-only (3DS) no-key connector (mTLS is
-                // handled on the VGS outbound route, merchant fields ride
-                // `connector_feature_data`). Its `connector_config` is set to
-                // `ConnectorSpecificConfig::NoKey` via the `X_AUTH = "NoKey"` shortcut in
-                // `request.rs`, so it never flows through this deprecated auth-credentials
-                // -> config conversion (same opt-out as Qwikcilver above).
-                ConnectorEnum::Netcetera => Err(err().into()),
                 // Flywire requires `recipient_id` (drives currency, payout target
                 // and required institutional fields), which the legacy BodyKey
                 // creds path cannot supply. Configure Flywire via the proto
@@ -4608,6 +5094,8 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
             },
             connector_types::ConnectorVariant::Authenticator(connector_enum) => {
                 match connector_enum {
+                    // Legacy credential headers cannot represent NetceteraConfig.
+                    connector_types::AuthenticatorConnectorEnum::Netcetera => Err(err().into()),
                     connector_types::AuthenticatorConnectorEnum::Plaid => match auth {
                         ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Plaid {
                             client_id: api_key.clone(),
@@ -4620,6 +5108,34 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                 }
             }
             connector_types::ConnectorVariant::Payout(connector_enum) => match connector_enum {
+                PayoutConnectorEnum::Checkout => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Checkout {
+                        api_key: api_key.clone(),
+                        api_secret: api_secret.clone(),
+                        processing_channel_id: key1.clone(),
+                        connector_client_id: None,
+                        connector_currency_account_id: None,
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Eron => match auth {
+                    ConnectorAuthType::SignatureKey {
+                        api_key,
+                        key1,
+                        api_secret,
+                    } => Ok(Self::Eron {
+                        api_key: api_key.clone(),
+                        key1: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
                 PayoutConnectorEnum::Nuvei => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
@@ -4750,14 +5266,7 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     _ => Err(err().into()),
                 },
                 PayoutConnectorEnum::Santander => Err(err().into()),
-                PayoutConnectorEnum::GotymeSanlam => match auth {
-                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::GotymeSanlam {
-                        api_key: api_key.clone(),
-                        profile_id: key1.clone(),
-                        base_url: None,
-                    }),
-                    _ => Err(err().into()),
-                },
+                PayoutConnectorEnum::GotymeSanlam => Err(err().into()),
                 PayoutConnectorEnum::Truelayer => Err(err().into()),
                 PayoutConnectorEnum::Mifinity => match auth {
                     ConnectorAuthType::HeaderKey { api_key } => Ok(Self::Mifinity {
@@ -4778,6 +5287,15 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                         password: key1.clone(),
                         private_key: api_secret.clone(),
                         base_url: None,
+                    }),
+                    _ => Err(err().into()),
+                },
+                PayoutConnectorEnum::Paysafe => match auth {
+                    ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Paysafe {
+                        username: api_key.clone(),
+                        password: key1.clone(),
+                        base_url: None,
+                        account_id: None,
                     }),
                     _ => Err(err().into()),
                 },
@@ -4987,13 +5505,13 @@ pub struct PazeDynamicData {
 #[derive(Debug, Default, Clone)]
 pub struct RecurringMandatePaymentData {
     pub payment_method_type: Option<common_enums::enums::PaymentMethodType>, //required for making recurring payment using saved payment method through stripe
-    pub original_payment_authorized_amount: Option<Money>,
+    pub original_payment_authorized_money: Option<Money>,
     pub mandate_metadata: Option<common_utils::pii::SecretSerdeValue>,
 }
 
 impl RecurringMandatePaymentData {
     pub fn get_original_payment_amount(&self) -> Result<Money, Error> {
-        self.original_payment_authorized_amount
+        self.original_payment_authorized_money
             .clone()
             .ok_or_else(missing_field_err("original_payment_authorized_amount"))
     }

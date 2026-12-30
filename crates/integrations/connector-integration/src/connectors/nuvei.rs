@@ -42,6 +42,9 @@ use serde::Serialize;
 use std::fmt::Debug;
 pub mod transformers;
 
+#[cfg(test)]
+mod test;
+
 use transformers::{
     NuveiAuthenticateRequest, NuveiAuthenticateResponse, NuveiCaptureRequest, NuveiCaptureResponse,
     NuveiClientAuthRequest, NuveiClientAuthResponse, NuveiErrorResponse, NuveiInitPaymentRequest,
@@ -202,7 +205,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
-    connector_types::IncomingWebhook for Nuvei<T>
+    interfaces::webhooks::IncomingWebhook for Nuvei<T>
 {
     fn verify_webhook_source(
         &self,
@@ -322,18 +325,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             connector_preprocessing_id: None,
                         }),
                     )),
-                    Some(NuveiTransactionType::Credit) => Ok(Some(
-                        WebhookResourceReference::Refund(RefundWebhookReference {
-                            connector_refund_id: Some(
-                                notification
-                                    .transaction_id
-                                    .ok_or(WebhookError::WebhookReferenceIdNotFound)?,
-                            ),
-                            merchant_refund_id: None,
-                            connector_transaction_id: notification.related_transaction_id,
-                            merchant_transaction_id: None,
-                        }),
-                    )),
+                    Some(NuveiTransactionType::Credit) => {
+                        let (merchant_transaction_id, merchant_refund_id) =
+                            notification.refund_merchant_references();
+                        Ok(Some(WebhookResourceReference::Refund(
+                            RefundWebhookReference {
+                                merchant_refund_id,
+                                connector_refund_id: Some(
+                                    notification
+                                        .transaction_id
+                                        .ok_or(WebhookError::WebhookReferenceIdNotFound)?,
+                                ),
+                                connector_transaction_id: notification.related_transaction_id,
+                                merchant_transaction_id,
+                            },
+                        )))
+                    }
                     Some(NuveiTransactionType::Auth3D)
                     | Some(NuveiTransactionType::InitAuth3D)
                     | Some(NuveiTransactionType::Unknown)

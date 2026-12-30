@@ -17,7 +17,7 @@ and, in S1m, `data/integration-source-links.json`. Linux only; all commands run 
 | Parameter | Description | Example |
 |---|---|---|
 | `{CONNECTOR}` | Connector name, exact casing | `Braintree` |
-| `{FLOWS}` | Comma list or JSON array of units: flow marker (`crates/types-traits/domain_types/src/connector_flow.rs`), flow group, `IncomingWebhook`, or `Marker/PaymentMethod`. A single `{FLOW}` is a one-element list | `Refund,RSync,3DS,Authorize/Wallet` |
+| `{FLOWS}` | Comma list or JSON array of units: flow marker (`crates/types-traits/domain_types/src/connector_flow.rs`), flow group (its name, an alias or a 3DS-only leg; `Authorize` and `Authorize/PaymentMethod` stay `Authorize` units), `IncomingWebhook`, or `Marker/PaymentMethod`. A single `{FLOW}` is a one-element list | `Refund,RSync,3DS,Authorize/Wallet` |
 | `{HS_REPO_PATH}` | Hyperswitch checkout; empty → HS surfaces `E2E_SKIPPED` | `/home/dev/hyperswitch` |
 | `{RUN_ID}` | Optional: resume `grace/runs/{RUN_ID}/` (see Resume) | `braintree-a1b2c3` |
 | `{MAX_RUN_HOURS}` | R9 time budget; default 24 | `24` |
@@ -107,9 +107,12 @@ order:
 
 - a flow marker → its exact casing, from the `pub struct <Marker>;` lines of
   `crates/types-traits/domain_types/src/connector_flow.rs`;
-- a flow group **or any member of one** → the group name, from the `## FLOW-GROUP MAP (Authoritative)` table of
-  `grace/rulesbook/codegen/.gracerules_add_flow`. The group map wins over the marker list, so a member resolves to
-  its group (`PreAuthenticate` → `ThreeDS`), never to itself;
+- a flow group's name or alias, **or one of its 3DS-only legs** → the group name, from the
+  `## FLOW-GROUP MAP (Authoritative)` section of `grace/rulesbook/codegen/.gracerules_add_flow`. The group map wins
+  over the marker list, so a leg resolves to its group (`PreAuthenticate` → `ThreeDS`), never to itself.
+  `Authorize` is not a leg: an entry naming it, with or without `/PaymentMethod`, stays an `Authorize` unit
+  (`Authorize/Card` → `Authorize/Card`), though the `ThreeDS` unit still implements the 3DS wiring it needs on
+  `Authorize`;
 - `incomingwebhook`, `webhook`, `webhooks` → `IncomingWebhook`;
 - anything else passes through unchanged.
 
@@ -285,7 +288,7 @@ There is no test lane. Test *data* is written by S4 itself (`2.3b_codegen_unit.m
 connector's committed `connector_specs/` JSON, from plan §8. Nothing in this run designs a case, renders a
 request or stages a harness root — the repo's harness owns all three, and the data it runs is
 in the diff. **Hard rule: a run never edits shared test infrastructure.** Never stage, and never edit,
-anything under `crates/internal/integration-tests/src/harness/`, nor `src/bin/check_connector_specs.rs`,
+anything under `tests/regression/src/harness/`, nor `src/bin/check_connector_specs.rs`,
 nor `src/webhook_signatures.rs`, nor any `global_suites/` file; and never create
 `connector_specs/<connector>/connector_specific_scenarios.json`. A connector run that changes how every
 connector's tests load has escaped its scope — raise it as a finding and let it be reviewed as

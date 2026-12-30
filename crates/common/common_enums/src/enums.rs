@@ -480,6 +480,8 @@ pub enum BankNames {
     AllianzBanque,
     AlliedIrishBank,
     AlliedIrishBankCorporate,
+    AlliedIrishBankNi,
+    AlliedIrishBankNiCorporate,
     AltoAdige,
     AltoAdigeBancaSuedtirolBank,
     Argenta,
@@ -556,6 +558,9 @@ pub enum BankNames {
     BankOfIreland,
     BankOfIrelandBusiness,
     BankOfIrelandUk,
+    BankOfIrelandUkBusiness,
+    FireBusiness,
+    FirePersonal,
     BankOfScotlandBusiness,
     Bankinter,
     BanqueDeSavoie,
@@ -1233,7 +1238,7 @@ impl Currency {
     pub fn is_three_decimal_currency(self) -> bool {
         matches!(
             self,
-            Self::BHD | Self::JOD | Self::KWD | Self::OMR | Self::TND
+            Self::BHD | Self::IQD | Self::JOD | Self::KWD | Self::LYD | Self::OMR | Self::TND
         )
     }
 
@@ -1324,7 +1329,6 @@ impl Currency {
                 | Self::IDR
                 | Self::ILS
                 | Self::INR
-                | Self::IQD
                 | Self::IRR
                 | Self::ISK
                 | Self::JMD
@@ -1339,7 +1343,6 @@ impl Currency {
                 | Self::LKR
                 | Self::LRD
                 | Self::LSL
-                | Self::LYD
                 | Self::MAD
                 | Self::MDL
                 | Self::MKD
@@ -1521,6 +1524,7 @@ pub enum PaymentMethodType {
     Alfamart,
     AliPay,
     AliPayHk,
+    AliPayPlus,
     Alma,
     Tamara,
     AmazonPay,
@@ -1568,6 +1572,7 @@ pub enum PaymentMethodType {
     Indomaret,
     Klarna,
     KakaoPay,
+    LinePay,
     LocalBankRedirect,
     MandiriVa,
     Knet,
@@ -1642,11 +1647,17 @@ pub enum PaymentMethodType {
     IndonesianBankTransfer,
     Skrill,
     Neteller,
+    Paypay,
+    Naverpay,
+    TruemoneyWallet,
+    RabbitLinePay,
+    Boost,
     Paysera,
     Paymaya,
     Payhere,
     QwikcilverWallet,
     Ted,
+    Tes,
 }
 
 impl PaymentMethodType {
@@ -1664,8 +1675,13 @@ impl PaymentMethodType {
             Self::WeChatPay => "WeChat Pay".to_string(),
             Self::WeChatPayQr => "WeChat Pay QR".to_string(),
             Self::KakaoPay => "Kakao Pay".to_string(),
+            Self::LinePay => "LINE Pay".to_string(),
             Self::GoPay => "GoPay".to_string(),
             Self::Gcash => "GCash".to_string(),
+            Self::Paypay => "PayPay".to_string(),
+            Self::Naverpay => "Naver Pay".to_string(),
+            Self::TruemoneyWallet => "TrueMoney Wallet".to_string(),
+            Self::RabbitLinePay => "Rabbit LINE Pay".to_string(),
             _ => format!("{self:?}"),
         }
     }
@@ -1816,6 +1832,9 @@ pub enum PayoutStatus {
     RequiresPayoutMethodData,
     RequiresFulfillment,
     RequiresVendorAccountCreation,
+    /// Non-terminal: payout awaits manual acceptance or rejection. Mirrors
+    /// [`RefundStatus::ManualReview`].
+    ManualReview,
 }
 
 #[derive(
@@ -2142,6 +2161,8 @@ pub enum CardNetwork {
     PrivateLabel,
     #[serde(alias = "DINACARD")]
     Dinacard,
+    #[serde(alias = "MYDEBIT")]
+    MyDebit,
     #[serde(alias = "AIRPLUS")]
     AirPlus,
     #[serde(alias = "AURORE")]
@@ -2152,6 +2173,8 @@ pub enum CardNetwork {
     GeCapital,
     #[serde(alias = "UATP")]
     Uatp,
+    #[serde(alias = "ELO")]
+    Elo,
 }
 
 impl CardNetwork {
@@ -2178,6 +2201,14 @@ impl CardNetwork {
 
     pub fn is_us_local_network(&self) -> bool {
         matches!(self, Self::Star | Self::Pulse | Self::Accel | Self::Nyce)
+    }
+
+    /// Network from an Apple Pay or Google Pay network name ("MasterCard", "AMEX"), case-insensitive.
+    pub fn from_wallet_network(network: &str) -> Option<Self> {
+        use serde::{de::IntoDeserializer, Deserialize};
+        let name: serde::de::value::StringDeserializer<serde::de::value::Error> =
+            network.to_uppercase().into_deserializer();
+        Self::deserialize(name).ok()
     }
 }
 
@@ -2338,6 +2369,7 @@ pub enum EventClass {
     Payments,
     Refunds,
     Disputes,
+    Payouts,
 }
 
 #[derive(
@@ -2886,6 +2918,16 @@ pub enum RoutableConnectors {
     Zsl,
 }
 
+/// Server-selected stage of a connector-managed authentication flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationStage {
+    DeviceDataCollectionPending,
+    ChallengePending,
+    ReadyToAuthorize,
+    Failed,
+}
+
 /// Indicates the transaction status
 #[derive(
     Clone,
@@ -3271,6 +3313,14 @@ impl CanadaStatesAbbreviation {
             _ => None,
         }
     }
+}
+
+/// The platform the customer paid on, as the client's X-Client-Platform header says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientPlatform {
+    Web,
+    Ios,
+    Android,
 }
 
 /// Describes the channel through which the payment was initiated.

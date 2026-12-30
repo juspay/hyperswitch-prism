@@ -9,12 +9,13 @@ import asyncio
 import sys
 from payments import PaymentClient
 from payments import PaymentMethodAuthenticationClient
+from payments import MerchantAuthenticationClient
 from payments import EventClient
 from payments import RecurringPaymentClient
 from payments import RefundClient
 from payments.generated import common_types_pb2, events_pb2, payment_methods_pb2, payment_pb2, sdk_config_pb2
 
-SUPPORTED_FLOWS = ["authenticate", "authorize", "capture", "get", "incremental_authorization", "parse_event", "post_authenticate", "pre_authenticate", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
+SUPPORTED_FLOWS = ["authenticate", "authorize", "capture", "create_client_authentication_token", "get", "incremental_authorization", "parse_event", "post_authenticate", "pre_authenticate", "proxy_authorize", "proxy_setup_recurring", "recurring_charge", "recurring_revoke", "refund", "refund_get", "reverse", "setup_recurring", "token_authorize", "void"]
 
 _default_config = sdk_config_pb2.ConnectorConfig(
     options=sdk_config_pb2.SdkOptions(environment=sdk_config_pb2.Environment.SANDBOX),
@@ -54,8 +55,8 @@ def _build_authenticate_request():
         address=payment_pb2.PaymentAddress(  # Address Information.
             billing_address=common_types_pb2.Address(),
         ),
-        metadata=payment_methods_pb2.SecretString(value="{\"device_channel\":\"BRW\"}"),  # Additional metadata for the connector.
-        return_url="https://example.com/3ds-return",  # URLs for Redirection.
+        metadata=payment_methods_pb2.SecretString(value="{\"device_channel\":\"BRW\"}"),  # Connector-specific passthrough. Must NOT carry 3DS values: those have dedicated typed fields below and are never read from here.
+        return_url="https://example.com/3ds-return",  # URLs for Redirection. For 3DS this is the browser challenge return URL (EMVCo notificationURL / threeDSRequestorURL).
         continue_redirection_url="https://example.com/3ds-continue",
         browser_info=payment_pb2.BrowserInformation(  # Contextual Information.
             color_depth=24,  # Display Information.
@@ -136,6 +137,18 @@ def _build_capture_request(connector_transaction_id: str):
         amount_to_capture=common_types_pb2.Money(  # Capture Details.
             minor_amount=1000,
             currency=common_types_pb2.Currency.Value("USD"),
+        ),
+    )
+
+def _build_create_client_authentication_token_request():
+    return payment_pb2.MerchantAuthenticationServiceCreateClientAuthenticationTokenRequest(
+        merchant_client_session_id="probe_sdk_session_001",  # Infrastructure.
+        payment=payment_pb2.PaymentClientAuthenticationContext(
+            amount=common_types_pb2.Money(
+                minor_amount=1000,
+                currency=common_types_pb2.Currency.Value("USD"),
+            ),
+            return_url="https://example.com/return",
         ),
     )
 
@@ -524,6 +537,15 @@ async def process_capture(merchant_transaction_id: str, config: sdk_config_pb2.C
     capture_response = await payment_client.capture(_build_capture_request("probe_connector_txn_001"))
 
     return {"status": capture_response.status}
+
+
+async def process_create_client_authentication_token(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):
+    """Flow: MerchantAuthenticationService.CreateClientAuthenticationToken"""
+    merchantauthentication_client = MerchantAuthenticationClient(config)
+
+    create_response = await merchantauthentication_client.create_client_authentication_token(_build_create_client_authentication_token_request())
+
+    return {"session_data": create_response.session_data}
 
 
 async def process_get(merchant_transaction_id: str, config: sdk_config_pb2.ConnectorConfig = _default_config):

@@ -29,10 +29,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -59,10 +59,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -89,10 +89,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -119,10 +119,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -149,10 +149,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -179,10 +179,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -209,10 +209,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -249,10 +249,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -299,10 +299,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -331,10 +331,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -365,10 +365,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -395,10 +395,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -430,10 +430,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -460,10 +460,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -494,10 +494,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -524,10 +524,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -554,10 +554,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -586,10 +586,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -616,10 +616,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -646,10 +646,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -676,10 +676,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -706,10 +706,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -742,10 +742,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -772,10 +772,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -802,10 +802,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -832,10 +832,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -862,10 +862,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -896,10 +896,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -926,10 +926,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -940,8 +940,34 @@
         }
       },
       "DuitNow": {
-        "status": "not_implemented",
-        "error": "This feature is not implemented: payment_method. The provided payment method variant is not yet supported by this flow"
+        "status": "supported",
+        "proto_request": {
+          "merchant_transaction_id": "probe_txn_001",
+          "amount": {
+            "minor_amount": 1000,
+            "currency": "USD"
+          },
+          "payment_method": {
+            "duit_now": {}
+          },
+          "capture_method": "AUTOMATIC",
+          "address": {
+            "billing_address": {}
+          },
+          "auth_type": "NO_THREE_DS",
+          "return_url": "https://example.com/return",
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
+        },
+        "sample": {
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
+          "method": "Post",
+          "headers": {
+            "content-type": "application/json",
+            "via": "HyperSwitch",
+            "x-authentication-key": "probe_secret"
+          },
+          "body": "{}"
+        }
       },
       "EVoucher": {
         "status": "supported",
@@ -960,10 +986,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -990,10 +1016,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1020,10 +1046,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1052,10 +1078,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1082,10 +1108,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1112,10 +1138,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1142,10 +1168,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1172,10 +1198,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1206,10 +1232,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1249,10 +1275,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1295,10 +1321,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1327,10 +1353,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1357,10 +1383,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1387,10 +1413,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1417,10 +1443,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1447,10 +1473,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1477,10 +1503,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1507,10 +1533,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1537,10 +1563,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1567,10 +1593,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1597,10 +1623,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1627,10 +1653,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1657,10 +1683,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1687,10 +1713,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1717,10 +1743,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1747,10 +1773,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1777,10 +1803,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1810,10 +1836,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1840,10 +1866,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1874,10 +1900,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1904,10 +1930,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1936,10 +1962,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -1968,10 +1994,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2000,10 +2026,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2032,10 +2058,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2064,10 +2090,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2096,10 +2122,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2128,10 +2154,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2158,10 +2184,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2192,10 +2218,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2222,10 +2248,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2252,10 +2278,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2282,10 +2308,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2312,10 +2338,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2342,10 +2368,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2374,10 +2400,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2406,10 +2432,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2444,10 +2470,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2474,10 +2500,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2504,10 +2530,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2534,10 +2560,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2564,10 +2590,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2594,10 +2620,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2624,10 +2650,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2654,10 +2680,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2696,10 +2722,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2726,10 +2752,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2756,10 +2782,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2789,10 +2815,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2819,10 +2845,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2852,10 +2878,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2882,10 +2908,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2912,10 +2938,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2942,10 +2968,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -2972,10 +2998,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3002,10 +3028,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3032,10 +3058,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3062,10 +3088,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3094,10 +3120,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3124,10 +3150,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3154,10 +3180,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3184,10 +3210,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3214,10 +3240,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3246,10 +3272,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3276,10 +3302,10 @@
           },
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3469,10 +3495,10 @@
           "capture_method": "AUTOMATIC",
           "auth_type": "NO_THREE_DS",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3578,10 +3604,10 @@
           },
           "capture_method": "AUTOMATIC",
           "return_url": "https://example.com/return",
-          "connector_order_id": "connector_order_id"
+          "connector_feature_data": "{\"session_id\":\"probe_session_001\"}"
         },
         "sample": {
-          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/connector_order_id/confirm",
+          "url": "https://api-platform-sandbox.flywire.com/payments/v1/checkout/sessions/probe_session_001/confirm",
           "method": "Post",
           "headers": {
             "content-type": "application/json",
@@ -3596,6 +3622,32 @@
       "default": {
         "status": "not_implemented",
         "error": "This feature is not implemented: setup_mandate flow for flywire"
+      }
+    },
+    "tokenize": {
+      "ApplePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
+      },
+      "ApplePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
+      },
+      "ApplePayThirdPartySdk": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
+      },
+      "Card": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
+      },
+      "GooglePay": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
+      },
+      "GooglePayDecrypted": {
+        "status": "not_supported",
+        "error": "payment_method_token flow not supported by flywire connector"
       }
     },
     "verify_redirect": {

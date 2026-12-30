@@ -814,7 +814,7 @@ pub fn parse_event_transformer(
 /// The gRPC server performs external verification before calling its equivalent path.
 pub fn handle_event_transformer(
     payload: EventServiceHandleRequest,
-    _config: &std::sync::Arc<ucs_env::configs::Config>,
+    config: &std::sync::Arc<ucs_env::configs::Config>,
     connector: domain_types::connector_types::ConnectorEnum,
     connector_config: Option<domain_types::router_data::ConnectorSpecificConfig>,
     _metadata: &common_utils::metadata::MaskedMetadata,
@@ -857,6 +857,8 @@ pub fn handle_event_transformer(
     > = connector_integration::types::ConnectorData::get_connector_by_name(&connector);
 
     // Local synchronous source verification only (no external HTTP call in FFI).
+    // A verification error is reported as `source_verified = false` rather than failing the
+    // request; the caller decides how to handle unverified events.
     let source_verified = connector_data
         .connector
         .verify_webhook_source(
@@ -874,6 +876,7 @@ pub fn handle_event_transformer(
         source_verified,
         payload.merchant_event_id,
         event_context,
+        config.common.return_typed_connector_data,
     )
     .map_err(
         |e: error_stack::Report<domain_types::errors::WebhookError>| e.current_context().switch(),

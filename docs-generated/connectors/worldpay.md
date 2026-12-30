@@ -410,7 +410,7 @@ Process a partial or full refund for a captured payment. Returns funds to the cu
 | **Request** | `PaymentServiceRefundRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts#L333) · [Kotlin](../../examples/worldpay/worldpay.kt#L320) · [Rust](../../examples/worldpay/worldpay.rs)
+**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts#L333) · [Kotlin](../../examples/worldpay/worldpay.kt#L318) · [Rust](../../examples/worldpay/worldpay.rs)
 
 #### PaymentService.Void
 
@@ -421,7 +421,7 @@ Cancel an authorized payment that has not been captured. Releases held funds bac
 | **Request** | `PaymentServiceVoidRequest` |
 | **Response** | `PaymentServiceVoidResponse` |
 
-**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts) · [Kotlin](../../examples/worldpay/worldpay.kt#L342) · [Rust](../../examples/worldpay/worldpay.rs)
+**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts) · [Kotlin](../../examples/worldpay/worldpay.kt#L340) · [Rust](../../examples/worldpay/worldpay.rs)
 
 ### Refunds
 
@@ -434,7 +434,7 @@ Retrieve refund status from the payment processor. Tracks refund progress throug
 | **Request** | `RefundServiceGetRequest` |
 | **Response** | `RefundResponse` |
 
-**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts#L342) · [Kotlin](../../examples/worldpay/worldpay.kt#L330) · [Rust](../../examples/worldpay/worldpay.rs)
+**Examples:** [Python](../../examples/worldpay/worldpay.py) · [TypeScript](../../examples/worldpay/worldpay.ts#L342) · [Kotlin](../../examples/worldpay/worldpay.kt#L328) · [Rust](../../examples/worldpay/worldpay.rs)
 
 ### Mandates
 

@@ -46,7 +46,7 @@ Most connectors in the Grace-UCS codebase currently return `NotImplemented` for 
 pub enum MobilePaymentData {
     DirectCarrierBilling {
         /// The phone number of the user (MSISDN format)
-        msisdn: String,
+        msisdn: Secret<String>,
         /// Unique user identifier (optional)
         client_uid: Option<String>,
     },
@@ -101,7 +101,7 @@ pub enum PaymentMethodData<T: PaymentMethodDataTypes> {
 // MobilePaymentData enum
 pub enum MobilePaymentData {
     DirectCarrierBilling {
-        msisdn: String,              // Phone number in international format
+        msisdn: Secret<String>,      // Phone number in international format (masked)
         client_uid: Option<String>,  // Optional client identifier
     },
 }
@@ -111,7 +111,7 @@ pub enum MobilePaymentData {
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `msisdn` | `String` | Yes | Mobile Station International Subscriber Directory Number (phone number) in international format (e.g., +1234567890) |
+| `msisdn` | `Secret<String>` | Yes | Mobile Station International Subscriber Directory Number (phone number) in international format (e.g., +1234567890) |
 | `client_uid` | `Option<String>` | No | Unique identifier for the client/user in the merchant's system |
 
 ### Proto Definition Reference
@@ -244,7 +244,7 @@ pub struct MobilePaymentAuthorizeRequest {
     pub reference: String,
 
     // Mobile payment specific
-    pub msisdn: String,
+    pub msisdn: Secret<String>,
     pub client_uid: Option<String>,
 
     // Required for async notifications
@@ -266,7 +266,7 @@ pub struct MobilePaymentFormRequest {
     #[serde(rename = "currency")]
     pub currency: String,
     #[serde(rename = "msisdn")]
-    pub phone_number: String,
+    pub phone_number: Secret<String>,
     #[serde(rename = "client_uid")]
     pub client_uid: Option<String>,
     #[serde(rename = "callback_url")]
@@ -310,10 +310,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 match mobile_payment_data {
                     MobilePaymentData::DirectCarrierBilling { msisdn, client_uid } => {
                         // Validate MSISDN format
-                        validate_msisdn(msisdn)?;
+                        // `msisdn` is Secret<String>: peek only to validate.
+                        validate_msisdn(msisdn.peek())?;
 
                         Ok(Self {
-                            amount: item.amount,
+                            amount: item
+                                .connector
+                                .amount_converter
+                                .convert(&router_data.request.money)
+                                .change_context(IntegrationError::AmountConversionFailed { context: Default::default() })?,
                             currency: router_data.request.currency.to_string(),
                             reference: router_data.resource_common_data.connector_request_reference_id.clone(),
                             msisdn: msisdn.clone(),
@@ -650,7 +655,14 @@ fn validate_msisdn(msisdn: &str) -> Result<(), IntegrationError> {
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::PaymentSyncV2 for {ConnectorName}<T>
 {
-    // PSync implementation for polling carrier status
+    // Required, no default. Pick this connector's PSync lookup key explicitly.
+    fn validate_psync_reference_id(
+        &self,
+        data: &PaymentsSyncData,
+        _payment_flow_data: &PaymentFlowData,
+    ) -> common_utils::errors::CustomResult<(), IntegrationError> {
+        connector_types::validate_psync_connector_transaction_id(data)
+    }
 }
 ```
 
@@ -694,125 +706,16 @@ fn validate_dcb_amount(amount: MinorUnit, currency: Currency) -> Result<(), Inte
 
 ## Testing Patterns
 
-### Unit Tests
-
-```rust
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_msisdn_validation_valid() {
-        let valid_numbers = vec![
-            "+1234567890",
-            "+441234567890",
-            "+919876543210",
-        ];
-
-        for number in valid_numbers {
-            assert!(validate_msisdn(number).is_ok());
-        }
-    }
-
-    #[test]
-    fn test_msisdn_validation_invalid() {
-        let invalid_numbers = vec![
-            "1234567890",      // Missing +
-            "+123456",         // Too short
-            "+1234567890123456", // Too long
-            "+123-456-7890",   // Contains non-digits
-        ];
-
-        for number in invalid_numbers {
-            assert!(validate_msisdn(number).is_err());
-        }
-    }
-
-    #[test]
-    fn test_mobile_payment_request_transformation() {
-        let router_data = create_test_router_data_with_mobile_payment(
-            "+1234567890",
-            Some("client_123"),
-        );
-
-        let request = {ConnectorName}AuthorizeRequest::try_from(router_data);
-        assert!(request.is_ok());
-
-        let req = request.unwrap();
-        assert_eq!(req.msisdn, "+1234567890");
-        assert_eq!(req.client_uid, Some("client_123".to_string()));
-    }
-
-    #[test]
-    fn test_pending_status_mapping() {
-        let connector_status = {ConnectorName}MobilePaymentStatus::Pending;
-        let attempt_status: common_enums::AttemptStatus = connector_status.into();
-        assert_eq!(attempt_status, common_enums::AttemptStatus::Pending);
-    }
-
-    #[test]
-    fn test_completed_status_mapping() {
-        let connector_status = {ConnectorName}MobilePaymentStatus::Completed;
-        let attempt_status: common_enums::AttemptStatus = connector_status.into();
-        assert_eq!(attempt_status, common_enums::AttemptStatus::Charged);
-    }
-}
-```
-
-### Integration Tests
-
-```rust
-#[cfg(test)]
-mod integration_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_mobile_payment_authorize_flow() {
-        let connector = {ConnectorName}::new();
-
-        // Create test data
-        let router_data = create_test_authorize_request(
-            PaymentMethodData::MobilePayment(MobilePaymentData::DirectCarrierBilling {
-                msisdn: "+1234567890".to_string(),
-                client_uid: Some("test_client".to_string()),
-            })
-        );
-
-        // Test request generation
-        let headers = connector.get_headers(&router_data).unwrap();
-        assert!(headers.iter().any(|(k, _)| k == "Content-Type"));
-
-        let url = connector.get_url(&router_data).unwrap();
-        assert!(url.contains("mobile-payments"));
-
-        let body = connector.get_request_body(&router_data).unwrap();
-        assert!(body.is_some());
-    }
-
-    #[tokio::test]
-    async fn test_mobile_payment_psync_flow() {
-        let connector = {ConnectorName}::new();
-
-        // Create pending transaction sync request
-        let sync_data = create_test_sync_request(
-            "txn_123",
-            Some(common_enums::AttemptStatus::Pending),
-        );
-
-        let url = connector.get_url(&sync_data).unwrap();
-        assert!(url.contains("txn_123"));
-    }
-}
-```
+GRACE adds no Rust tests (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`; see `grace/workflow/1_orchestrator.md` Rule 3). Connector coverage is the `tests/regression/src/connector_specs/{connector}/` data (`specs.json`, `override.json`) exercised by the grpcurl and E2E stages.
 
 ---
 
 ## Related Patterns
 
-- [Pattern: Authorize Flow - Base Pattern](./pattern_authorize.md)
-- [Pattern: Async Payment Handling](./pattern_async_payments.md)
-- [Pattern: Webhook Handling](./pattern_webhooks.md)
-- [Pattern: PSync Flow](./pattern_psync.md)
+- [Pattern: Authorize Flow - Base Pattern](../../pattern_authorize.md)
+- Pattern: Async Payment Handling
+- [Pattern: Webhook Handling](../../pattern_IncomingWebhook_flow.md)
+- [Pattern: PSync Flow](../../pattern_psync.md)
 
 ---
 

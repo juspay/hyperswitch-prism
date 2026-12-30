@@ -382,6 +382,7 @@ fn create_payment_authorize_request(
 // Helper function to create a payment sync request
 fn create_payment_get_request(transaction_id: &str) -> PaymentServiceGetRequest {
     PaymentServiceGetRequest {
+        additional_connector_details: None,
         enable_partial_authorization: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,
@@ -436,6 +437,8 @@ fn create_payment_capture_request(transaction_id: &str) -> PaymentServiceCapture
         merchant_order_id: None,
         split_payments: None,
         merchant_request_id: None,
+        total_authorized_amount: None,
+        original_authorization_data: None,
     }
 }
 
@@ -496,6 +499,7 @@ fn create_refund_request(transaction_id: &str) -> PaymentServiceRefundRequest {
         merchant_request_id: None,
         connector_order_id: None,
         payment_method: None,
+        original_authorization_data: None,
     }
 }
 

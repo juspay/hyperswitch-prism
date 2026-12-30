@@ -1,0 +1,10 @@
+{
+  "amount": 2500,
+  "currency": "USD",
+  "return_url": "https://example.com",
+  "description": "Synthetic E2E recurring payment",
+  "metadata": {
+    "test_suite": "ucs_e2e",
+    "payment_journey": "recurring"
+  }
+}
