@@ -32,7 +32,6 @@ pub use common::*;
 pub use psync::*;
 pub use refund::*;
 pub use rsync::*;
-pub use void::PlacetopayVoidResponse;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

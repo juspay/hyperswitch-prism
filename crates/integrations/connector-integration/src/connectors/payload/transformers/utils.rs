@@ -133,26 +133,10 @@ pub(super) fn handle_payment_response<F, T>(
     http_code: u16,
     is_mandate_payment: bool,
 ) -> RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData> {
-    let PayloadPaymentsResponse::PayloadCardsResponse(ref card_response) = response;
-    let status = common_enums::AttemptStatus::from(card_response.status);
-    handle_payment_response_with_status(
-        response,
-        router_data,
-        http_code,
-        is_mandate_payment,
-        status,
-    )
-}
-
-pub(super) fn handle_payment_response_with_status<F, T>(
-    response: PayloadPaymentsResponse,
-    router_data: RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>,
-    http_code: u16,
-    is_mandate_payment: bool,
-    status: common_enums::AttemptStatus,
-) -> RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData> {
     match response {
         PayloadPaymentsResponse::PayloadCardsResponse(card_response) => {
+            let status = common_enums::AttemptStatus::from(card_response.status);
+
             let mandate_reference = if is_mandate_payment {
                 let connector_payment_method_id = card_response
                     .connector_payment_method_id
@@ -191,12 +175,7 @@ pub(super) fn handle_payment_response_with_status<F, T>(
                 })
                 .map(ConnectorResponseData::with_additional_payment_method_data);
 
-            let response_result = if matches!(
-                status,
-                common_enums::AttemptStatus::Failure
-                    | common_enums::AttemptStatus::CaptureFailed
-                    | common_enums::AttemptStatus::VoidFailed
-            ) {
+            let response_result = if status == common_enums::AttemptStatus::Failure {
                 Err(ErrorResponse {
                     attempt_status: None,
                     code: card_response

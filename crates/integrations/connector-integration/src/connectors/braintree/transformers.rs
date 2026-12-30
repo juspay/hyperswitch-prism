@@ -1058,23 +1058,13 @@ impl<F, T> TryFrom<ResponseRouterData<BraintreeCaptureResponse, Self>>
         match item.response {
             BraintreeCaptureResponse::SuccessResponse(capture_data) => {
                 let transaction_data = capture_data.data.capture_transaction.transaction;
-                let original_status = enums::AttemptStatus::from(transaction_data.status.clone());
-                let status = if original_status == enums::AttemptStatus::Voided {
-                    enums::AttemptStatus::CaptureFailed
-                } else {
-                    original_status
-                };
+                let status = enums::AttemptStatus::from(transaction_data.status.clone());
                 let response = if domain_types::utils::is_payment_failure(status) {
-                    let mut error = create_failure_error_response(
+                    Err(create_failure_error_response(
                         transaction_data.status,
                         Some(transaction_data.id),
                         item.http_code,
-                    );
-                    if status != original_status {
-                        error.attempt_status =
-                            Some(domain_types::router_data::FlowStatus::Payment(status));
-                    }
-                    Err(error)
+                    ))
                 } else {
                     Ok(PaymentsResponseData::TransactionResponse {
                         resource_id: ResponseId::ConnectorTransactionId(transaction_data.id),

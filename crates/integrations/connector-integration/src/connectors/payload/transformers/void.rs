@@ -23,6 +23,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+// Void response
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Payload<T>,
@@ -45,7 +46,6 @@ domain_types::impl_flow_status_mapping! {
     },
 }
 
-// Void response
 impl TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
 {
@@ -54,13 +54,11 @@ impl TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
     fn try_from(
         item: ResponseRouterData<PayloadPaymentsResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let status = item.router_data.resource_common_data.status;
-        Ok(handle_payment_response_with_status(
+        Ok(handle_payment_response(
             item.response,
             item.router_data,
             item.http_code,
             false,
-            status,
         ))
     }
 }

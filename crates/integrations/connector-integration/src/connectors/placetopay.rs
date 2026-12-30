@@ -33,10 +33,10 @@ use transformers::{
     PlacetopayNextActionRequest as PlacetopayVoidRequest,
     PlacetopayNextActionRequest as PlacetopayVoidPcRequest, PlacetopayPaymentsRequest,
     PlacetopayPaymentsResponse as PlacetopayPSyncResponse, PlacetopayPaymentsResponse,
-    PlacetopayPaymentsResponse as PlacetopayCaptureResponse, PlacetopayPsyncRequest,
+    PlacetopayPaymentsResponse as PlacetopayCaptureResponse,
+    PlacetopayPaymentsResponse as PlacetopayVoidResponse, PlacetopayPsyncRequest,
     PlacetopayRefundRequest, PlacetopayRefundResponse as PlacetopayRSyncResponse,
     PlacetopayRefundResponse, PlacetopayRsyncRequest, PlacetopayVoidPcResponse,
-    PlacetopayVoidResponse,
 };
 
 use super::macros;

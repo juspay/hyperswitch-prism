@@ -704,7 +704,14 @@ domain_types::impl_flow_status_mapping! {
         request: PaymentsSyncData,
         response: FirePaymentAttemptsResponse,
         source: |_, _, response, _| {
-            Ok(select_payment_attempt(response)
+            let attempts = response
+                .pis_payment_request_payments
+                .iter()
+                .filter(|attempt| {
+                    !attempt.transaction_type.as_deref().is_some_and(is_fire_refund_transaction_type)
+                })
+                .collect();
+            Ok(select_payment_attempt(attempts)
                 .map_or(FirePaymentStatus::Pending, |attempt| attempt.status.clone()))
         },
     },
@@ -720,7 +727,19 @@ impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
     ) -> Result<Self, Self::Error> {
         let response_error =
             || crate::utils::response_handling_fail_for_connector(item.http_code, "fire");
-        let selected = select_payment_attempt(&item.response);
+        // The list also carries refund entries for this payment request;
+        // only payment attempts decide the payment status.
+        let attempts: Vec<FirePaymentAttempt> = item
+            .response
+            .pis_payment_request_payments
+            .into_iter()
+            .filter(|attempt| {
+                !attempt
+                    .transaction_type
+                    .as_deref()
+                    .is_some_and(is_fire_refund_transaction_type)
+            })
+            .collect();
 
         let http_code = item.http_code;
         let mut router_data = item.router_data;
@@ -732,105 +751,99 @@ impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
             .as_ref()
             .map(|data| data.peek().clone());
 
-        let (status, raw_connector_status, settlement_status, response) = match selected {
-            Some(selected) => {
-                // Integrity: `orderDetails.orderId` must echo the merchant transaction
-                // id, and currency and `amountBeforeCharges` must match the original
-                // payment. `paymentRequestCode` is only the lookup key and
-                // `paymentUuid` can change between attempts, so neither is compared.
-                if selected.order_details.order_id
-                    != router_data
-                        .resource_common_data
-                        .connector_request_reference_id
-                {
-                    return Err(fire_integrity_error(
-                        http_code,
-                        "orderId",
-                        Some(selected.payment_uuid.clone()),
-                    ));
-                }
-                let currency =
-                    Currency::from_str(&selected.currency.code).change_context(response_error())?;
-                if currency != router_data.request.money.currency() {
-                    return Err(fire_integrity_error(
-                        http_code,
-                        "currency",
-                        Some(selected.payment_uuid.clone()),
-                    ));
-                }
-                if selected.amount_before_charges != router_data.request.money.amount() {
-                    return Err(fire_integrity_error(
-                        http_code,
-                        "amountBeforeCharges",
-                        Some(selected.payment_uuid.clone()),
-                    ));
-                }
+        let (status, raw_connector_status, settlement_status, response) = if attempts.is_empty() {
+            // No payment attempt yet: the payer has not completed the bank
+            // journey, so the payment stays pending.
+            (
+                AttemptStatus::Pending,
+                Some(RawConnectorStatus {
+                    code: Some(FIRE_PAYMENT_NOT_ATTEMPTED.to_string()),
+                    message: None,
+                    reason: None,
+                }),
+                SettlementStatus::Unspecified,
+                Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: router_data.request.connector_transaction_id.clone(),
+                    redirection_data: None,
+                    connector_metadata,
+                    mandate_reference: None,
+                    network_txn_id: None,
+                    network_txn_link_id: None,
+                    connector_response_reference_id: None,
+                    incremental_authorization_allowed: None,
+                    splits: None,
+                    status_code: http_code,
+                    payment_account_reference: None,
+                }),
+            )
+        } else {
+            let selected = select_payment_attempt(attempts).ok_or_else(response_error)?;
+            // Integrity: `orderDetails.orderId` must echo the merchant transaction
+            // id, and currency and `amountBeforeCharges` must match the original
+            // payment. `paymentRequestCode` is only the lookup key and
+            // `paymentUuid` can change between attempts, so neither is compared.
+            if selected.order_details.order_id
+                != router_data
+                    .resource_common_data
+                    .connector_request_reference_id
+            {
+                return Err(fire_integrity_error(
+                    http_code,
+                    "orderId",
+                    Some(selected.payment_uuid.clone()),
+                ));
+            }
+            let currency =
+                Currency::from_str(&selected.currency.code).change_context(response_error())?;
+            if currency != router_data.request.money.currency() {
+                return Err(fire_integrity_error(
+                    http_code,
+                    "currency",
+                    Some(selected.payment_uuid.clone()),
+                ));
+            }
+            if selected.amount_before_charges != router_data.request.money.amount() {
+                return Err(fire_integrity_error(
+                    http_code,
+                    "amountBeforeCharges",
+                    Some(selected.payment_uuid.clone()),
+                ));
+            }
 
-                let raw_connector_status = Some(fire_raw_connector_status(&selected.status));
-                let status = selected.status.attempt_status();
-                let settlement_status = fire_settlement_status(&selected.status);
-                let response = if domain_types::utils::is_payment_failure(status) {
-                    Err(ErrorResponse {
-                        code: FIRE_PAYMENT_NOT_AUTHORISED.to_string(),
-                        message: NO_ERROR_MESSAGE.to_string(),
-                        status_code: http_code,
-                        attempt_status: Some(FlowStatus::Payment(status)),
-                        connector_transaction_id: Some(selected.payment_uuid.clone()),
-                        ..Default::default()
-                    })
-                } else {
-                    router_data.request.integrity_object = Some(PaymentSynIntegrityObject {
-                        amount: selected.amount_before_charges,
-                        currency,
-                    });
-                    Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: ResponseId::ConnectorTransactionId(
-                            selected.payment_uuid.clone(),
-                        ),
-                        redirection_data: None,
-                        connector_metadata,
-                        mandate_reference: None,
-                        network_txn_id: None,
-                        network_txn_link_id: None,
-                        // FIRE echoes the merchant transaction id in
-                        // `orderDetails.orderId` (already integrity-checked above).
-                        connector_response_reference_id: Some(
-                            selected.order_details.order_id.clone(),
-                        ),
-                        incremental_authorization_allowed: None,
-                        splits: None,
-                        status_code: http_code,
-                        payment_account_reference: None,
-                    })
-                };
-                (status, raw_connector_status, settlement_status, response)
-            }
-            None => {
-                // No payment attempt yet: the payer has not completed the bank
-                // journey, so the payment stays pending.
-                (
-                    AttemptStatus::Pending,
-                    Some(RawConnectorStatus {
-                        code: Some(FIRE_PAYMENT_NOT_ATTEMPTED.to_string()),
-                        message: None,
-                        reason: None,
-                    }),
-                    SettlementStatus::Unspecified,
-                    Ok(PaymentsResponseData::TransactionResponse {
-                        resource_id: router_data.request.connector_transaction_id.clone(),
-                        redirection_data: None,
-                        connector_metadata,
-                        mandate_reference: None,
-                        network_txn_id: None,
-                        network_txn_link_id: None,
-                        connector_response_reference_id: None,
-                        incremental_authorization_allowed: None,
-                        splits: None,
-                        status_code: http_code,
-                        payment_account_reference: None,
-                    }),
-                )
-            }
+            let raw_connector_status = Some(fire_raw_connector_status(&selected.status));
+            let status = selected.status.attempt_status();
+            let settlement_status = fire_settlement_status(&selected.status);
+            let response = if domain_types::utils::is_payment_failure(status) {
+                Err(ErrorResponse {
+                    code: FIRE_PAYMENT_NOT_AUTHORISED.to_string(),
+                    message: NO_ERROR_MESSAGE.to_string(),
+                    status_code: http_code,
+                    attempt_status: Some(FlowStatus::Payment(status)),
+                    connector_transaction_id: Some(selected.payment_uuid),
+                    ..Default::default()
+                })
+            } else {
+                router_data.request.integrity_object = Some(PaymentSynIntegrityObject {
+                    amount: selected.amount_before_charges,
+                    currency,
+                });
+                Ok(PaymentsResponseData::TransactionResponse {
+                    resource_id: ResponseId::ConnectorTransactionId(selected.payment_uuid),
+                    redirection_data: None,
+                    connector_metadata,
+                    mandate_reference: None,
+                    network_txn_id: None,
+                    network_txn_link_id: None,
+                    // FIRE echoes the merchant transaction id in
+                    // `orderDetails.orderId` (already integrity-checked above).
+                    connector_response_reference_id: Some(selected.order_details.order_id),
+                    incremental_authorization_allowed: None,
+                    splits: None,
+                    status_code: http_code,
+                    payment_account_reference: None,
+                })
+            };
+            (status, raw_connector_status, settlement_status, response)
         };
 
         Ok(Self {
@@ -877,22 +890,14 @@ fn fire_integrity_error(
     })
 }
 
-fn select_payment_attempt(response: &FirePaymentAttemptsResponse) -> Option<&FirePaymentAttempt> {
-    let mut attempts: Vec<_> = response
-        .pis_payment_request_payments
-        .iter()
-        .filter(|attempt| {
-            !attempt
-                .transaction_type
-                .as_deref()
-                .is_some_and(is_fire_refund_transaction_type)
-        })
-        .collect();
+fn select_payment_attempt<T: std::borrow::Borrow<FirePaymentAttempt>>(
+    mut attempts: Vec<T>,
+) -> Option<T> {
     if attempts
         .iter()
-        .any(|attempt| attempt.status.is_successful())
+        .any(|attempt| attempt.borrow().status.is_successful())
     {
-        attempts.retain(|attempt| attempt.status.is_successful());
+        attempts.retain(|attempt| attempt.borrow().status.is_successful());
     }
     if attempts.len() == 1 {
         return attempts.pop();
@@ -906,8 +911,8 @@ fn select_payment_attempt(response: &FirePaymentAttemptsResponse) -> Option<&Fir
     let timestamps = attempts
         .iter()
         .map(|attempt| {
-            parse_timestamp(attempt.last_updated.as_deref())
-                .or_else(|| parse_timestamp(attempt.date_created.as_deref()))
+            parse_timestamp(attempt.borrow().last_updated.as_deref())
+                .or_else(|| parse_timestamp(attempt.borrow().date_created.as_deref()))
         })
         .collect::<Option<Vec<_>>>();
 
@@ -916,7 +921,9 @@ fn select_payment_attempt(response: &FirePaymentAttemptsResponse) -> Option<&Fir
             let mut timestamped_attempts = timestamps
                 .into_iter()
                 .zip(attempts)
-                .map(|(timestamp, attempt)| (attempt.status.is_successful(), timestamp, attempt))
+                .map(|(timestamp, attempt)| {
+                    (attempt.borrow().status.is_successful(), timestamp, attempt)
+                })
                 .collect::<Vec<_>>();
             timestamped_attempts
                 .sort_by_key(|(is_authorised, timestamp, _)| (*is_authorised, *timestamp));

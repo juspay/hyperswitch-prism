@@ -707,9 +707,7 @@ impl<F> TryFrom<ResponseRouterData<NovalnetCaptureResponse, Self>>
                     // spec: ## Status Mappings — a SUCCESS envelope can still carry a failed
                     // capture. A rejected capture leaves the authorization intact, so it is
                     // CaptureFailed, not a failed payment.
-                    NovalnetTransactionStatus::Failure
-                    | NovalnetTransactionStatus::Error
-                    | NovalnetTransactionStatus::Deactivated => {
+                    NovalnetTransactionStatus::Failure | NovalnetTransactionStatus::Error => {
                         return Ok(Self {
                             resource_common_data: PaymentFlowData {
                                 status: common_enums::AttemptStatus::CaptureFailed,
@@ -730,12 +728,13 @@ impl<F> TryFrom<ResponseRouterData<NovalnetCaptureResponse, Self>>
                     }
                     // spec: ## Status Mappings (CONFIRMED / SUCCESS -> Charged, ON_HOLD ->
                     // Authorized, PENDING -> Pending, PROGRESS -> AuthenticationPending,
-                    // unknown -> current status retained)
+                    // DEACTIVATED -> Voided, unknown -> current status retained)
                     NovalnetTransactionStatus::Confirmed
                     | NovalnetTransactionStatus::Success
                     | NovalnetTransactionStatus::OnHold
                     | NovalnetTransactionStatus::Pending
                     | NovalnetTransactionStatus::Progress
+                    | NovalnetTransactionStatus::Deactivated
                     | NovalnetTransactionStatus::Unknown => get_novalnet_attempt_status(
                         transaction_status,
                         item.router_data.resource_common_data.status,
@@ -1435,8 +1434,6 @@ pub struct NovalnetIncrementalAuthResponse {
     pub transaction: Option<NovalnetIncrementalAuthTransactionData>,
 }
 
-// The increment has its own authorization outcome. Even a rejected increment
-// leaves the original payment attempt available at its existing amount.
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Novalnet<T>,

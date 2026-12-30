@@ -480,6 +480,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Mollie<T>,
+    flow: Authorize,
+    source: MolliePaymentStatus,
+    mapping: |_status| {
+        MolliePaymentStatus::Authorized => success(Authorized),
+        MolliePaymentStatus::Failed | MolliePaymentStatus::Expired => failure(Failure),
+        MolliePaymentStatus::Open => non_terminal(AuthenticationPending),
+        MolliePaymentStatus::Pending => non_terminal(Pending),
+        MolliePaymentStatus::Paid => success(Charged),
+        MolliePaymentStatus::Canceled => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: MolliePaymentsResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
@@ -749,23 +769,6 @@ impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
     ) -> Result<Self, Self::Error> {
         // Map status from Mollie response - NEVER HARDCODE
         let status = item.response.status.to_attempt_status();
-        if status == common_enums::AttemptStatus::Voided {
-            let status = common_enums::AttemptStatus::CaptureFailed;
-            return Ok(Self {
-                response: Err(domain_types::router_data::ErrorResponse {
-                    message: "Mollie returned a canceled payment for capture".to_string(),
-                    status_code: item.http_code,
-                    attempt_status: Some(domain_types::router_data::FlowStatus::Payment(status)),
-                    connector_transaction_id: Some(item.response.id),
-                    ..Default::default()
-                }),
-                resource_common_data: PaymentFlowData {
-                    status,
-                    ..item.router_data.resource_common_data
-                },
-                ..item.router_data
-            });
-        }
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
@@ -942,24 +945,4 @@ impl TryFrom<ResponseRouterData<MollieClientAuthResponse, Self>>
             ..item.router_data
         })
     }
-}
-
-domain_types::impl_flow_status_mapping! {
-    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
-    connector: Mollie<T>,
-    flow: Authorize,
-    source: MolliePaymentStatus,
-    mapping: |_status| {
-        MolliePaymentStatus::Authorized => success(Authorized),
-        MolliePaymentStatus::Failed | MolliePaymentStatus::Expired => failure(Failure),
-        MolliePaymentStatus::Open => non_terminal(AuthenticationPending),
-        MolliePaymentStatus::Pending => non_terminal(Pending),
-        MolliePaymentStatus::Paid => success(Charged),
-        MolliePaymentStatus::Canceled => non_terminal(Voided),
-    },
-    runtime: {
-        request: PaymentsAuthorizeData<T>,
-        response: MolliePaymentsResponse,
-        source: |_common, _request, response, _http_status_code| Ok(response.status.clone()),
-    },
 }

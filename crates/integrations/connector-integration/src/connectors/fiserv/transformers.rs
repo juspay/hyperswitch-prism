@@ -583,26 +583,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
 // Response handling TryFrom implementations for macro framework
 
-domain_types::impl_flow_status_mapping! {
-    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
-    connector: crate::connectors::fiserv::Fiserv<T>,
-    flow: Authorize,
-    source: FiservPaymentStatus,
-    mapping: |_status| {
-        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => success(Charged),
-        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
-        FiservPaymentStatus::Processing => non_terminal(Authorizing),
-        FiservPaymentStatus::Voided => non_terminal(Voided),
-        FiservPaymentStatus::Authorized => success(Authorized),
-        FiservPaymentStatus::Created => non_terminal(AuthenticationPending),
-    },
-    runtime: {
-        request: PaymentsAuthorizeData<T>,
-        response: FiservPaymentsResponse,
-        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
-    },
-}
-
 // Standard payment response handling for Authorize flow
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<FiservPaymentsResponse, Self>>
@@ -695,10 +675,7 @@ impl<F> TryFrom<ResponseRouterData<FiservCaptureResponse, Self>>
         } = item;
 
         let gateway_resp = &response.gateway_response;
-        let status = match enums::AttemptStatus::from(gateway_resp.transaction_state.clone()) {
-            enums::AttemptStatus::Voided => enums::AttemptStatus::CaptureFailed,
-            status => status,
-        };
+        let status = enums::AttemptStatus::from(gateway_resp.transaction_state.clone());
 
         // Update the status in router_data
         let mut router_data_out = router_data;
@@ -730,10 +707,7 @@ impl<F> TryFrom<ResponseRouterData<FiservCaptureResponse, Self>>
             payment_account_reference: None,
         };
 
-        if matches!(
-            status,
-            enums::AttemptStatus::Failure | enums::AttemptStatus::CaptureFailed
-        ) {
+        if status == enums::AttemptStatus::Failure || status == enums::AttemptStatus::Voided {
             router_data_out.response = Err(ErrorResponse {
                 code: gateway_resp
                     .transaction_processing_details
@@ -955,4 +929,24 @@ mod wallet_proxy_tests {
             .expect("build transformation");
         assert!(transformation.is_none());
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    flow: Authorize,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => success(Charged),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Processing => non_terminal(Authorizing),
+        FiservPaymentStatus::Voided => non_terminal(Voided),
+        FiservPaymentStatus::Authorized => success(Authorized),
+        FiservPaymentStatus::Created => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: FiservPaymentsResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
 }

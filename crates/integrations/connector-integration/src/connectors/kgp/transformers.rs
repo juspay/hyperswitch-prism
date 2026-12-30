@@ -779,24 +779,15 @@ impl TryFrom<ResponseRouterData<KgpCaptureResponse, Self>>
             http_code,
         } = item;
 
-        let status = match map_charge_status(
+        let status = map_charge_status(
             response.status,
             response.authorized.unwrap_or(false),
             response.paid.unwrap_or(false),
             false,
-        ) {
-            AttemptStatus::Voided => AttemptStatus::CaptureFailed,
-            status => status,
-        };
+        );
 
-        let payment_response = if matches!(
-            status,
-            AttemptStatus::Failure | AttemptStatus::CaptureFailed
-        ) {
-            Err(ErrorResponse {
-                attempt_status: Some(FlowStatus::Payment(status)),
-                ..charge_failure_error(&response, http_code)
-            })
+        let payment_response = if status == AttemptStatus::Failure {
+            Err(charge_failure_error(&response, http_code))
         } else {
             Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),

@@ -335,29 +335,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-domain_types::impl_flow_status_mapping! {
-    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
-    connector: Givepayments<T>,
-    flow: Authorize,
-    source: GivepaymentsPaymentProcessingState,
-    mapping: |_status| {
-        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
-        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
-        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
-        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
-        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
-        GivepaymentsPaymentProcessingState::Captured => success(Charged),
-        GivepaymentsPaymentProcessingState::Settled => success(Charged),
-    },
-    runtime: {
-        request: PaymentsAuthorizeData<T>,
-        response: GivepaymentsPaymentResponseData,
-        source: |_resource_common_data, _request, response, _http_status_code| {
-            Ok(response.processing_state.clone())
-        },
-    },
-}
-
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<GivepaymentsPaymentResponseData, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
@@ -497,29 +474,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-domain_types::impl_flow_status_mapping! {
-    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
-    connector: Givepayments<T>,
-    flow: RepeatPayment,
-    source: GivepaymentsPaymentProcessingState,
-    mapping: |_status| {
-        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
-        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
-        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
-        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
-        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
-        GivepaymentsPaymentProcessingState::Captured => success(Charged),
-        GivepaymentsPaymentProcessingState::Settled => success(Charged),
-    },
-    runtime: {
-        request: RepeatPaymentData<T>,
-        response: GivepaymentsPaymentResponseData,
-        source: |_resource_common_data, _request, response, _http_status_code| {
-            Ok(response.processing_state.clone())
-        },
-    },
-}
-
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<GivepaymentsPaymentResponseData, Self>>
     for RouterDataV2<F, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
@@ -528,7 +482,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     fn try_from(
         item: ResponseRouterData<GivepaymentsPaymentResponseData, Self>,
     ) -> Result<Self, Self::Error> {
-        let status = item.router_data.resource_common_data.status;
+        let status = item.response.processing_state.clone().into();
 
         if is_payment_failure(status) {
             let error_response = ErrorResponse {
@@ -578,4 +532,50 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             })
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    flow: Authorize,
+    source: GivepaymentsPaymentProcessingState,
+    mapping: |_status| {
+        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
+        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
+        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
+        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Captured => success(Charged),
+        GivepaymentsPaymentProcessingState::Settled => success(Charged),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: GivepaymentsPaymentResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    flow: RepeatPayment,
+    source: GivepaymentsPaymentProcessingState,
+    mapping: |_status| {
+        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
+        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
+        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
+        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Captured => success(Charged),
+        GivepaymentsPaymentProcessingState::Settled => success(Charged),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: GivepaymentsPaymentResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
 }

@@ -15,23 +15,6 @@ impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
         // Map status from Mollie response - NEVER HARDCODE
         // Status "canceled" maps to AttemptStatus::Voided
         let status = item.response.status.to_attempt_status();
-        if status == common_enums::AttemptStatus::Charged {
-            let status = common_enums::AttemptStatus::VoidFailed;
-            return Ok(Self {
-                response: Err(domain_types::router_data::ErrorResponse {
-                    message: "Mollie returned a paid payment for void".to_string(),
-                    status_code: item.http_code,
-                    attempt_status: Some(domain_types::router_data::FlowStatus::Payment(status)),
-                    connector_transaction_id: Some(item.response.id),
-                    ..Default::default()
-                }),
-                resource_common_data: PaymentFlowData {
-                    status,
-                    ..item.router_data.resource_common_data
-                },
-                ..item.router_data
-            });
-        }
 
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {

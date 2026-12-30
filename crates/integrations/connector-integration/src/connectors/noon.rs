@@ -44,8 +44,8 @@ const ORDER_NOT_FOUND_RESULT_CODE: &str = "19001";
 use transformers::{
     self as noon, NoonAuthType, NoonErrorResponse, NoonPaymentsActionRequest,
     NoonPaymentsActionRequest as NoonPaymentsRefundActionRequest, NoonPaymentsCancelRequest,
-    NoonPaymentsCaptureResponse, NoonPaymentsRequest, NoonPaymentsResponse,
-    NoonPaymentsResponse as NoonPaymentsSyncResponse, NoonRepeatPaymentRequest,
+    NoonPaymentsRequest, NoonPaymentsResponse, NoonPaymentsResponse as NoonPaymentsSyncResponse,
+    NoonPaymentsResponse as NoonPaymentsCaptureResponse, NoonRepeatPaymentRequest,
     NoonRepeatPaymentResponse, NoonRevokeMandateRequest, NoonRevokeMandateResponse,
     NoonVoidResponse, RefundResponse, RefundSyncResponse, SetupMandateRequest,
     SetupMandateResponse,

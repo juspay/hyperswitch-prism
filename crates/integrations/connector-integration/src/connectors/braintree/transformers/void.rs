@@ -87,20 +87,13 @@ impl<F> TryFrom<ResponseRouterData<BraintreeCancelResponse, Self>>
             }),
             BraintreeCancelResponse::CancelResponse(void_response) => {
                 let void_data = void_response.data.reverse_transaction.reversal;
-                let original_status = enums::AttemptStatus::from(void_data.status.clone());
-                let status = if original_status == enums::AttemptStatus::Charged {
-                    enums::AttemptStatus::VoidFailed
-                } else {
-                    original_status
-                };
+                let status = enums::AttemptStatus::from(void_data.status.clone());
                 let response = if domain_types::utils::is_payment_failure(status) {
-                    let mut error =
-                        create_failure_error_response(void_data.status, None, item.http_code);
-                    if status != original_status {
-                        error.attempt_status =
-                            Some(domain_types::router_data::FlowStatus::Payment(status));
-                    }
-                    Err(error)
+                    Err(create_failure_error_response(
+                        void_data.status,
+                        None,
+                        item.http_code,
+                    ))
                 } else {
                     Ok(PaymentsResponseData::TransactionResponse {
                         resource_id: ResponseId::NoResponseId,

@@ -508,11 +508,8 @@ impl TryFrom<ResponseRouterData<HipayCaptureResponse, Self>>
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(item: ResponseRouterData<HipayCaptureResponse, Self>) -> Result<Self, Self::Error> {
-        let mapped_status = AttemptStatus::from(item.response.status.clone());
-        let status = match mapped_status {
-            AttemptStatus::Voided => AttemptStatus::CaptureFailed,
-            status => status,
-        };
+        // Convert HipayPaymentStatus enum directly to AttemptStatus using From trait
+        let status = AttemptStatus::from(item.response.status.clone());
 
         // Check if status indicates failure
         let response = if status == AttemptStatus::Failure || status == AttemptStatus::CaptureFailed
@@ -522,8 +519,7 @@ impl TryFrom<ResponseRouterData<HipayCaptureResponse, Self>>
                 message: item.response.message.clone(),
                 reason: Some(item.response.message.clone()),
                 status_code: item.http_code,
-                attempt_status: (mapped_status == AttemptStatus::Voided)
-                    .then_some(domain_types::router_data::FlowStatus::Payment(status)),
+                attempt_status: None,
                 connector_transaction_id: Some(item.response.transaction_reference.clone()),
                 network_decline_code: None,
                 network_advice_code: None,
