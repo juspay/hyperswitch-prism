@@ -50,46 +50,46 @@ macro_rules! __flow_mapping_outcome {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __validate_flow_mapping_outcomes {
-    ($connector:ty, CreateOrder, $($mapping:tt)*) => {
+    ($connector_id:expr, CreateOrder, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, PreAuthenticate, $($mapping:tt)*) => {
+    ($connector_id:expr, PreAuthenticate, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, Authenticate, $($mapping:tt)*) => {
+    ($connector_id:expr, Authenticate, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, PostAuthenticate, $($mapping:tt)*) => {
+    ($connector_id:expr, PostAuthenticate, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, Authorize, $($mapping:tt)*) => {
+    ($connector_id:expr, Authorize, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, SetupMandate, $($mapping:tt)*) => {
+    ($connector_id:expr, SetupMandate, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@allow_without_success $($mapping)*);
     };
-    ($connector:ty, IncrementalAuthorization, $($mapping:tt)*) => {
+    ($connector_id:expr, IncrementalAuthorization, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@require_success_or_no_attempt_status_update $($mapping)*);
     };
-    ($connector:ty, VoidPC, $($mapping:tt)*) => {
+    ($connector_id:expr, VoidPC, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@require_success_or_no_attempt_status_update $($mapping)*);
     };
-    ($connector:ty, Capture, $($mapping:tt)*) => {
+    ($connector_id:expr, Capture, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(
-            @require_success_or_async_ack $connector, $($mapping)*
+            @require_success_or_async_ack $connector_id, $($mapping)*
         );
     };
-    ($connector:ty, Void, $($mapping:tt)*) => {
+    ($connector_id:expr, Void, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(
-            @require_success_or_async_ack $connector, $($mapping)*
+            @require_success_or_async_ack $connector_id, $($mapping)*
         );
     };
-    ($connector:ty, Refund, $($mapping:tt)*) => {
+    ($connector_id:expr, Refund, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(
-            @require_success_or_async_ack $connector, $($mapping)*
+            @require_success_or_async_ack $connector_id, $($mapping)*
         );
     };
-    ($connector:ty, $flow:ident, $($mapping:tt)*) => {
+    ($connector_id:expr, $flow:ident, $($mapping:tt)*) => {
         $crate::__validate_flow_mapping_outcomes!(@require_success $($mapping)*);
     };
     (@allow_without_success $($mapping:tt)*) => {
@@ -138,7 +138,7 @@ macro_rules! __validate_flow_mapping_outcomes {
             assert!(NO_ATTEMPT_STATUS_UPDATE_COUNT == 0, "no_attempt_status_update is not allowed for this flow");
         };
     };
-    (@require_success_or_async_ack $connector:ty, $($mapping:tt)*) => {
+    (@require_success_or_async_ack $connector_id:expr, $($mapping:tt)*) => {
         const _: () = {
             const SUCCESS_COUNT: usize = $crate::__flow_mapping_outcome_count!(success; $($mapping)*);
             const FAILURE_COUNT: usize = $crate::__flow_mapping_outcome_count!(failure; $($mapping)*);
@@ -152,11 +152,8 @@ macro_rules! __validate_flow_mapping_outcomes {
             );
             assert!(
                 SUCCESS_COUNT > 0
-                    || $crate::flow_status::const_contains_connector_type(
-                        $crate::flow_status::ASYNC_ACK_STATUS_MAPPING_CONNECTORS,
-                        stringify!($connector),
-                    ),
-                "success mapping is mandatory for terminal flows unless the connector is listed in ASYNC_ACK_STATUS_MAPPING_CONNECTORS"
+                    || $crate::flow_status::allows_async_ack($connector_id),
+                "success mapping is mandatory for terminal flows unless the connector acknowledges asynchronously"
             );
             assert!(NO_ATTEMPT_STATUS_UPDATE_COUNT == 0, "no_attempt_status_update is not allowed for this flow");
         };
@@ -179,6 +176,7 @@ macro_rules! impl_flow_status_mapping {
     (
         $(generics: [$($generic:tt)*],)?
         connector: $connector:ty,
+        connector_id: $connector_id:expr,
         flow: $flow:ident,
         source: $source:ty,
         context: $context:ty,
@@ -193,7 +191,7 @@ macro_rules! impl_flow_status_mapping {
         } $(,)?
     ) => {
         $crate::__validate_flow_mapping_outcomes!(
-            $connector, $flow, $( $outcome($($target)?) ),*
+            $connector_id, $flow, $( $outcome($($target)?) ),*
         );
 
         // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
@@ -206,6 +204,8 @@ macro_rules! impl_flow_status_mapping {
                 $crate::flow_status::ConnectorRuntimeStatusMapping<$flow, $request, $response>
                 for $connector
             {
+                const CONNECTOR_ID: $crate::connector_types::ConnectorVariant = $connector_id;
+
                 fn map_runtime_status<CommonData>(
                     common_data: &CommonData,
                     request: &$request,
@@ -253,6 +253,7 @@ macro_rules! impl_flow_status_mapping {
     (
         $(generics: [$($generic:tt)*],)?
         connector: $connector:ty,
+        connector_id: $connector_id:expr,
         flow: $flow:ident,
         source: $source:ty,
         mapping: |$source_value:ident| {
@@ -265,7 +266,7 @@ macro_rules! impl_flow_status_mapping {
         } $(,)?
     ) => {
         $crate::__validate_flow_mapping_outcomes!(
-            $connector, $flow, $( $outcome($($target)?) ),*
+            $connector_id, $flow, $( $outcome($($target)?) ),*
         );
 
         // Todo: remove DeclaredFlowStatusMapping once every applicable connector flow uses the framework
@@ -278,6 +279,8 @@ macro_rules! impl_flow_status_mapping {
                 $crate::flow_status::ConnectorRuntimeStatusMapping<$flow, $request, $response>
                 for $connector
             {
+                const CONNECTOR_ID: $crate::connector_types::ConnectorVariant = $connector_id;
+
                 fn map_runtime_status<CommonData>(
                     common_data: &CommonData,
                     request: &$request,

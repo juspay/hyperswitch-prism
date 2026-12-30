@@ -125,12 +125,6 @@ impl<Connector, Flow, Request, Response>
     pub(crate) const fn new(connector_name: &'static str) -> Self {
         Self(PhantomData, connector_name)
     }
-
-    pub(crate) fn is_live_status_transformer(&self) -> bool {
-        domain_types::flow_status::is_live_status_transformer_connector(std::any::type_name::<
-            Connector,
-        >())
-    }
 }
 // Todo: removed once every applicable connector flow uses the framework
 pub(crate) trait SelectFlowStatusBridge {
@@ -218,6 +212,9 @@ where
         mut response: types::ResponseRouterData<RawResponse, Input>,
         status_code: u16,
     ) -> CustomResult<RouterDataV2<Flow, CommonData, Request, Response>, ConnectorError> {
+        let is_live = domain_types::flow_status::is_live_status_transformer_connector(
+            &Connector::CONNECTOR_ID,
+        );
         let mapped_status = Connector::map_runtime_status(
             &response
                 .router_data
@@ -231,7 +228,7 @@ where
             &mapped_status,
             Ok(domain_types::flow_status::ConnectorFlowStatus::Failure(_))
         );
-        if !self.is_live_status_transformer() {
+        if !is_live {
             let status = match mapped_status {
                 Ok(ref status) => status,
                 Err(error) => return Err(error_stack::Report::new(error)),
@@ -260,7 +257,7 @@ where
         }
 
         // temporary code block
-        if self.is_live_status_transformer() {
+        if is_live {
             match mapped_status {
                 Ok(status) => {
                     if let Some(framework_status) = status.into_status() {

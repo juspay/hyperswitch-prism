@@ -7,26 +7,7 @@ use common_enums::{AttemptStatus, DisputeStatus, PayoutStatus, RefundStatus};
 use common_utils::types::MinorUnit;
 
 use crate::connector_flow;
-use crate::connector_types::ConnectorEnum;
-
-/// Connectors whose modification endpoints acknowledge async processing and
-/// report the terminal outcome via webhook or sync.
-pub const ASYNC_ACK_STATUS_MAPPING_CONNECTORS: &[ConnectorEnum] = &[
-    // Capture and Void acknowledge processing; terminal outcomes arrive via webhooks.
-    ConnectorEnum::Adyen,
-    // Refund creation returns an identifier and Pending; the terminal outcome arrives via webhook.
-    ConnectorEnum::Volt,
-    // Refund creation returns an identifier and Pending; RSync or a webhook provides the outcome.
-    ConnectorEnum::Truelayer,
-    // Authorize and Refund return asynchronous acknowledgements; webhooks provide final outcomes.
-    ConnectorEnum::Trustly,
-    // Refund reports whether the request was accepted; RSync provides the terminal outcome.
-    ConnectorEnum::Easebuzz,
-    // Capture acknowledges an asynchronous transfer; PSync provides the terminal outcome.
-    ConnectorEnum::Finix,
-    // Capture and Refund return operation acknowledgements; sync flows provide final outcomes.
-    ConnectorEnum::Nexixpay,
-];
+use crate::connector_types::{ConnectorEnum, ConnectorVariant, SurchargeConnectorEnum};
 
 pub trait FlowSpec {
     const NAME: &'static str;
@@ -81,130 +62,45 @@ impl<Flow: FlowSpec> ConnectorFlowStatus<Flow> {
     }
 }
 
-/// Connectors whose framework status is cross-checked against the
-/// transformer-derived status (shadow mode) instead of replacing it.
-///
-/// Entries are the **type-name suffix** of the connector struct, matched
-/// against the trailing segment of `std::any::type_name::<Connector>()`
-/// (e.g. `...::connectors::tsys_transit::TsysTransit<...>`). Keying on the
-/// type rather than a display name makes rename drift impossible: if the
-/// struct is renamed the entry stops matching loudly instead of silently
-/// skipping shadow mode.
-pub const LIVE_STATUS_TRANSFORMER_CONNECTORS: &[&str] = &[
-    "Authorizedotnet",
-    "Cybersource",
-    "Fiservcommercehub",
-    "InterPayments",
-    "TsysTransit",
-    "Paypal",
-    "Stripe",
-    "Checkout",
-    "Ilixium",
-    "Citigate",
-    "TwocTwopPaco",
-    "Tamara",
-];
-
-/// `connector_type_name` is `std::any::type_name::<Connector>()` from the
-/// bridge probe, e.g. `connector_integration::connectors::adyen::Adyen<
-/// connector_integration::type_mem...::DefaultPCIHolder>`.
-pub fn is_live_status_transformer_connector(connector_type_name: &str) -> bool {
-    // Strip generic parameters first — they contain `::` themselves
-    // (`Adyen<foo::Bar>`) — then take the last path segment.
-    let path = connector_type_name
-        .split('<')
-        .next()
-        .unwrap_or(connector_type_name);
-    let base = path.rsplit("::").next().unwrap_or(path);
-    LIVE_STATUS_TRANSFORMER_CONNECTORS.contains(&base)
+/// Returns whether this connector keeps transformer status during the rollout.
+pub fn is_live_status_transformer_connector(connector: &ConnectorVariant) -> bool {
+    matches!(
+        connector,
+        ConnectorVariant::Payment(ConnectorEnum::Authorizedotnet)
+            | ConnectorVariant::Payment(ConnectorEnum::Cybersource)
+            | ConnectorVariant::Payment(ConnectorEnum::Fiservcommercehub)
+            | ConnectorVariant::Surcharge(SurchargeConnectorEnum::Interpayments)
+            | ConnectorVariant::Payment(ConnectorEnum::TsysTransit)
+            | ConnectorVariant::Payment(ConnectorEnum::Paypal)
+            | ConnectorVariant::Payment(ConnectorEnum::Stripe)
+            | ConnectorVariant::Payment(ConnectorEnum::Checkout)
+            | ConnectorVariant::Payment(ConnectorEnum::Ilixium)
+            | ConnectorVariant::Payment(ConnectorEnum::Citigate)
+            | ConnectorVariant::Payment(ConnectorEnum::TwocTwopPaco)
+            | ConnectorVariant::Payment(ConnectorEnum::Tamara)
+    )
 }
 
-pub const fn const_contains_str(slice: &[&str], target: &str) -> bool {
-    let mut i = 0;
-    while i < slice.len() {
-        if str_eq(slice[i], target) {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-pub const fn const_contains_connector_type(slice: &[ConnectorEnum], connector_type: &str) -> bool {
-    let mut i = 0;
-    while i < slice.len() {
-        if let Some(expected) = async_ack_connector_type_name(slice[i]) {
-            if const_connector_type_eq(connector_type, expected) {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
-// Display uses snake_case and is not const; validation compares Rust type names.
-const fn async_ack_connector_type_name(connector: ConnectorEnum) -> Option<&'static str> {
-    match connector {
-        ConnectorEnum::Adyen => Some(stringify!(Adyen)),
-        ConnectorEnum::Volt => Some(stringify!(Volt)),
-        ConnectorEnum::Truelayer => Some(stringify!(Truelayer)),
-        ConnectorEnum::Trustly => Some(stringify!(Trustly)),
-        ConnectorEnum::Easebuzz => Some(stringify!(Easebuzz)),
-        ConnectorEnum::Finix => Some(stringify!(Finix)),
-        ConnectorEnum::Nexixpay => Some(stringify!(Nexixpay)),
-        _ => None,
-    }
-}
-
-const fn const_connector_type_eq(connector_type: &str, expected: &str) -> bool {
-    let bytes = connector_type.as_bytes();
-    let expected = expected.as_bytes();
-    let mut end = 0;
-
-    while end < bytes.len() && bytes[end] != b'<' {
-        end += 1;
-    }
-    while end > 0 && bytes[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
-
-    let mut start = end;
-    while start > 0 && bytes[start - 1] != b':' {
-        start -= 1;
-    }
-    while start < end && bytes[start].is_ascii_whitespace() {
-        start += 1;
-    }
-
-    if end - start != expected.len() {
-        return false;
-    }
-
-    let mut i = 0;
-    while i < expected.len() {
-        if bytes[start + i] != expected[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-const fn str_eq(left: &str, right: &str) -> bool {
-    let left = left.as_bytes();
-    let right = right.as_bytes();
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i < left.len() {
-        if left[i] != right[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
+/// Checks whether this connector may declare an asynchronous acknowledgment.
+#[doc(hidden)]
+pub const fn allows_async_ack(connector: ConnectorVariant) -> bool {
+    matches!(
+        connector,
+        // Capture and Void acknowledge processing; terminal outcomes arrive via webhooks.
+        ConnectorVariant::Payment(ConnectorEnum::Adyen)
+    // Refund creation returns an identifier and Pending; the terminal outcome arrives via webhook.
+            | ConnectorVariant::Payment(ConnectorEnum::Volt)
+    // Refund creation returns an identifier and Pending; RSync or a webhook provides the outcome.
+            | ConnectorVariant::Payment(ConnectorEnum::Truelayer)
+    // Authorize and Refund return asynchronous acknowledgements; webhooks provide final outcomes.
+            | ConnectorVariant::Payment(ConnectorEnum::Trustly)
+    // Refund reports whether the request was accepted; RSync provides the terminal outcome.
+            | ConnectorVariant::Payment(ConnectorEnum::Easebuzz)
+    // Capture acknowledges an asynchronous transfer; PSync provides the terminal outcome.
+            | ConnectorVariant::Payment(ConnectorEnum::Finix)
+    // Capture and Refund return operation acknowledgements; sync flows provide final outcomes.
+            | ConnectorVariant::Payment(ConnectorEnum::Nexixpay)
+    )
 }
 
 #[doc(hidden)]
@@ -1644,6 +1540,8 @@ pub mod __status_mapping {
 pub trait DeclaredFlowStatusMapping<Flow> {}
 
 pub trait ConnectorRuntimeStatusMapping<Flow: FlowSpec, Request, Response> {
+    const CONNECTOR_ID: ConnectorVariant;
+
     fn map_runtime_status<CommonData>(
         common_data: &CommonData,
         request: &Request,
