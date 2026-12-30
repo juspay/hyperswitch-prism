@@ -70,7 +70,7 @@ impl TryFrom<VoidInput<'_>> for RapidconnectRequest<GmfReversalRequest> {
             auth: &auth,
             payment_channel: None,
         })?;
-        let reference = ReferenceNumber::try_from(input.reference_id)?;
+        let reference = ReferenceNumber::from_str(input.reference_id)?;
         let metadata = RapidconnectAuthMetadata::try_from(input.feature_data)?;
         let original_message = match input.voided {
             VoidedMessage::Authorization | VoidedMessage::Sale => metadata.authorization(),

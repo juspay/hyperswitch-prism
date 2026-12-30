@@ -1,4 +1,4 @@
-use std::{fmt::Debug, ops::RangeInclusive};
+use std::{fmt::Debug, ops::RangeInclusive, str::FromStr};
 
 use common_enums::{
     AttemptStatus, CaptureMethod, CardNetwork, ClientPlatform, Currency, MitCategory,
@@ -167,7 +167,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             auth: &auth,
             payment_channel: request.payment_channel.as_ref(),
         })?;
-        let reference = ReferenceNumber::try_from(
+        let reference = ReferenceNumber::from_str(
             router_data
                 .resource_common_data
                 .connector_request_reference_id

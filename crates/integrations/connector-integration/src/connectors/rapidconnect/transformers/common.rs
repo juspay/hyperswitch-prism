@@ -267,10 +267,10 @@ pub(in crate::connectors::rapidconnect) struct ReferenceNumber(
     pub(in crate::connectors::rapidconnect) String,
 );
 
-impl TryFrom<&str> for ReferenceNumber {
-    type Error = Report<IntegrationError>;
+impl FromStr for ReferenceNumber {
+    type Err = Report<IntegrationError>;
 
-    fn try_from(reference_id: &str) -> Result<Self, Self::Error> {
+    fn from_str(reference_id: &str) -> Result<Self, Self::Err> {
         REFERENCE_ID.checked(reference_id.to_owned()).map(Self)
     }
 }

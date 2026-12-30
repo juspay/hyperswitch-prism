@@ -77,7 +77,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                     "a Completion needs the reference number of the authorization it captures",
                 ),
             })?;
-        let reference = ReferenceNumber::try_from(original_reference.as_str())?;
+        let reference = ReferenceNumber::from_str(original_reference.as_str())?;
         let metadata = RapidconnectAuthMetadata::try_from(
             router_data
                 .resource_common_data
