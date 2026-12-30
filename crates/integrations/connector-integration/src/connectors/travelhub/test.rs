@@ -764,49 +764,49 @@ mod webhook_tests {
     };
 
     const APPROVED_BODY: &str = r#"{
-      "merchantId": "99999999",
-      "orderId": "TP8_1W91203239",
-      "transactionId": "PAZLAS8UQGDN1K6",
-      "authorizationCode": "654321",
+      "merchantId": "00000000",
+      "orderId": "test-order-approved",
+      "transactionId": "TESTTXN00000001",
+      "authorizationCode": "000001",
       "result": "APPROVED",
       "amount": 10100,
       "currency": "EUR",
       "paymentMethodCode": "108",
-      "timestamp": "20220811104114",
-      "token": "TE:A:gcconnect:T:cd09f380-dd95-41cc-ac8c-44fb4ae6835d:P:108",
+      "timestamp": "20260101000000",
+      "token": "TE:A:gcconnect:T:00000000-0000-4000-8000-000000000001:P:108",
       "response3DS": {
-        "cavv": "AAABBEg0VhI0VniQEjRWAAAAAAA=",
+        "cavv": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "eci": "5",
-        "xid": "31363630323037323633",
+        "xid": "00000000000000000000",
         "exemptionOutput": { "exemptionRaised": "none", "exemptionRequest": "none" }
       },
-      "cardInfo": { "cardNumber": "************0002", "expiryDate": "1223" }
+      "cardInfo": { "cardNumber": "************0000", "expiryDate": "1230" }
     }"#;
 
     const CAPTURED_BODY: &str = r#"{
-      "merchantId": "99999999",
-      "orderId": "vq5OuWz4NYcJiC1s1nmsT",
-      "transactionId": "VRUM43KIAELYVSH",
-      "authorizationCode": "131655",
+      "merchantId": "00000000",
+      "orderId": "test-order-captured",
+      "transactionId": "TESTTXN00000002",
+      "authorizationCode": "000002",
       "result": "CAPTURED",
       "amount": 49200,
       "currency": "EUR",
       "paymentMethodCode": "108",
-      "timestamp": "20240517151322",
+      "timestamp": "20260101000100",
       "response3DS": {
-        "cavv": "AAABBEg0VhI0VniQEjRWAAAAAAA=",
+        "cavv": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "eci": "05",
         "threeDSecureVersion": "2.2.0",
-        "directoryServerTransactionId": "C63CD9AD-F47E-4FA5-BA28-79291A71E934",
-        "threeDServerTransactionId": "0d8ad1e5-1ba2-478b-b7c6-67e0e6e17148",
+        "directoryServerTransactionId": "00000000-0000-4000-8000-000000000002",
+        "threeDServerTransactionId": "00000000-0000-4000-8000-000000000003",
         "exemptionOutput": { "exemptionRaised": "none", "exemptionRequest": "none" },
         "threeDSecureData": {
-          "acsTransactionId": "ED8E162C-D239-49BB-B027-EDC3E923274E",
+          "acsTransactionId": "00000000-0000-4000-8000-000000000004",
           "method": "frictionless",
-          "utcTimestamp": "202405171312"
+          "utcTimestamp": "202601010000"
         }
       },
-      "cardInfo": { "cardNumber": "411111******1111", "expiryDate": "1026" }
+      "cardInfo": { "cardNumber": "************0000", "expiryDate": "1230" }
     }"#;
 
     fn connector() -> &'static Travelhub<DefaultPCIHolder> {
@@ -828,13 +828,13 @@ mod webhook_tests {
 
     fn confirmation_body(result: &str, amount: Option<i64>) -> String {
         let mut body = json!({
-            "merchantId": "99999999",
+            "merchantId": "00000000",
             "orderId": "order-123",
             "transactionId": "transaction-456",
             "result": result,
             "currency": "EUR",
             "paymentMethodCode": "108",
-            "timestamp": "20240517151322"
+            "timestamp": "20260101000100"
         });
         if let Some(amount) = amount {
             body.as_object_mut()
@@ -877,13 +877,13 @@ mod webhook_tests {
         for (body, transaction_id, minor_amount, status) in [
             (
                 APPROVED_BODY,
-                "PAZLAS8UQGDN1K6",
+                "TESTTXN00000001",
                 10100,
                 AttemptStatus::Authorized,
             ),
             (
                 CAPTURED_BODY,
-                "VRUM43KIAELYVSH",
+                "TESTTXN00000002",
                 49200,
                 AttemptStatus::CaptureInitiated,
             ),
@@ -895,9 +895,9 @@ mod webhook_tests {
             assert_eq!(
                 details.connector_request_reference_id.as_deref(),
                 if minor_amount == 10100 {
-                    Some("TP8_1W91203239")
+                    Some("test-order-approved")
                 } else {
-                    Some("vq5OuWz4NYcJiC1s1nmsT")
+                    Some("test-order-captured")
                 }
             );
             match details.resource_id.as_ref() {
@@ -923,7 +923,7 @@ mod webhook_tests {
                         .and_then(|output| output.exemption_raised.as_deref()),
                     Some("none")
                 );
-                assert_eq!(card_info.expiry_date.as_deref(), Some("1223"));
+                assert_eq!(card_info.expiry_date.as_deref(), Some("1230"));
             } else {
                 assert_eq!(response3ds.eci.as_deref(), Some("05"));
                 let secure_data = response3ds
@@ -933,9 +933,9 @@ mod webhook_tests {
                 assert_eq!(secure_data.method.as_deref(), Some("frictionless"));
                 assert_eq!(
                     secure_data.acs_transaction_id.as_deref(),
-                    Some("ED8E162C-D239-49BB-B027-EDC3E923274E")
+                    Some("00000000-0000-4000-8000-000000000004")
                 );
-                assert_eq!(card_info.card_number.as_deref(), Some("411111******1111"));
+                assert_eq!(card_info.card_number.as_deref(), Some("************0000"));
             }
         }
     }
@@ -1133,7 +1133,7 @@ mod webhook_tests {
         let partner_api_config = ConnectorSpecificConfig::Travelhub {
             username: hyperswitch_masking::Secret::new("webhook-user".to_string()),
             password: hyperswitch_masking::Secret::new("webhook-password".to_string()),
-            merchant_id: hyperswitch_masking::Secret::new("99999999".to_string()),
+            merchant_id: hyperswitch_masking::Secret::new("00000000".to_string()),
             base_url: None,
         };
         assert!(!verify(Some(expected), None, Some(partner_api_config)));
@@ -1169,7 +1169,7 @@ mod webhook_tests {
         assert_eq!(details.status, AttemptStatus::Authorized);
         assert_eq!(
             details.connector_request_reference_id.as_deref(),
-            Some("TP8_1W91203239")
+            Some("test-order-approved")
         );
         assert_eq!(details.raw_connector_response.as_deref(), Some(body));
     }

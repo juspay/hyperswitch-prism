@@ -1343,8 +1343,9 @@ impl TravelhubConfirmation {
     }
 }
 
+// Synthetic webhook fixture; identifiers and authentication values are not real.
 pub const TRAVELHUB_WEBHOOK_SAMPLE: &[u8] =
-    br#"{"merchantId":"99999999","orderId":"TP8_1W91203239","transactionId":"PAZLAS8UQGDN1K6","authorizationCode":"654321","result":"APPROVED","amount":10100,"currency":"EUR","paymentMethodCode":"108","timestamp":"20220811104114","token":"TE:A:gcconnect:T:cd09f380-dd95-41cc-ac8c-44fb4ae6835d:P:108","response3DS":{"cavv":"AAABBEg0VhI0VniQEjRWAAAAAAA=","eci":"5","xid":"31363630323037323633","exemptionOutput":{"exemptionRaised":"none","exemptionRequest":"none"}},"cardInfo":{"cardNumber":"************0002","expiryDate":"1223"}}"#;
+    br#"{"merchantId":"00000000","orderId":"test-order-approved","transactionId":"TESTTXN00000001","authorizationCode":"000001","result":"APPROVED","amount":10100,"currency":"EUR","paymentMethodCode":"108","timestamp":"20260101000000","token":"TE:A:gcconnect:T:00000000-0000-4000-8000-000000000001:P:108","response3DS":{"cavv":"AAAAAAAAAAAAAAAAAAAAAAAAAAA=","eci":"5","xid":"00000000000000000000","exemptionOutput":{"exemptionRaised":"none","exemptionRequest":"none"}},"cardInfo":{"cardNumber":"************0000","expiryDate":"1230"}}"#;
 
 fn map_travelhub_status(result: &TravelhubResult) -> AttemptStatus {
     match result {
