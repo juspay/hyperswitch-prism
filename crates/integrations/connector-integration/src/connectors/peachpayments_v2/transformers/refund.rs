@@ -86,7 +86,7 @@ fn validate_refund_payment_method(
 impl PeachpaymentsV2RefundRequest {
     fn from_router_data(
         router_data: &RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>,
-        converter: &'static (dyn common_utils::types::AmountConvertor<Output = MinorUnit> + Sync),
+        converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
     ) -> Result<Self, error_stack::Report<IntegrationError>> {
         let request = &router_data.request;
         let payment_id = &request.connector_transaction_id;

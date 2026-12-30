@@ -269,7 +269,7 @@ impl<T: PaymentMethodDataTypes> PeachpaymentsV2PaymentsRequest<T> {
             PaymentsAuthorizeData<T>,
             PaymentsResponseData,
         >,
-        converter: &'static (dyn common_utils::types::AmountConvertor<Output = MinorUnit> + Sync),
+        converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
     ) -> Result<Self, error_stack::Report<IntegrationError>> {
         let request = &router_data.request;
         if !request.is_auto_capture() {
