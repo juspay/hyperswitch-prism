@@ -366,5 +366,7 @@ pub use self::peachpayments_v2::PeachpaymentsV2;
 pub mod ipay;
 pub use self::ipay::Ipay;
 
+pub mod rapidconnect;
+pub use self::rapidconnect::Rapidconnect;
 pub mod pingpong;
 pub use self::pingpong::Pingpong;
