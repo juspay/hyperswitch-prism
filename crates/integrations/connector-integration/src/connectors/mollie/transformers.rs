@@ -758,21 +758,50 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
-// Response transformer for Capture flow - reuses MolliePaymentsResponse
-impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum MollieCaptureStatus {
+    Pending,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MollieCaptureResponse {
+    id: String,
+    payment_id: String,
+    status: MollieCaptureStatus,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Mollie<T>,
+    flow: Capture,
+    source: MollieCaptureStatus,
+    mapping: |_status| {
+        MollieCaptureStatus::Pending => non_terminal(Pending),
+        MollieCaptureStatus::Succeeded => success(Charged),
+        MollieCaptureStatus::Failed => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: MollieCaptureResponse,
+        source: |_, _, response, _| Ok(response.status),
+    },
+}
+
+impl TryFrom<ResponseRouterData<MollieCaptureResponse, Self>>
     for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
 {
     type Error = error_stack::Report<ConnectorError>;
 
     fn try_from(
-        item: ResponseRouterData<MolliePaymentsResponse, Self>,
+        item: ResponseRouterData<MollieCaptureResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        // Map status from Mollie response - NEVER HARDCODE
-        let status = item.response.status.to_attempt_status();
-
         Ok(Self {
             response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.id.clone()),
+                resource_id: ResponseId::ConnectorTransactionId(item.response.payment_id),
                 redirection_data: None,
                 mandate_reference: None,
                 connector_metadata: None,
@@ -784,17 +813,10 @@ impl TryFrom<ResponseRouterData<MolliePaymentsResponse, Self>>
                 splits: None,
                 payment_account_reference: None,
             }),
-            resource_common_data: PaymentFlowData {
-                status,
-                ..item.router_data.resource_common_data
-            },
             ..item.router_data
         })
     }
 }
-
-// Type aliases for reused response types to avoid macro redefinition errors
-pub type MollieCaptureResponse = MolliePaymentsResponse;
 
 // ---- ClientAuthenticationToken flow types ----
 

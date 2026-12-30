@@ -74,6 +74,45 @@ pub struct PSyncResponse {
     data: PSyncResponseData,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    flow: PSync,
+    source: Option<BraintreePaymentStatus>,
+    mapping: |_status| {
+        Some(BraintreePaymentStatus::Settling | BraintreePaymentStatus::Settled
+            | BraintreePaymentStatus::SettlementConfirmed | BraintreePaymentStatus::SubmittedForSettlement
+            | BraintreePaymentStatus::SettlementPending) => success(Charged),
+        Some(BraintreePaymentStatus::Authorizing) => non_terminal(Authorizing),
+        Some(BraintreePaymentStatus::AuthorizedExpired) => failure(AuthorizationFailed),
+        Some(BraintreePaymentStatus::Failed | BraintreePaymentStatus::GatewayRejected
+            | BraintreePaymentStatus::ProcessorDeclined | BraintreePaymentStatus::SettlementDeclined) => failure(Failure),
+        Some(BraintreePaymentStatus::Authorized) => non_terminal(Authorized),
+        Some(BraintreePaymentStatus::Voided) => success(Voided),
+        None => non_terminal(Unknown),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: BraintreePSyncResponse,
+        source: |_, _, response, http_code| {
+            match response {
+                BraintreePSyncResponse::ErrorResponse(_) => Ok(None),
+                BraintreePSyncResponse::SuccessResponse(response) => response
+                    .data
+                    .search
+                    .transactions
+                    .edges
+                    .first()
+                    .map(|edge| Some(edge.node.status.clone()))
+                    .ok_or_else(|| ConnectorError::response_handling_failed_with_context(
+                        http_code,
+                        Some("Braintree PSync: no transaction in search results".to_string()),
+                    )),
+            }
+        },
+    },
+}
+
 impl<F> TryFrom<ResponseRouterData<BraintreePSyncResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
