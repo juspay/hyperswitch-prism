@@ -742,12 +742,7 @@ impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
                     mandate_reference: None,
                     network_txn_id: None,
                     network_txn_link_id: None,
-                    connector_response_reference_id: Some(
-                        router_data
-                            .resource_common_data
-                            .connector_request_reference_id
-                            .clone(),
-                    ),
+                    connector_response_reference_id: None,
                     incremental_authorization_allowed: None,
                     splits: None,
                     status_code: http_code,
