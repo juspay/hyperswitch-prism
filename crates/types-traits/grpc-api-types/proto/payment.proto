@@ -3152,7 +3152,7 @@ message OriginalAuthorizationData {
   // Whether the authorization used a stored credential (e.g. a saved card).
   optional bool is_stored_credential = 8;
   // Amount of the initial authorization, before any incremental authorizations.
-  optional Money original_authorized_amount = 9;
+  optional Money initial_authorized_amount = 9;
 }
 
 // Request message for voiding a payment

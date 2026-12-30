@@ -1954,7 +1954,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             metadata.original_authorized_amount.as_ref(),
         )
         .ok_or_else(missing_field_err(
-            "original_authorization_data.original_authorized_amount",
+            "original_authorization_data.initial_authorized_amount",
         ))?;
         if original_amount.currency() != amount.currency() {
             return Err(errors::IntegrationError::InvalidDataFormat {

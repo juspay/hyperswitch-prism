@@ -794,7 +794,7 @@ pub(in crate::connectors::worldpayraft) fn initial_authorized_amount<'a>(
     metadata_amount: Option<&'a Money>,
 ) -> Option<&'a Money> {
     original_authorization_data
-        .and_then(|data| data.original_authorized_money.as_ref())
+        .and_then(|data| data.initial_authorized_money.as_ref())
         .or(metadata_amount)
 }
 
