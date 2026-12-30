@@ -995,6 +995,15 @@ pub struct FiservcommercehubTokenCardInfo {
     pub expiration_year: Secret<String>,
 }
 
+impl FiservcommercehubTokenCardInfo {
+    fn from_expiry(month: &Secret<String>, year: &Secret<String>) -> Self {
+        Self {
+            expiration_month: Secret::new(format!("{:0>2}", month.peek())),
+            expiration_year: utils::expand_expiry_year_to_four_digits(year),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FiservcommercehubTransactionDetailsReq {
@@ -1677,19 +1686,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             PaymentMethodData::PaymentMethodToken(token)
                 if router_data.request.is_saved_card_token_cit() =>
             {
+                let original = router_data
+                    .resource_common_data
+                    .recurring_mandate_payment_data
+                    .as_ref();
+                let card = original.and_then(|data| data.card_info.as_ref());
+                let month = card
+                    .and_then(|info| info.card_exp_month.as_ref())
+                    .ok_or_else(utils::missing_field_err("card_exp_month"))?;
+                let year = card
+                    .and_then(|info| info.card_exp_year.as_ref())
+                    .ok_or_else(utils::missing_field_err("card_exp_year"))?;
                 let source = FiservcommercehubSourceData::PaymentToken(
                     FiservcommercehubPaymentTokenSource {
                         token_data: token.token.clone(),
                         token_source: TOKEN_SOURCE_TRANSARMOR.to_string(),
                         decline_duplicates: None,
-                        card: None,
+                        card: Some(FiservcommercehubTokenCardInfo::from_expiry(month, year)),
                         cryptogram: None,
                     },
                 );
-                let original = router_data
-                    .resource_common_data
-                    .recurring_mandate_payment_data
-                    .as_ref();
                 let scheme_original_amount = original
                     .and_then(|data| data.original_payment_authorized_money.as_ref())
                     .map(|money| utils::convert_amount(item.connector.amount_converter, money))
@@ -3246,10 +3262,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .and_then(|data| match data {
                 domain_types::types::AdditionalPaymentData::Card(card_info) => {
                     match (&card_info.card_exp_month, &card_info.card_exp_year) {
-                        (Some(month), Some(year)) => Some(FiservcommercehubTokenCardInfo {
-                            expiration_month: Secret::new(format!("{:0>2}", month.peek())),
-                            expiration_year: utils::expand_expiry_year_to_four_digits(year),
-                        }),
+                        (Some(month), Some(year)) => {
+                            Some(FiservcommercehubTokenCardInfo::from_expiry(month, year))
+                        }
                         _ => None,
                     }
                 }
@@ -3277,10 +3292,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                         ),
                     };
                     match (exp_month, exp_year) {
-                        (Some(month), Some(year)) => Some(FiservcommercehubTokenCardInfo {
-                            expiration_month: Secret::new(format!("{:0>2}", month.peek())),
-                            expiration_year: utils::expand_expiry_year_to_four_digits(year),
-                        }),
+                        (Some(month), Some(year)) => {
+                            Some(FiservcommercehubTokenCardInfo::from_expiry(month, year))
+                        }
                         _ => None,
                     }
                 }

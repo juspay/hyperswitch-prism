@@ -7130,6 +7130,10 @@ impl ForeignTryFrom<grpc_payment_types::StoredCardReference>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
             network_transaction_id: reference.network_transaction_id,
+            card_info: reference
+                .card_info
+                .map(grpc_card_info_to_domain)
+                .map(Box::new),
             original_payment_authorized_money: reference
                 .original_payment_authorized_amount
                 .map(crate::money::from_proto_money)
@@ -7572,6 +7576,7 @@ impl
                     connector_types::RecurringMandatePaymentData {
                         payment_method_type: None,
                         network_transaction_id: None,
+                        card_info: None,
                         original_payment_authorized_money: Some(crate::money::from_proto_money(
                             *money,
                         )?),

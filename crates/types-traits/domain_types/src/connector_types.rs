@@ -5172,6 +5172,8 @@ pub struct RecurringMandatePaymentData {
     pub payment_method_type: Option<PaymentMethodType>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_transaction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_info: Option<Box<payment_method_data::AdditionalCardInfo>>,
     #[serde(rename = "original_payment_authorized_amount")]
     pub original_payment_authorized_money: Option<Money>,
     pub mandate_metadata: Option<SecretSerdeValue>,

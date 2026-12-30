@@ -2834,6 +2834,7 @@ message PaymentServiceAuthorizeRequest {
 message StoredCardReference {
   optional string network_transaction_id = 1;
   optional Money original_payment_authorized_amount = 2;
+  optional AdditionalCardInfo card_info = 3;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by
