@@ -11,7 +11,7 @@ use common_utils::{
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
-    types::{MinorUnit, Money},
+    types::MinorUnit,
 };
 use domain_types::{
     connector_flow::{Authorize, PSync, RSync, Refund},
@@ -1117,7 +1117,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             .and_then(|amount| amount.parse::<i64>().ok())
             .map(MinorUnit::new);
         let response_money = match (minor_amount, currency) {
-            (Some(amount), Some(currency)) => Some(Money::from_minor_unit(amount, currency)),
+            (Some(amount), Some(currency)) => {
+                self.amount_converter.convert_back(amount, currency).ok()
+            }
             _ => None,
         };
 

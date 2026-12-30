@@ -263,8 +263,7 @@ fn browser_return_form_decoder_rejects_bad_escapes_and_malformed_fields() {
         ),
     ] {
         let error = super::decode_form_component(component)
-            .err()
-            .expect("invalid component must return an error");
+            .expect_err("invalid component must return an error");
         assert_invalid_data(
             &error,
             "request_details.query_params/body",
@@ -274,8 +273,7 @@ fn browser_return_form_decoder_rejects_bad_escapes_and_malformed_fields() {
 
     for encoded in [b"".as_slice(), b"a=1&&b=2", b"status"] {
         let error = super::parse_form_pairs(encoded)
-            .err()
-            .expect("malformed form input must return an error");
+            .expect_err("malformed form input must return an error");
         assert_invalid_data(&error, "request_details.query_params/body", None);
     }
 }
@@ -336,7 +334,7 @@ fn signed_get_browser_return_verifies_and_detects_tampering() {
     let connector = PeachpaymentsV2::<DefaultPCIHolder>::new();
     let secrets = || {
         Some(ConnectorSourceVerificationSecrets::AuthHeaders(
-            connector_config(),
+            connector_config.clone(),
         ))
     };
     assert!(
@@ -633,7 +631,7 @@ fn webhook_event_wire_values_route_to_current_event_types() {
         let decoded: WebhookEvent =
             serde_json::from_value(json!(wire)).expect("known event must deserialize");
         assert_eq!(decoded, event);
-        assert_eq!(super::transformers::map_webhook_event_type(&decoded), expected);
+        assert_eq!(map_webhook_event_type(&decoded), expected);
         assert_eq!(
             serde_json::to_value(event).expect("known event must serialize"),
             json!(wire)
@@ -718,16 +716,14 @@ fn webhook_references_route_payment_and_refund_ids_and_reject_mismatches() {
     ));
     let error = connector
         .get_webhook_event_reference(mismatch.clone())
-        .err()
-        .expect("mismatched reference must be rejected");
+        .expect_err("mismatched reference must be rejected");
     assert!(matches!(
         error.current_context(),
         WebhookError::WebhookReferenceIdNotFound
     ));
     let error = connector
         .process_payment_webhook(mismatch, None, None, None)
-        .err()
-        .expect("mismatched payment object must be rejected");
+        .expect_err("mismatched payment object must be rejected");
     assert!(matches!(
         error.current_context(),
         WebhookError::WebhookResourceObjectNotFound
@@ -933,10 +929,10 @@ fn signed_json_get_query_browser_return_verifies_and_detects_tampering() {
     let redirect_details = connector
         .process_redirect_response(&request, None)
         .expect("valid JSON GET return must extract payment_id");
-    assert_eq!(
+    assert!(matches!(
         redirect_details.resource_id,
-        Some(ResponseId::ConnectorTransactionId("pay_test_001".to_string()))
-    );
+        Some(ResponseId::ConnectorTransactionId(ref id)) if id == "pay_test_001"
+    ));
     assert_eq!(redirect_details.status, Some(AttemptStatus::Charged));
     assert!(redirect_details.response_money.is_none());
 

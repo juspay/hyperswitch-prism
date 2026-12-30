@@ -138,7 +138,7 @@
         },
         "payment_method": {
           "klarna": null,
-          "float_redirect": {}
+          "float": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -192,7 +192,7 @@
         },
         "payment_method": {
           "klarna": null,
-          "payflex_redirect": {}
+          "payflex": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -246,7 +246,7 @@
         },
         "payment_method": {
           "klarna": null,
-          "happy_pay_redirect": {}
+          "happy_pay": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -300,7 +300,7 @@
         },
         "payment_method": {
           "klarna": null,
-          "payjustnow_redirect": {}
+          "payjustnow": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -354,7 +354,7 @@
         },
         "payment_method": {
           "sepa_bank_transfer": null,
-          "peach_eft": {}
+          "peach_eft_bank_transfer": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -408,7 +408,7 @@
         },
         "payment_method": {
           "ali_pay_redirect": null,
-          "masterpass": {}
+          "masterpass_redirect": {}
         },
         "capture_method": "AUTOMATIC",
         "address": {
@@ -503,7 +503,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "FLOAT",
+        "payment_method_type": "FLOAT_BNPL",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -540,7 +540,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "PAYFLEX",
+        "payment_method_type": "PAYFLEX_BNPL",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -577,7 +577,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "HAPPY_PAY",
+        "payment_method_type": "HAPPY_PAY_BNPL",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -688,7 +688,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "MASTERPASS",
+        "payment_method_type": "MASTERPASS_WALLET",
         "amount": {
           "minor_amount": 10000,
           "currency": "ZAR"
@@ -732,9 +732,9 @@
           "minor_amount": 10000,
           "currency": "ZAR"
         },
-        "payment_method_type": "FLOAT",
+        "payment_method_type": "FLOAT_BNPL",
         "payment_method": {
-          "float_redirect": {}
+          "float": {}
         }
       },
       "assert": {
@@ -772,9 +772,9 @@
           "minor_amount": 5000,
           "currency": "ZAR"
         },
-        "payment_method_type": "FLOAT",
+        "payment_method_type": "FLOAT_BNPL",
         "payment_method": {
-          "float_redirect": {}
+          "float": {}
         }
       },
       "assert": {
@@ -812,9 +812,9 @@
           "minor_amount": 10000,
           "currency": "ZAR"
         },
-        "payment_method_type": "PAYFLEX",
+        "payment_method_type": "PAYFLEX_BNPL",
         "payment_method": {
-          "payflex_redirect": {}
+          "payflex": {}
         }
       },
       "assert": {
@@ -852,9 +852,9 @@
           "minor_amount": 5000,
           "currency": "ZAR"
         },
-        "payment_method_type": "PAYFLEX",
+        "payment_method_type": "PAYFLEX_BNPL",
         "payment_method": {
-          "payflex_redirect": {}
+          "payflex": {}
         }
       },
       "assert": {
@@ -892,9 +892,9 @@
           "minor_amount": 10000,
           "currency": "ZAR"
         },
-        "payment_method_type": "HAPPY_PAY",
+        "payment_method_type": "HAPPY_PAY_BNPL",
         "payment_method": {
-          "happy_pay_redirect": {}
+          "happy_pay": {}
         }
       },
       "assert": {
@@ -932,9 +932,9 @@
           "minor_amount": 5000,
           "currency": "ZAR"
         },
-        "payment_method_type": "HAPPY_PAY",
+        "payment_method_type": "HAPPY_PAY_BNPL",
         "payment_method": {
-          "happy_pay_redirect": {}
+          "happy_pay": {}
         }
       },
       "assert": {
@@ -974,7 +974,7 @@
         },
         "payment_method_type": "PAYJUSTNOW",
         "payment_method": {
-          "payjustnow_redirect": {}
+          "payjustnow": {}
         }
       },
       "assert": {
@@ -1014,7 +1014,7 @@
         },
         "payment_method_type": "PAYJUSTNOW",
         "payment_method": {
-          "payjustnow_redirect": {}
+          "payjustnow": {}
         }
       },
       "assert": {
@@ -1052,9 +1052,9 @@
           "minor_amount": 10000,
           "currency": "ZAR"
         },
-        "payment_method_type": "MASTERPASS",
+        "payment_method_type": "MASTERPASS_WALLET",
         "payment_method": {
-          "masterpass": {}
+          "masterpass_redirect": {}
         }
       },
       "assert": {
@@ -1096,7 +1096,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "FLOAT"
+        "payment_method_type": "FLOAT_BNPL"
       },
       "assert": {
         "status": {
@@ -1135,7 +1135,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "PAYFLEX"
+        "payment_method_type": "PAYFLEX_BNPL"
       },
       "assert": {
         "status": {
@@ -1174,7 +1174,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "HAPPY_PAY"
+        "payment_method_type": "HAPPY_PAY_BNPL"
       },
       "assert": {
         "status": {
@@ -1252,7 +1252,7 @@
         }
       ],
       "grpc_req": {
-        "payment_method_type": "MASTERPASS"
+        "payment_method_type": "MASTERPASS_WALLET"
       },
       "assert": {
         "status": {
