@@ -631,7 +631,8 @@ impl<T: PaymentMethodDataTypes> TryFrom<&PaymentMethodData<T>> for PaymentSource
                 | WalletData::TruemoneyWalletRedirect(_)
                 | WalletData::RabbitLinePayRedirect(_)
                 | WalletData::TruemoneyWalletQr(_)
-                | WalletData::RabbitLinePayQr(_),
+                | WalletData::RabbitLinePayQr(_)
+                | WalletData::Masterpass {},
             )
             | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
             | PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
@@ -2586,7 +2587,8 @@ impl CreditResponse {
                 | WalletData::TruemoneyWalletRedirect(_)
                 | WalletData::RabbitLinePayRedirect(_)
                 | WalletData::TruemoneyWalletQr(_)
-                | WalletData::RabbitLinePayQr(_),
+                | WalletData::RabbitLinePayQr(_)
+                | WalletData::Masterpass {},
             )
             | PaymentMethodData::Card(_)
             | PaymentMethodData::CardWithNoCvc(_)
