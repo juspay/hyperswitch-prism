@@ -19,6 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.30.0
+
+### Features
+
+- **connector:** [Paysafe] add wallet payout mappings and sync ([#3034](https://github.com/juspay/connector-service/pull/3034)) ([`9865dd9`](https://github.com/juspay/connector-service/commit/9865dd9b2f712178a2948264cb03b818edb1c756))
+
+### Bug Fixes
+
+- **clippy:** Resolve rust 1.101 clippy lints across the workspace ([#3131](https://github.com/juspay/connector-service/pull/3131)) ([`0fa952f`](https://github.com/juspay/connector-service/commit/0fa952f45d30668be3a8fb966a60f24293ca01d3))
+
+### Testing
+
+- **connector:** [Worldpayxml] add e2e and regression coverage ([#3132](https://github.com/juspay/connector-service/pull/3132)) ([`c85ae68`](https://github.com/juspay/connector-service/commit/c85ae68c934dd2a5da797aad7e0438b8731e89ea))
+
+**Full Changelog:** [`2026.12.24.1...2026.12.30.0`](https://github.com/juspay/connector-service/compare/2026.12.24.1...2026.12.30.0)
+
+- - -
+
 ## 2026.12.24.1
 
 ### Features
