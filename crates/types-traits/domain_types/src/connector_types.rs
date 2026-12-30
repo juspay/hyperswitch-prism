@@ -187,6 +187,7 @@ pub enum ConnectorEnum {
     Kgp,
     Ipay,
     Pingpong,
+    Amex,
 }
 
 // snake case for enum variants
@@ -6853,6 +6854,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
+            AuthType::Amex(_) => Ok(Self::Payment(ConnectorEnum::Amex)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

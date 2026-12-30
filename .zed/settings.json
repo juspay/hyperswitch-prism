@@ -1,0 +1,26 @@
+{
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        // Resolve code behind feature flags across this multi-feature monorepo.
+        "cargo": {
+          "features": "all"
+        },
+        // Use clippy (not plain check) for on-save diagnostics, matching `make clippy`.
+        "check": {
+          "command": "clippy"
+        },
+        // Format with nightly rustfmt, matching `make fmt` (cargo +nightly fmt).
+        "rustfmt": {
+          "overrideCommand": ["rustfmt", "+nightly", "--edition", "2021"]
+        }
+      }
+    }
+  },
+  "languages": {
+    "Rust": {
+      "language_servers": ["rust-analyzer"],
+      "format_on_save": "on"
+    }
+  }
+}

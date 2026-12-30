@@ -1,0 +1,6 @@
+{
+  "connector": "amex",
+  "supported_suites": [
+    "PaymentService/Authorize"
+  ]
+}

@@ -490,6 +490,31 @@ pub struct Connectors {
     pub kgp: ConnectorParams,
     pub ipay: ConnectorParams,
     pub pingpong: ConnectorParams,
+    #[serde(default)]
+    pub amex: AmexConnectorParams,
+}
+
+/// HTTP connection details for Amex Internet Direct. The request origin is a
+/// property of this deployment, not a merchant account credential.
+#[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
+pub struct AmexConnectorParams {
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub dispute_base_url: Option<String>,
+    #[serde(default)]
+    pub secondary_base_url: Option<String>,
+    #[serde(default)]
+    pub third_base_url: Option<String>,
+    #[serde(default)]
+    #[patch(ignore)]
+    pub origin: String,
+    #[serde(default)]
+    #[patch(ignore)]
+    pub country: String,
+    #[serde(default)]
+    #[patch(ignore)]
+    pub region: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1028,6 +1053,14 @@ impl Connectors {
             }
             ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
             ConnectorEnum::Pingpong => patched.pingpong.apply(params_patch),
+            ConnectorEnum::Amex => {
+                patched.amex.apply(AmexConnectorParamsPatch {
+                    base_url: params_patch.base_url,
+                    dispute_base_url: params_patch.dispute_base_url,
+                    secondary_base_url: params_patch.secondary_base_url,
+                    third_base_url: params_patch.third_base_url,
+                });
+            }
         }
 
         Ok(patched)
@@ -24221,5 +24254,30 @@ mod sender_details_conversion_tests {
             }
             connector_types::SenderDetails::Corporate(_) => panic!("expected individual"),
         }
+    }
+}
+
+#[cfg(test)]
+mod amex_connection_config_tests {
+    use super::*;
+
+    #[test]
+    fn url_override_keeps_request_origin_headers() {
+        let mut connectors = Connectors::default();
+        connectors.amex.origin = "Arrive".to_string();
+        connectors.amex.country = "250".to_string();
+        connectors.amex.region = "EMEA".to_string();
+        let urls = common_utils::superposition_config::ConnectorUrls {
+            base_url: Some("https://qwww318.americanexpress.com".to_string()),
+            ..Default::default()
+        };
+
+        let patched = connectors
+            .patch_connector_urls(&ConnectorEnum::Amex, &urls)
+            .unwrap();
+        assert_eq!(patched.amex.base_url, "https://qwww318.americanexpress.com");
+        assert_eq!(patched.amex.origin, "Arrive");
+        assert_eq!(patched.amex.country, "250");
+        assert_eq!(patched.amex.region, "EMEA");
     }
 }
