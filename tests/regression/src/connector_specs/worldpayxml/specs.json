@@ -8,6 +8,38 @@
     "PaymentService/Get",
     "PaymentService/SetupRecurring",
     "RecurringPaymentService/Charge",
-    "RefundService/Get"
-  ]
+    "RefundService/Get",
+    "PaymentService/Reverse",
+    "EventService/HandleEvent"
+  ],
+  "supported_payment_methods": [
+    "card",
+    "apple_pay_sdk",
+    "google_pay_sdk"
+  ],
+  "sync_poll_until_terminal_seconds": 60,
+  "unsupported_scenarios": {
+    "PaymentService/Reverse": {
+      "reverse_fail_invalid_transaction_id": "CONNECTOR_API_LACKS: Worldpay acknowledges a cancelOrRefund modification with an ok receipt before it validates the order code, so an unknown order code does not return an error on this call."
+    },
+    "PaymentService/SetupRecurring": {
+      "setup_recurring": "SANDBOX_NOT_PROVISIONED: the sandbox merchant code is not enabled for tokenisation; Worldpay answers error code 2 'Admin Code not enabled for tokenisation' to the zero-amount order with createToken, so no mandate reference is returned.",
+      "PaymentService/SetupRecurring": "SANDBOX_NOT_PROVISIONED: the sandbox merchant code is not enabled for tokenisation; Worldpay answers error code 2 'Admin Code not enabled for tokenisation' to the zero-amount order with createToken, so no mandate reference is returned.",
+      "setup_recurring_with_webhook": "SANDBOX_NOT_PROVISIONED: the sandbox merchant code is not enabled for tokenisation; Worldpay answers error code 2 'Admin Code not enabled for tokenisation' to the zero-amount order with createToken, so no mandate reference is returned.",
+      "setup_recurring_with_order_context": "SANDBOX_NOT_PROVISIONED: the sandbox merchant code is not enabled for tokenisation; Worldpay answers error code 2 'Admin Code not enabled for tokenisation' to the zero-amount order with createToken, so no mandate reference is returned."
+    },
+    "RecurringPaymentService/Charge": {
+      "recurring_charge": "SANDBOX_NOT_PROVISIONED: needs the mandate reference from PaymentService/SetupRecurring, which the sandbox merchant code cannot create (not enabled for tokenisation).",
+      "RecurringPaymentService/Charge": "SANDBOX_NOT_PROVISIONED: needs the mandate reference from PaymentService/SetupRecurring, which the sandbox merchant code cannot create (not enabled for tokenisation).",
+      "recurring_charge_low_amount": "SANDBOX_NOT_PROVISIONED: needs the mandate reference from PaymentService/SetupRecurring, which the sandbox merchant code cannot create (not enabled for tokenisation).",
+      "recurring_charge_with_order_context": "SANDBOX_NOT_PROVISIONED: needs the mandate reference from PaymentService/SetupRecurring, which the sandbox merchant code cannot create (not enabled for tokenisation)."
+    },
+    "PaymentService/Authorize": {
+      "no3ds_auto_capture_apple_pay_decrypted_cit": "NOT_VERIFIED: the wallet payment itself is CHARGED on the sandbox, but the scenario sends setup_future_usage OFF_SESSION without customer_acceptance, so no storedCredentials or createToken is sent and no connector_mandate_id comes back. Mandate creation also cannot be verified on this sandbox merchant code (not enabled for tokenisation).",
+      "no3ds_auto_capture_google_pay_decrypted_cit": "NOT_VERIFIED: the wallet payment itself is CHARGED on the sandbox, but the scenario sends setup_future_usage OFF_SESSION without customer_acceptance, so no storedCredentials or createToken is sent and no connector_mandate_id comes back. Mandate creation also cannot be verified on this sandbox merchant code (not enabled for tokenisation)."
+    },
+    "EventService/HandleEvent": {
+      "invalid_signature": "CONNECTOR_API_LACKS: Worldpay order notifications carry no signature; the source is identified by the sending connection, which this service cannot see, so there is no signature to invalidate."
+    }
+  }
 }

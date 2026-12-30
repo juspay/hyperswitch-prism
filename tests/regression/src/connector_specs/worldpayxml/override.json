@@ -52,5 +52,318 @@
         "return_url": "https://example.com/3ds-return"
       }
     }
+  },
+  "PaymentService/Authorize": {
+    "no3ds_fail_payment": {
+      "grpc_req": {
+        "payment_method": {
+          "card": {
+            "card_number": {
+              "value": "4444333322221111"
+            },
+            "card_holder_name": {
+              "value": "REFUSED"
+            }
+          }
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "FAILURE",
+            "AUTHORIZATION_FAILED"
+          ]
+        },
+        "error.connector_details.message": {
+          "contains": "REFUSED"
+        }
+      }
+    },
+    "no3ds_manual_capture_apple_pay_decrypted": {
+      "extends": "no3ds_auto_capture_apple_pay_decrypted",
+      "grpc_req": {
+        "capture_method": "MANUAL",
+        "description": "No3DS manual capture Apple Pay (decrypted DPAN)",
+        "amount": {
+          "currency": "EUR"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZED"
+          ]
+        },
+        "raw_connector_request.value": {
+          "contains": "EMVCO_TOKEN-SSL"
+        }
+      }
+    },
+    "no3ds_manual_capture_google_pay_decrypted": {
+      "extends": "no3ds_auto_capture_google_pay_decrypted",
+      "grpc_req": {
+        "capture_method": "MANUAL",
+        "description": "No3DS manual capture Google Pay (decrypted DPAN)",
+        "amount": {
+          "currency": "GBP"
+        }
+      },
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZED"
+          ]
+        },
+        "raw_connector_request.value": {
+          "contains": "EMVCO_TOKEN-SSL"
+        }
+      }
+    },
+    "threeds_manual_capture_credit_card_ddc_return": {
+      "extends": "threeds_manual_capture_credit_card",
+      "grpc_req": {
+        "redirection_response": {
+          "payload": {
+            "ActionCode": "SUCCESS",
+            "SessionId": "0_3XJbPbMfLUyHxoBYCSmUmvjh0"
+          }
+        },
+        "description": "3DS manual capture card payment, order resubmitted after device data collection"
+      },
+      "assert": {
+        "raw_connector_request.value": {
+          "contains": "dfReferenceId"
+        }
+      }
+    }
+  },
+  "PaymentService/Capture": {
+    "capture_full_amount": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CAPTURE_INITIATED"
+          ]
+        }
+      }
+    },
+    "capture_partial_amount": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CAPTURE_INITIATED"
+          ]
+        }
+      }
+    },
+    "capture_with_merchant_order_id": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "CAPTURE_INITIATED"
+          ]
+        }
+      }
+    },
+    "capture_full_amount_apple_pay_decrypted": {
+      "extends": "capture_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_apple_pay_decrypted",
+          "context_map": {
+            "amount_to_capture.minor_amount": "req.amount.minor_amount",
+            "amount_to_capture.currency": "req.amount.currency"
+          }
+        }
+      ]
+    },
+    "capture_full_amount_google_pay_decrypted": {
+      "extends": "capture_full_amount",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_google_pay_decrypted",
+          "context_map": {
+            "amount_to_capture.minor_amount": "req.amount.minor_amount",
+            "amount_to_capture.currency": "req.amount.currency"
+          }
+        }
+      ]
+    }
+  },
+  "PaymentService/Void": {
+    "void_authorized_payment": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "VOID_INITIATED"
+          ]
+        }
+      }
+    },
+    "void_with_amount": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "VOID_INITIATED"
+          ]
+        }
+      }
+    },
+    "void_without_cancellation_reason": {
+      "assert": {
+        "status": {
+          "one_of": [
+            "VOID_INITIATED"
+          ]
+        }
+      }
+    },
+    "void_authorized_payment_apple_pay_decrypted": {
+      "extends": "void_authorized_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_apple_pay_decrypted"
+        }
+      ]
+    },
+    "void_authorized_payment_google_pay_decrypted": {
+      "extends": "void_authorized_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_google_pay_decrypted"
+        }
+      ]
+    }
+  },
+  "PaymentService/Get": {
+    "sync_authorized_payment": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_credit_card",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZED"
+          ]
+        }
+      },
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    },
+    "sync_authorized_payment_apple_pay_decrypted": {
+      "extends": "sync_payment",
+      "depends_on": [
+        {
+          "suite": "PaymentService/Authorize",
+          "scenario": "no3ds_manual_capture_apple_pay_decrypted",
+          "context_map": {
+            "connector_transaction_id": "res.connector_transaction_id",
+            "amount.minor_amount": "req.amount.minor_amount",
+            "amount.currency": "req.amount.currency"
+          }
+        }
+      ],
+      "assert": {
+        "status": {
+          "one_of": [
+            "AUTHORIZED"
+          ]
+        }
+      },
+      "grpc_req": {
+        "capture_method": "MANUAL"
+      }
+    }
+  },
+  "PaymentService/SetupRecurring": {
+    "setup_recurring": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "customer": {
+          "connector_customer_id": "wpxml_regression_shopper"
+        }
+      }
+    },
+    "PaymentService/SetupRecurring": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "customer": {
+          "connector_customer_id": "wpxml_regression_shopper"
+        }
+      }
+    },
+    "setup_recurring_with_webhook": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "customer": {
+          "connector_customer_id": "wpxml_regression_shopper"
+        }
+      }
+    },
+    "setup_recurring_with_order_context": {
+      "grpc_req": {
+        "amount": {
+          "minor_amount": 0
+        },
+        "customer": {
+          "connector_customer_id": "wpxml_regression_shopper"
+        }
+      }
+    }
+  },
+  "EventService/HandleEvent": {
+    "payment_succeeded": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null,
+        "event_content.payments_response.status": {
+          "equals": "CHARGED"
+        }
+      }
+    },
+    "payment_failed": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null,
+        "event_content.payments_response.status": {
+          "equals": "FAILURE"
+        }
+      }
+    },
+    "refund_succeeded": {
+      "assert": {
+        "source_verified": {
+          "must_not_exist": true
+        },
+        "event_status": null,
+        "event_content.refunds_response.status": {
+          "equals": "REFUND_SUCCESS"
+        }
+      }
+    }
   }
 }

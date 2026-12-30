@@ -1804,6 +1804,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaysafeAuthorizeRespo
                 });
 
                 router_data.resource_common_data.status = status;
+                router_data
+                    .resource_common_data
+                    .sender_payment_instrument_id = response.sender_payment_instrument_id();
 
                 PaymentsResponseData::TransactionResponse {
                     resource_id: ResponseId::ConnectorTransactionId(response.id.clone()),

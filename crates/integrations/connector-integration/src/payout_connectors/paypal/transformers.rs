@@ -391,6 +391,13 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Send + Sync + 'static + Seria
                         doc_url: None,
                     },
                 })?,
+                PayoutWallet::Skrill(_)
+                | PayoutWallet::SkrillOneTap(_)
+                | PayoutWallet::Neteller(_) => Err(IntegrationError::NotSupported {
+                    message: "Only PayPal and Venmo wallets are supported".to_string(),
+                    connector: "Paypal",
+                    context: IntegrationErrorContext::default(),
+                })?,
                 PayoutWallet::Mifinity(_) => Err(IntegrationError::NotSupported {
                     message: "Mifinity PayoutMethodType is not supported".to_string(),
                     connector: "Paypal",
