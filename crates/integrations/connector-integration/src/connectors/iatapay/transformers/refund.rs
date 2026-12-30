@@ -61,6 +61,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 }
 
 // ===== REFUND RESPONSE TRANSFORMER =====
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::iatapay::Iatapay<T>,
+    flow: Refund,
+    source: IatapayRefundStatus,
+    mapping: |status| {
+        IatapayRefundStatus::Created
+        | IatapayRefundStatus::Locked
+        | IatapayRefundStatus::Initiated
+        | IatapayRefundStatus::Authorized => non_terminal(Pending),
+        IatapayRefundStatus::Settled | IatapayRefundStatus::Cleared => success(Success),
+        IatapayRefundStatus::Failed => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: IatapayRefundResponse,
+        source: |_, _, response, _| Ok(response.status.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<IatapayRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {

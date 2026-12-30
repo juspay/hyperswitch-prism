@@ -3549,6 +3549,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    flow: RepeatPayment,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => success(Charged),
+        FiservcommercehubTransactionState::Authorized => non_terminal(Authorized),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: FiservcommercehubRepeatResponse,
+        source: |_, _, response, _| {
+            Ok(response.0.gateway_response.transaction_state.clone())
+        },
+    },
+}
+
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubRepeatResponse, Self>>
     for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
 {
@@ -5144,6 +5165,23 @@ impl FiservcommercehubThreeDsResponse {
         }
         Ok(authentication_result)
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    flow: PreAuthenticate,
+    source: (),
+    mapping: |_status| {
+        () => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsPreAuthenticateData<T>,
+        response: FiservcommercehubThreeDsResponse,
+        source: |_, _, _, _| {
+            Ok(())
+        },
+    },
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubThreeDsResponse, Self>>

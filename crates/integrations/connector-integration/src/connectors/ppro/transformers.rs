@@ -10,7 +10,7 @@ use domain_types::errors::{
     ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError,
 };
 use domain_types::{
-    connector_flow::{Capture, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void},
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, RepeatPayment, SetupMandate, Void},
     connector_types::{
         EventType, MandateReference, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
         PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData, RawConnectorStatus,
@@ -824,6 +824,62 @@ domain_types::impl_flow_status_mapping! {
     },
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: Authorize,
+    source: PproPaymentStatus,
+    mapping: |_status| {
+        PproPaymentStatus::AuthorizationProcessing => non_terminal(Pending),
+        PproPaymentStatus::AuthenticationPending => non_terminal(AuthenticationPending),
+        PproPaymentStatus::AuthorizationAsync
+        | PproPaymentStatus::CapturePending
+        | PproPaymentStatus::CaptureProcessing => success(Authorized),
+        PproPaymentStatus::Captured
+        | PproPaymentStatus::Success
+        | PproPaymentStatus::RefundSettled
+        | PproPaymentStatus::Refunded => success(Charged),
+        PproPaymentStatus::Failed
+        | PproPaymentStatus::Discarded
+        | PproPaymentStatus::Rejected
+        | PproPaymentStatus::Declined => failure(Failure),
+        PproPaymentStatus::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: PproAuthorizeResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: RepeatPayment,
+    source: PproPaymentStatus,
+    mapping: |_status| {
+        PproPaymentStatus::AuthorizationProcessing => non_terminal(Pending),
+        PproPaymentStatus::AuthenticationPending => non_terminal(AuthenticationPending),
+        PproPaymentStatus::AuthorizationAsync
+        | PproPaymentStatus::CapturePending
+        | PproPaymentStatus::CaptureProcessing => non_terminal(Authorized),
+        PproPaymentStatus::Captured
+        | PproPaymentStatus::Success
+        | PproPaymentStatus::RefundSettled
+        | PproPaymentStatus::Refunded => success(Charged),
+        PproPaymentStatus::Failed
+        | PproPaymentStatus::Discarded
+        | PproPaymentStatus::Rejected
+        | PproPaymentStatus::Declined => failure(Failure),
+        PproPaymentStatus::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: PproPaymentsResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl<F, Req, T> TryFrom<ResponseRouterData<PproPaymentsResponse, PproRouterData<Self, T>>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where
@@ -1004,6 +1060,23 @@ where
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: Refund,
+    source: PproRefundStatus,
+    mapping: |_status| {
+        PproRefundStatus::RefundSettled | PproRefundStatus::Refunded => success(Success),
+        PproRefundStatus::Failed | PproRefundStatus::Rejected | PproRefundStatus::Declined => failure(Failure),
+        PproRefundStatus::Pending | PproRefundStatus::Unknown(_) => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: PproRefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl<F, T> TryFrom<ResponseRouterData<PproRefundResponse, Self>>

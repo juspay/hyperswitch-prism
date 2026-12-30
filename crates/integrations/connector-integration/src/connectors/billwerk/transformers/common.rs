@@ -38,7 +38,7 @@ pub struct BillwerkPaymentsResponse {
     recurring_payment_method: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RefundState {
     Refunded,

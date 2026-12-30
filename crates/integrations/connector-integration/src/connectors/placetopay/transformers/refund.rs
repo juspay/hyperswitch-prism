@@ -1,3 +1,5 @@
+use domain_types::connector_flow::Refund;
+
 use super::*;
 
 // REFUND TYPES
@@ -74,4 +76,23 @@ impl<F> TryFrom<ResponseRouterData<PlacetopayRefundResponse, Self>>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Placetopay<T>,
+    flow: Refund,
+    source: PlacetopayRefundStatus,
+    mapping: |_status| {
+        PlacetopayRefundStatus::Ok | PlacetopayRefundStatus::Approved | PlacetopayRefundStatus::Refunded => success(Success),
+        PlacetopayRefundStatus::Failed | PlacetopayRefundStatus::Rejected | PlacetopayRefundStatus::Error => failure(Failure),
+        PlacetopayRefundStatus::Pending | PlacetopayRefundStatus::PendingProcess | PlacetopayRefundStatus::PendingValidation => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: PlacetopayRefundResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.status.status.clone())
+        },
+    },
 }

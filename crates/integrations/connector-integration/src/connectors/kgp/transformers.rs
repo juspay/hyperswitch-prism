@@ -937,6 +937,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::kgp::Kgp<T>,
+    flow: Refund,
+    source: KgpRefundStatus,
+    mapping: |status| {
+        KgpRefundStatus::Closed => success(Success),
+        KgpRefundStatus::Failed => failure(Failure),
+        KgpRefundStatus::Pending | KgpRefundStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: KgpRefundResponse,
+        source: |_, _, response, _| Ok(response.status),
+    },
+}
+
 impl TryFrom<ResponseRouterData<KgpRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {
@@ -984,6 +1001,23 @@ impl TryFrom<ResponseRouterData<KgpRefundResponse, Self>>
 // ============================================================================
 // RSYNC  (GET {api}/charges/{charge_id}/refunds/{refund_id})
 // ============================================================================
+
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::kgp::Kgp<T>,
+    flow: RSync,
+    source: KgpRefundStatus,
+    mapping: |status| {
+        KgpRefundStatus::Closed => success(Success),
+        KgpRefundStatus::Failed => failure(Failure),
+        KgpRefundStatus::Pending | KgpRefundStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: KgpRefundSyncResponse,
+        source: |_, _, response, _| Ok(response.status),
+    },
+}
 
 impl TryFrom<ResponseRouterData<KgpRefundSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>

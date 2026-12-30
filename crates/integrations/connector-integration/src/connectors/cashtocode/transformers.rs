@@ -15,7 +15,10 @@ use error_stack::{Report, ResultExt};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::cashtocode::CashtocodeRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::cashtocode::{Cashtocode, CashtocodeRouterData},
+    types::ResponseRouterData,
+};
 
 mod common;
 mod webhooks;
@@ -222,6 +225,32 @@ fn get_redirect_form_data(
             ),
         )),
     }
+}
+
+enum CashtocodeAuthorizeStatus {
+    Error,
+    Redirect,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Cashtocode<T>,
+    flow: Authorize,
+    source: CashtocodeAuthorizeStatus,
+    mapping: |_status| {
+        CashtocodeAuthorizeStatus::Error => failure(Failure),
+        CashtocodeAuthorizeStatus::Redirect => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: CashtocodePaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                CashtocodePaymentsResponse::CashtoCodeError(_) => CashtocodeAuthorizeStatus::Error,
+                CashtocodePaymentsResponse::CashtoCodeData(_) => CashtocodeAuthorizeStatus::Redirect,
+            })
+        },
+    },
 }
 
 impl<

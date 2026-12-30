@@ -19,3 +19,20 @@ impl TryFrom<ResponseRouterData<RefundResponse, Self>>
         })
     }
 }
+
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::billwerk::Billwerk<T>,
+    flow: RSync,
+    source: RefundState,
+    mapping: |_status| {
+        RefundState::Refunded => success(Success),
+        RefundState::Failed => failure(Failure),
+        RefundState::Processing => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: BillwerkRSyncResponse,
+        source: |_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}

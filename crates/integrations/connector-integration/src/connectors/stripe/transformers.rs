@@ -12,8 +12,8 @@ use common_utils::{
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer,
-        IncrementalAuthorization, PSync, PaymentMethodToken, RepeatPayment, SetupMandate,
-        SubmitEvidence, Void,
+        IncrementalAuthorization, PSync, PaymentMethodToken, RSync, Refund, RepeatPayment,
+        SetupMandate, SubmitEvidence, Void,
     },
     connector_types::{
         BillingDescriptor, ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
@@ -6496,6 +6496,24 @@ impl<F> TryFrom<&RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseDat
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    flow: Refund,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Succeeded => success(Success),
+        RefundStatus::Failed | RefundStatus::Canceled => failure(Failure),
+        RefundStatus::Pending | RefundStatus::Unknown => non_terminal(Pending),
+        RefundStatus::RequiresAction => non_terminal(ManualReview),
+    },
+    runtime: {
+        request: RefundsData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<RefundResponse, StripeRouterData<Self, T>>>
     for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
@@ -6569,6 +6587,24 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    flow: RSync,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Succeeded => success(Success),
+        RefundStatus::Failed | RefundStatus::Canceled => failure(Failure),
+        RefundStatus::Pending | RefundStatus::Unknown => non_terminal(Pending),
+        RefundStatus::RequiresAction => non_terminal(ManualReview),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>

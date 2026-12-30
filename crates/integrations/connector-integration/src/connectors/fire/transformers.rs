@@ -1264,6 +1264,25 @@ pub struct FireRefundResponse {
     payment_uuid: Option<String>,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fire::Fire<T>,
+    flow: Refund,
+    source: Option<FireRefundStatus>,
+    mapping: |_status| {
+        Some(FireRefundStatus::Received) => success(Success),
+        Some(FireRefundStatus::Rejected) => failure(Failure),
+        Some(FireRefundStatus::Unknown(_)) | None => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: FireRefundResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
+}
+
 impl TryFrom<ResponseRouterData<FireRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {

@@ -2176,3 +2176,18 @@ domain_types::impl_flow_status_mapping! {
         },
     },
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    flow: VoidPC,
+    source: (),
+    mapping: |_status| {
+        () => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsCancelPostCaptureData,
+        response: BraintreeVoidPCResponse,
+        source: |_common_data, _request, _response, _http_status_code| { Ok(()) },
+    },
+}

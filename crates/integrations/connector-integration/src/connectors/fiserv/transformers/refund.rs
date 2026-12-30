@@ -115,3 +115,22 @@ impl<F> TryFrom<ResponseRouterData<FiservRefundResponse, Self>>
         Ok(router_data_out)
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    flow: Refund,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded | FiservPaymentStatus::Authorized => success(Success),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Voided | FiservPaymentStatus::Processing | FiservPaymentStatus::Created => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: FiservRefundResponse,
+        source: |_, _, response, _| {
+            Ok(response.gateway_response.transaction_state.clone())
+        },
+    },
+}

@@ -4,6 +4,26 @@ use super::*;
 pub type IatapayRefundSyncResponse = IatapayRefundResponse;
 
 // ===== REFUND SYNC RESPONSE TRANSFORMER =====
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::iatapay::Iatapay<T>,
+    flow: RSync,
+    source: IatapayRefundStatus,
+    mapping: |status| {
+        IatapayRefundStatus::Created
+        | IatapayRefundStatus::Locked
+        | IatapayRefundStatus::Initiated
+        | IatapayRefundStatus::Authorized => non_terminal(Pending),
+        IatapayRefundStatus::Settled | IatapayRefundStatus::Cleared => success(Success),
+        IatapayRefundStatus::Failed => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: IatapayRefundSyncResponse,
+        source: |_, _, response, _| Ok(response.status.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<IatapayRefundSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {

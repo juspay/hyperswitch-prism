@@ -1,3 +1,5 @@
+use crate::connectors::noon::Noon;
+
 use super::*;
 
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
@@ -96,4 +98,23 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Noon<T>,
+    flow: Refund,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Success => success(Success),
+        RefundStatus::Failed | RefundStatus::Failure => failure(Failure),
+        RefundStatus::Pending | RefundStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: RefundResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.result.transaction.status.clone())
+        },
+    },
 }

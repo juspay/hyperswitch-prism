@@ -97,7 +97,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
 
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
-    connector: crate::connectors::cryptopay::Cryptopay<T>,
+    connector: Cryptopay<T>,
     flow: PSync,
     source: CryptopayPaymentStatus,
     mapping: |status| {

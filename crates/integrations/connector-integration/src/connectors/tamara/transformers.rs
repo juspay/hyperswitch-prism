@@ -1129,6 +1129,30 @@ pub struct TamaraRSyncResponse {
     pub order_reference_id: Option<String>,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    flow: RSync,
+    source: TamaraRefundStatus,
+    mapping: |_status| {
+        TamaraRefundStatus::FullyRefunded | TamaraRefundStatus::PartiallyRefunded => success(Success),
+        TamaraRefundStatus::PartiallyCaptured
+        | TamaraRefundStatus::FullyCaptured
+        | TamaraRefundStatus::Approved
+        | TamaraRefundStatus::Authorised
+        | TamaraRefundStatus::New => non_terminal(Pending),
+        TamaraRefundStatus::Declined
+        | TamaraRefundStatus::Expired
+        | TamaraRefundStatus::Canceled
+        | TamaraRefundStatus::Updated => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: TamaraRSyncResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl TryFrom<ResponseRouterData<TamaraRSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
 {
@@ -1424,6 +1448,30 @@ pub struct TamaraRefundResponse {
     pub order_id: String,
     pub refund_id: String,
     pub status: TamaraRefundStatus,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    flow: Refund,
+    source: TamaraRefundStatus,
+    mapping: |_status| {
+        TamaraRefundStatus::FullyRefunded | TamaraRefundStatus::PartiallyRefunded => success(Success),
+        TamaraRefundStatus::PartiallyCaptured
+        | TamaraRefundStatus::FullyCaptured
+        | TamaraRefundStatus::Approved
+        | TamaraRefundStatus::Authorised
+        | TamaraRefundStatus::New => non_terminal(Pending),
+        TamaraRefundStatus::Declined
+        | TamaraRefundStatus::Expired
+        | TamaraRefundStatus::Canceled
+        | TamaraRefundStatus::Updated => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: TamaraRefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl TryFrom<ResponseRouterData<TamaraRefundResponse, Self>>
