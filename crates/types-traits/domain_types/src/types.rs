@@ -3523,7 +3523,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::GooglePay => {
                 Ok(PaymentMethodType::GooglePay)
             }
-            grpc_api_types::payments::PaymentMethodType::Masterpass => {
+            grpc_api_types::payments::PaymentMethodType::MasterpassWallet => {
                 Ok(PaymentMethodType::Masterpass)
             }
             grpc_api_types::payments::PaymentMethodType::AmazonPay => {
@@ -3630,9 +3630,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
                 Ok(PaymentMethodType::Tamara)
             }
             grpc_api_types::payments::PaymentMethodType::Affirm => Ok(PaymentMethodType::Affirm),
-            grpc_api_types::payments::PaymentMethodType::Float => Ok(PaymentMethodType::Float),
-            grpc_api_types::payments::PaymentMethodType::Payflex => Ok(PaymentMethodType::Payflex),
-            grpc_api_types::payments::PaymentMethodType::HappyPay => {
+            grpc_api_types::payments::PaymentMethodType::FloatBnpl => Ok(PaymentMethodType::Float),
+            grpc_api_types::payments::PaymentMethodType::PayflexBnpl => Ok(PaymentMethodType::Payflex),
+            grpc_api_types::payments::PaymentMethodType::HappyPayBnpl => {
                 Ok(PaymentMethodType::HappyPay)
             }
             grpc_api_types::payments::PaymentMethodType::Payjustnow => {
@@ -11184,7 +11184,7 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
 
             grpc_api_types::payments::PaymentMethodType::ApplePay => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::GooglePay => Ok(Self::Wallet),
-            grpc_api_types::payments::PaymentMethodType::Masterpass => Ok(Self::Wallet),
+            grpc_api_types::payments::PaymentMethodType::MasterpassWallet => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::AmazonPay => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::PayPal => Ok(Self::Wallet),
             grpc_api_types::payments::PaymentMethodType::WeChatPay => Ok(Self::Wallet),
@@ -11222,9 +11222,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             grpc_api_types::payments::PaymentMethodType::UpiIntent => Ok(Self::Upi),
 
             grpc_api_types::payments::PaymentMethodType::Affirm => Ok(Self::PayLater),
-            grpc_api_types::payments::PaymentMethodType::Float => Ok(Self::PayLater),
-            grpc_api_types::payments::PaymentMethodType::Payflex => Ok(Self::PayLater),
-            grpc_api_types::payments::PaymentMethodType::HappyPay => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::FloatBnpl => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::PayflexBnpl => Ok(Self::PayLater),
+            grpc_api_types::payments::PaymentMethodType::HappyPayBnpl => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::Payjustnow => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::AfterpayClearpay => Ok(Self::PayLater),
             grpc_api_types::payments::PaymentMethodType::Alma => Ok(Self::PayLater),

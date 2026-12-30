@@ -1058,11 +1058,11 @@ enum PaymentMethodType {
   NAVERPAY_WALLET = 149; // Naver Pay
   TRUEMONEY_WALLET = 150; // TrueMoney Wallet
   RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
-  FLOAT = 152; // Float BNPL payment method.
-  PAYFLEX = 153; // PayFlex BNPL payment method.
-  HAPPY_PAY = 154; // HappyPay BNPL payment method.
+  FLOAT_BNPL = 152; // Float BNPL payment method.
+  PAYFLEX_BNPL = 153; // PayFlex BNPL payment method.
+  HAPPY_PAY_BNPL = 154; // HappyPay BNPL payment method.
   PEACH_EFT = 155; // PeachEFT bank transfer payment method.
-  MASTERPASS = 156; // Masterpass wallet redirect payment method.
+  MASTERPASS_WALLET = 156; // Masterpass wallet redirect payment method.
 }
 
 // Product type enumeration
