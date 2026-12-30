@@ -886,39 +886,64 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+enum BraintreeAuthorizeStatus {
+    Transaction(BraintreePaymentStatus),
+    ClientToken,
+}
+
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
     flow: Authorize,
-    source: enums::AttemptStatus,
-    mapping: |status| {
-        enums::AttemptStatus::Charged => success(Charged),
-        enums::AttemptStatus::Authorized => success(Authorized),
-        enums::AttemptStatus::Authorizing => non_terminal(Authorizing),
-        enums::AttemptStatus::Voided => non_terminal(Voided),
-        enums::AttemptStatus::AuthenticationPending => non_terminal(AuthenticationPending),
-        enums::AttemptStatus::AuthorizationFailed => failure(AuthorizationFailed),
-        enums::AttemptStatus::Failure => failure(Failure),
-        _ => failure(Failure),
+    source: BraintreeAuthorizeStatus,
+    mapping: |_status| {
+        BraintreeAuthorizeStatus::Transaction(
+            BraintreePaymentStatus::Settling
+            | BraintreePaymentStatus::Settled
+            | BraintreePaymentStatus::SettlementConfirmed
+            | BraintreePaymentStatus::SubmittedForSettlement
+            | BraintreePaymentStatus::SettlementPending
+        ) => success(Charged),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Authorized) => success(Authorized),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Authorizing) => non_terminal(Authorizing),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Voided) => non_terminal(Voided),
+        BraintreeAuthorizeStatus::ClientToken => non_terminal(AuthenticationPending),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::AuthorizedExpired) => failure(AuthorizationFailed),
+        BraintreeAuthorizeStatus::Transaction(
+            BraintreePaymentStatus::Failed
+            | BraintreePaymentStatus::GatewayRejected
+            | BraintreePaymentStatus::ProcessorDeclined
+            | BraintreePaymentStatus::SettlementDeclined
+        ) => failure(Failure),
     },
     runtime: {
         request: PaymentsAuthorizeData<T>,
         response: BraintreeAuthorizeResponse,
-        source: |_common_data, _request, response, _http_status_code| {
-            Ok(match response {
-                BraintreeAuthorizeResponse::AutoCapture(response) => match response {
-                    BraintreePaymentsResponse::PaymentsResponse(response) => response.data.charge_credit_card.transaction.status.clone().into(),
-                    BraintreePaymentsResponse::WalletPaymentsResponse(response) => response.data.charge_payment_method.transaction.status.clone().into(),
-                    BraintreePaymentsResponse::ClientTokenResponse(_) => enums::AttemptStatus::AuthenticationPending,
-                    BraintreePaymentsResponse::ErrorResponse(_) => enums::AttemptStatus::Failure,
-                },
-                BraintreeAuthorizeResponse::ManualCapture(response) => match response {
-                    BraintreeAuthResponse::AuthResponse(response) => response.data.authorize_credit_card.transaction.status.clone().into(),
-                    BraintreeAuthResponse::WalletAuthResponse(response) => response.data.authorize_payment_method.transaction.status.clone().into(),
-                    BraintreeAuthResponse::ClientTokenResponse(_) => enums::AttemptStatus::AuthenticationPending,
-                    BraintreeAuthResponse::ErrorResponse(_) => enums::AttemptStatus::Failure,
-                },
-            })
+        source: |_common_data, _request, response, http_code| {
+            use BraintreeAuthResponse as Auth;
+            use BraintreeAuthorizeResponse::{AutoCapture, ManualCapture};
+            use BraintreePaymentsResponse as Payment;
+
+            let status = match response {
+                AutoCapture(Payment::PaymentsResponse(response)) =>
+                    &response.data.charge_credit_card.transaction.status,
+                AutoCapture(Payment::WalletPaymentsResponse(response)) =>
+                    &response.data.charge_payment_method.transaction.status,
+                ManualCapture(Auth::AuthResponse(response)) =>
+                    &response.data.authorize_credit_card.transaction.status,
+                ManualCapture(Auth::WalletAuthResponse(response)) =>
+                    &response.data.authorize_payment_method.transaction.status,
+                AutoCapture(Payment::ClientTokenResponse(_))
+                | ManualCapture(Auth::ClientTokenResponse(_)) =>
+                    return Ok(BraintreeAuthorizeStatus::ClientToken),
+                AutoCapture(Payment::ErrorResponse(_))
+                | ManualCapture(Auth::ErrorResponse(_)) =>
+                    return Err(ConnectorError::response_handling_failed_with_context(
+                        http_code,
+                        Some("Braintree Authorize GraphQL errors must bypass status mapping".to_string()),
+                    )),
+            };
+            Ok(BraintreeAuthorizeStatus::Transaction(status.clone()))
         },
     },
 }

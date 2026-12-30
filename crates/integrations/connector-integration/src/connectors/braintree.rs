@@ -594,6 +594,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ConnectorError,
     > {
+        // GraphQL errors use the unmapped finalizer so the transformer can return
+        // Braintree's error details and leave the incoming attempt status intact.
         let response = match data.request.is_auto_capture() {
             true => {
                 let response: BraintreePaymentsResponse = res
