@@ -44,3 +44,22 @@ impl TryFrom<ResponseRouterData<HipayRSyncResponse, Self>>
         })
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    flow: RSync,
+    source: i32,
+    mapping: |_status| {
+        25 | 26 => success(Success),
+        65 => failure(Failure),
+        _ => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: HipayRSyncResponse,
+        source: |_, _, response, _| {
+            Ok(response.status)
+        },
+    },
+}

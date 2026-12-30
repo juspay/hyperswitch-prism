@@ -4485,6 +4485,26 @@ fn extract_payment_method_connector_response_from_latest_attempt(
     .map(ConnectorResponseData::with_additional_payment_method_data)
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    flow: SetupMandate,
+    source: StripePaymentStatus,
+    mapping: |_status| {
+        StripePaymentStatus::Succeeded => success(Charged),
+        StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        StripePaymentStatus::Processing | StripePaymentStatus::RequiresConfirmation
+        | StripePaymentStatus::RequiresCapture | StripePaymentStatus::Chargeable
+        | StripePaymentStatus::Consumed | StripePaymentStatus::Pending | StripePaymentStatus::Unknown => non_terminal(Pending),
+        StripePaymentStatus::Failed | StripePaymentStatus::RequiresPaymentMethod | StripePaymentStatus::Canceled => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: SetupMandateResponse,
+        source: |_, _, response, _| Ok(response.status.clone()),
+    },
+}
+
 impl<F, Req> TryFrom<ResponseRouterData<SetupMandateResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where

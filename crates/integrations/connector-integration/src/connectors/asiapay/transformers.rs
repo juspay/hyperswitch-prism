@@ -34,7 +34,10 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use super::{Asiapay, AsiapayAmountConvertor, AsiapayRouterData};
-use crate::types::ResponseRouterData;
+use crate::{
+    connectors::macros::{ConvertBridgeResponse, FlowStatusMappingProbe},
+    types::ResponseRouterData,
+};
 
 mod common;
 mod psync;
@@ -961,6 +964,45 @@ pub(super) fn build_native_authorize_response(
     }
 }
 
+#[derive(Clone, Copy)]
+enum NativeAuthorizeStatus {
+    BrowserHandoff,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Asiapay<T>,
+    flow: Authorize,
+    source: NativeAuthorizeStatus,
+    mapping: |status| {
+        NativeAuthorizeStatus::BrowserHandoff => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: NativeAuthorizeResponse,
+        source: |_common_data, _request, _response, _http_status_code| {
+            Ok(NativeAuthorizeStatus::BrowserHandoff)
+        },
+    },
+}
+
+impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<NativeAuthorizeResponse, Self>>
+    for AsiapayAuthorizeRouterData<T>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<NativeAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let mut router_data = item.router_data;
+        let native = item.response;
+        router_data.resource_common_data.status = native.status;
+        router_data.request.integrity_object = Some(native.integrity_object);
+        router_data.response = Ok(native.response);
+        Ok(router_data)
+    }
+}
+
 pub(crate) fn handle_authorize_response<
     T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize,
 >(
@@ -985,9 +1027,18 @@ pub(crate) fn handle_authorize_response<
         data.request.money.currency(),
     );
 
-    let mut router_data = data.clone();
-    router_data.resource_common_data.status = native.status;
-    router_data.request.integrity_object = Some(native.integrity_object);
-    router_data.response = Ok(native.response);
-    Ok(router_data)
+    let probe = FlowStatusMappingProbe::<
+        Asiapay<T>,
+        Authorize,
+        PaymentsAuthorizeData<T>,
+        NativeAuthorizeResponse,
+    >::new("Asiapay");
+    (&probe).convert_bridge_response(
+        ResponseRouterData {
+            response: native,
+            router_data: data.clone(),
+            http_code: 200,
+        },
+        200,
+    )
 }

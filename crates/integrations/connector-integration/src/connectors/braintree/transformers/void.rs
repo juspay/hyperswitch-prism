@@ -121,3 +121,38 @@ impl<F> TryFrom<ResponseRouterData<BraintreeCancelResponse, Self>>
         }
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    flow: Void,
+    source: Option<BraintreePaymentStatus>,
+    mapping: |status| {
+        Some(BraintreePaymentStatus::Authorized | BraintreePaymentStatus::Authorizing) => non_terminal(Pending),
+        Some(BraintreePaymentStatus::Voided) => success(Voided),
+        Some(
+            BraintreePaymentStatus::Settling
+            | BraintreePaymentStatus::Settled
+            | BraintreePaymentStatus::SettlementConfirmed
+            | BraintreePaymentStatus::SubmittedForSettlement
+            | BraintreePaymentStatus::SettlementPending
+        ) => failure(VoidFailed),
+        Some(
+            BraintreePaymentStatus::AuthorizedExpired
+            | BraintreePaymentStatus::Failed
+            | BraintreePaymentStatus::GatewayRejected
+            | BraintreePaymentStatus::ProcessorDeclined
+            | BraintreePaymentStatus::SettlementDeclined
+        ) | None => failure(Failure),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: BraintreeCancelResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                BraintreeCancelResponse::CancelResponse(response) => Some(response.data.reverse_transaction.reversal.status.clone()),
+                BraintreeCancelResponse::ErrorResponse(_) => None,
+            })
+        },
+    },
+}

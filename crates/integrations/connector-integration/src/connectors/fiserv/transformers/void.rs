@@ -57,6 +57,24 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    flow: Void,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Voided => success(Voided),
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => failure(VoidFailed),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Processing | FiservPaymentStatus::Created | FiservPaymentStatus::Authorized => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: FiservVoidResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
+}
+
 // Implementation for the Void flow response
 impl<F> TryFrom<ResponseRouterData<FiservVoidResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentVoidData, PaymentsResponseData>

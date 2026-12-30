@@ -659,7 +659,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 "hipay",
             ))?;
 
-        finalize_connector_response!(event_builder, response, data, res.status_code)
+        let probe =
+            macros::FlowStatusMappingProbe::<Self, RSync, RefundSyncData, HipayRSyncResponse>::new(
+                "Hipay",
+            );
+        finalize_connector_response!(event_builder, response, data, res.status_code, status_mapping: &probe)
     }
 
     fn get_error_response_v2(

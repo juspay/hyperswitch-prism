@@ -1248,6 +1248,27 @@ pub struct TamaraCaptureResponse {
     pub status: TamaraPaymentStatus,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    flow: Capture,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::New
+        | TamaraPaymentStatus::Approved
+        | TamaraPaymentStatus::Authorised
+        | TamaraPaymentStatus::Updated => non_terminal(Pending),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => success(Charged),
+        TamaraPaymentStatus::Canceled => failure(CaptureFailed),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: TamaraCaptureResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<TamaraCaptureResponse, Self>>
     for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
 {
@@ -1350,6 +1371,27 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 pub struct TamaraVoidResponse {
     pub order_id: String,
     pub status: TamaraPaymentStatus,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    flow: Void,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::New
+        | TamaraPaymentStatus::Approved
+        | TamaraPaymentStatus::Authorised
+        | TamaraPaymentStatus::Updated => non_terminal(Pending),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => failure(VoidFailed),
+        TamaraPaymentStatus::Canceled => success(Voided),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(VoidFailed),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: TamaraVoidResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
 }
 
 impl TryFrom<ResponseRouterData<TamaraVoidResponse, Self>>

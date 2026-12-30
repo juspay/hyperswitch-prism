@@ -880,6 +880,62 @@ domain_types::impl_flow_status_mapping! {
     },
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: Capture,
+    source: PproPaymentStatus,
+    mapping: |_status| {
+        PproPaymentStatus::AuthorizationProcessing
+        | PproPaymentStatus::CaptureProcessing
+        | PproPaymentStatus::AuthenticationPending
+        | PproPaymentStatus::AuthorizationAsync
+        | PproPaymentStatus::CapturePending => non_terminal(Pending),
+        PproPaymentStatus::Captured
+        | PproPaymentStatus::Success
+        | PproPaymentStatus::RefundSettled
+        | PproPaymentStatus::Refunded => success(Charged),
+        PproPaymentStatus::Failed
+        | PproPaymentStatus::Discarded
+        | PproPaymentStatus::Rejected
+        | PproPaymentStatus::Declined => failure(CaptureFailed),
+        PproPaymentStatus::Voided => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: PproCaptureResponse,
+        source: |_common_data, _request, response, _http_status_code| { Ok(response.status.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Ppro<T>,
+    flow: Void,
+    source: PproPaymentStatus,
+    mapping: |_status| {
+        PproPaymentStatus::AuthorizationProcessing
+        | PproPaymentStatus::CaptureProcessing
+        | PproPaymentStatus::AuthenticationPending
+        | PproPaymentStatus::AuthorizationAsync
+        | PproPaymentStatus::CapturePending => non_terminal(Pending),
+        PproPaymentStatus::Captured
+        | PproPaymentStatus::Success
+        | PproPaymentStatus::RefundSettled
+        | PproPaymentStatus::Refunded => failure(VoidFailed),
+        PproPaymentStatus::Failed
+        | PproPaymentStatus::Discarded
+        | PproPaymentStatus::Rejected
+        | PproPaymentStatus::Declined => failure(VoidFailed),
+        PproPaymentStatus::Voided => success(Voided),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: PproVoidResponse,
+        source: |_common_data, _request, response, _http_status_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl<F, Req, T> TryFrom<ResponseRouterData<PproPaymentsResponse, PproRouterData<Self, T>>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where

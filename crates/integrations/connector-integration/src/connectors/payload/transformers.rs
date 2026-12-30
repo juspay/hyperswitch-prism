@@ -515,6 +515,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    flow: SetupMandate,
+    source: responses::PayloadPaymentStatus,
+    mapping: |_status| {
+        responses::PayloadPaymentStatus::Processed => success(Charged),
+        responses::PayloadPaymentStatus::Authorized | responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
+        responses::PayloadPaymentStatus::Voided | responses::PayloadPaymentStatus::Declined | responses::PayloadPaymentStatus::Rejected => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: PayloadPaymentsResponse,
+        source: |_, _, response, _| {
+            let PayloadPaymentsResponse::PayloadCardsResponse(data) = response;
+            Ok(data.status)
+        },
+    },
+}
+
 // SetupMandate response
 impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<PayloadPaymentsResponse, Self>>
