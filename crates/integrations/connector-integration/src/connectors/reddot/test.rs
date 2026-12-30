@@ -188,6 +188,7 @@ fn refund_data() -> RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsRes
             connector_order_id: Default::default(),
             payment_method_data: Default::default(),
             currency_conversion_data: Default::default(),
+            original_authorization_data: Default::default(),
         },
         response: Err(ErrorResponse::default()),
     }
@@ -335,6 +336,7 @@ fn authorize_data() -> AuthorizeData {
             setup_mandate_details: Default::default(),
             connector_feature_data: Default::default(),
             connector_testing_data: Default::default(),
+            client_platform: None,
             payment_channel: Default::default(),
             enable_partial_authorization: Default::default(),
             locale: Default::default(),

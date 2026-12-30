@@ -1,0 +1,44 @@
+{
+  "_webhook_config": {
+    "note": "Offline fixtures. Bodies are base64-encoded Worldpay order notification XML. Worldpay notifications carry no signature, so the source is never reported as verified."
+  },
+  "payment_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/worldpayxml",
+        "headers": {
+          "content-type": "text/xml"
+        },
+        "body": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48IURPQ1RZUEUgcGF5bWVudFNlcnZpY2UgUFVCTElDICItLy9Xb3JsZFBheS8vRFREIFdvcmxkUGF5IFBheW1lbnRTZXJ2aWNlIHYxLy9FTiIgImh0dHA6Ly9kdGQud29ybGRwYXkuY29tL3BheW1lbnRTZXJ2aWNlX3YxLmR0ZCI+PHBheW1lbnRTZXJ2aWNlIHZlcnNpb249IjEuNCIgbWVyY2hhbnRDb2RlPSJSRUdSRVNTSU9OIj48bm90aWZ5PjxvcmRlclN0YXR1c0V2ZW50IG9yZGVyQ29kZT0id3B4bWxfcmVncmVzc2lvbl9vcmRlciI+PHBheW1lbnQ+PHBheW1lbnRNZXRob2Q+VklTQV9DUkVESVQtU1NMPC9wYXltZW50TWV0aG9kPjxhbW91bnQgdmFsdWU9IjYwMDAiIGN1cnJlbmN5Q29kZT0iVVNEIiBleHBvbmVudD0iMiIgZGViaXRDcmVkaXRJbmRpY2F0b3I9ImNyZWRpdCIvPjxsYXN0RXZlbnQ+Q0FQVFVSRUQ8L2xhc3RFdmVudD48L3BheW1lbnQ+PC9vcmRlclN0YXR1c0V2ZW50Pjwvbm90aWZ5PjwvcGF5bWVudFNlcnZpY2U+"
+      },
+      "merchant_event_id": "wpxml_regression_event"
+    }
+  },
+  "payment_failed": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/worldpayxml",
+        "headers": {
+          "content-type": "text/xml"
+        },
+        "body": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48IURPQ1RZUEUgcGF5bWVudFNlcnZpY2UgUFVCTElDICItLy9Xb3JsZFBheS8vRFREIFdvcmxkUGF5IFBheW1lbnRTZXJ2aWNlIHYxLy9FTiIgImh0dHA6Ly9kdGQud29ybGRwYXkuY29tL3BheW1lbnRTZXJ2aWNlX3YxLmR0ZCI+PHBheW1lbnRTZXJ2aWNlIHZlcnNpb249IjEuNCIgbWVyY2hhbnRDb2RlPSJSRUdSRVNTSU9OIj48bm90aWZ5PjxvcmRlclN0YXR1c0V2ZW50IG9yZGVyQ29kZT0id3B4bWxfcmVncmVzc2lvbl9vcmRlciI+PHBheW1lbnQ+PHBheW1lbnRNZXRob2Q+VklTQV9DUkVESVQtU1NMPC9wYXltZW50TWV0aG9kPjxhbW91bnQgdmFsdWU9IjYwMDAiIGN1cnJlbmN5Q29kZT0iVVNEIiBleHBvbmVudD0iMiIgZGViaXRDcmVkaXRJbmRpY2F0b3I9ImNyZWRpdCIvPjxsYXN0RXZlbnQ+UkVGVVNFRDwvbGFzdEV2ZW50PjxJU084NTgzUmV0dXJuQ29kZSBjb2RlPSI1IiBkZXNjcmlwdGlvbj0iUkVGVVNFRCIvPjwvcGF5bWVudD48L29yZGVyU3RhdHVzRXZlbnQ+PC9ub3RpZnk+PC9wYXltZW50U2VydmljZT4="
+      },
+      "merchant_event_id": "wpxml_regression_event"
+    }
+  },
+  "refund_succeeded": {
+    "grpc_req": {
+      "request_details": {
+        "method": "HTTP_METHOD_POST",
+        "uri": "/webhooks/worldpayxml",
+        "headers": {
+          "content-type": "text/xml"
+        },
+        "body": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48IURPQ1RZUEUgcGF5bWVudFNlcnZpY2UgUFVCTElDICItLy9Xb3JsZFBheS8vRFREIFdvcmxkUGF5IFBheW1lbnRTZXJ2aWNlIHYxLy9FTiIgImh0dHA6Ly9kdGQud29ybGRwYXkuY29tL3BheW1lbnRTZXJ2aWNlX3YxLmR0ZCI+PHBheW1lbnRTZXJ2aWNlIHZlcnNpb249IjEuNCIgbWVyY2hhbnRDb2RlPSJSRUdSRVNTSU9OIj48bm90aWZ5PjxvcmRlclN0YXR1c0V2ZW50IG9yZGVyQ29kZT0id3B4bWxfcmVncmVzc2lvbl9vcmRlciI+PHBheW1lbnQ+PHBheW1lbnRNZXRob2Q+VklTQV9DUkVESVQtU1NMPC9wYXltZW50TWV0aG9kPjxhbW91bnQgdmFsdWU9IjYwMDAiIGN1cnJlbmN5Q29kZT0iVVNEIiBleHBvbmVudD0iMiIgZGViaXRDcmVkaXRJbmRpY2F0b3I9ImNyZWRpdCIvPjxsYXN0RXZlbnQ+UkVGVU5ERUQ8L2xhc3RFdmVudD48cmVmZXJlbmNlPndweG1sX3JlZ3Jlc3Npb25fcmVmdW5kPC9yZWZlcmVuY2U+PC9wYXltZW50Pjwvb3JkZXJTdGF0dXNFdmVudD48L25vdGlmeT48L3BheW1lbnRTZXJ2aWNlPg=="
+      },
+      "merchant_event_id": "wpxml_regression_event"
+    }
+  }
+}

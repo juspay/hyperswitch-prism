@@ -19,6 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.30.0
+
+### Features
+
+- **connector:** [Paysafe] add wallet payout mappings and sync ([#3034](https://github.com/juspay/connector-service/pull/3034)) ([`9865dd9`](https://github.com/juspay/connector-service/commit/9865dd9b2f712178a2948264cb03b818edb1c756))
+
+### Bug Fixes
+
+- **clippy:** Resolve rust 1.101 clippy lints across the workspace ([#3131](https://github.com/juspay/connector-service/pull/3131)) ([`0fa952f`](https://github.com/juspay/connector-service/commit/0fa952f45d30668be3a8fb966a60f24293ca01d3))
+
+### Testing
+
+- **connector:** [Worldpayxml] add e2e and regression coverage ([#3132](https://github.com/juspay/connector-service/pull/3132)) ([`c85ae68`](https://github.com/juspay/connector-service/commit/c85ae68c934dd2a5da797aad7e0438b8731e89ea))
+
+**Full Changelog:** [`2026.12.24.1...2026.12.30.0`](https://github.com/juspay/connector-service/compare/2026.12.24.1...2026.12.30.0)
+
+- - -
+
+## 2026.12.24.1
+
+### Features
+
+- **connector:** [ClearSaleBR] add ELO card network support ([#3117](https://github.com/juspay/connector-service/pull/3117)) ([`e6797e9`](https://github.com/juspay/connector-service/commit/e6797e94e2dc9ab239f8a05093662f65d9e8a6f9))
+
+### Bug Fixes
+
+- **e2e:** Preserve the Hyperswitch API base path ([#3094](https://github.com/juspay/connector-service/pull/3094)) ([`162a71d`](https://github.com/juspay/connector-service/commit/162a71d3857da2ded477fb0fdb227d957f121709))
+- **grabpay:** Set terminal attempt_status on Authenticate HTTP errors ([#3123](https://github.com/juspay/connector-service/pull/3123)) ([`7a17518`](https://github.com/juspay/connector-service/commit/7a17518c72d62524fcdce2ae692a6e2a386a8230))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.24.1`](https://github.com/juspay/connector-service/compare/2026.12.24.0...2026.12.24.1)
+
+- - -
+
 ## 2026.12.24.0
 
 ### Features

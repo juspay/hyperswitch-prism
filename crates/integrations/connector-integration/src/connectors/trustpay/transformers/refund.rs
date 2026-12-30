@@ -139,7 +139,7 @@ impl<F, T> TryFrom<ResponseRouterData<RefundResponse, Self>>
             }
         };
         Ok(Self {
-            response: error.map_or_else(|| Ok(response), Err),
+            response: error.map_or(Ok(response), Err),
             ..item.router_data
         })
     }

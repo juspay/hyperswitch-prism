@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, str::FromStr};
 
 use crate::{types::ResponseRouterData, utils::response_amount_to_money};
 use base64::{engine::general_purpose, Engine};
@@ -34,8 +34,9 @@ use domain_types::{
     errors,
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
-        ApplePayPaymentData, CardWithNoCvc, GpayTokenizationData, PaymentMethodData,
-        PaymentMethodDataTypes, RawCardNumber, WalletData, WalletProxyData,
+        AdditionalPaymentData, ApplePayPaymentData, CardWithNoCvc, GpayTokenizationData,
+        PaymentMethodData, PaymentMethodDataTypes, RawCardNumber, WalletAdditionalData, WalletData,
+        WalletProxyData,
     },
     router_data::{ConnectorSpecificConfig, ErrorResponse, FlowStatus},
     router_data_v2::RouterDataV2,
@@ -1117,16 +1118,16 @@ pub enum FiservcommercehubEciIndicator {
 }
 
 /// The vault proxy modifier that writes the network ECI it holds as Fiserv's `eciIndicator`,
-/// mirroring `FiservcommercehubEciIndicator::try_from`: Visa/Amex/Discover 5/6/7, Mastercard
+/// mirroring `FiservcommercehubEciIndicator::from_str`: Visa/Amex/Discover 5/6/7, Mastercard
 /// 2/1/0. The proxy writes an ECI outside the table as `null`, and Fiserv applies its default.
 pub(crate) const FISERV_VAULT_ECI_MODIFIER: &str = "map(05:SECURE_ECOM,5:SECURE_ECOM,\
 02:SECURE_ECOM,2:SECURE_ECOM,06:NON_AUTH_ECOM,6:NON_AUTH_ECOM,01:NON_AUTH_ECOM,1:NON_AUTH_ECOM,\
 07:CHANNEL_ENCRYPTED,7:CHANNEL_ENCRYPTED,00:CHANNEL_ENCRYPTED,0:CHANNEL_ENCRYPTED)";
 
-impl TryFrom<&str> for FiservcommercehubEciIndicator {
-    type Error = error_stack::Report<errors::IntegrationError>;
+impl FromStr for FiservcommercehubEciIndicator {
+    type Err = error_stack::Report<errors::IntegrationError>;
 
-    fn try_from(eci: &str) -> Result<Self, Self::Error> {
+    fn from_str(eci: &str) -> Result<Self, Self::Err> {
         let eci = eci.trim();
         let normalized_eci = eci.to_ascii_uppercase();
         let indicator = match normalized_eci.as_str() {
@@ -1756,7 +1757,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_ref()
             .and_then(|auth_data| auth_data.eci.as_deref())
             .or(wallet_eci.as_deref())
-            .map(FiservcommercehubEciIndicator::try_from)
+            .map(FiservcommercehubEciIndicator::from_str)
             .transpose()?
             .or(vault_wallet_eci);
 
@@ -3260,44 +3261,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .additional_payment_data
             .as_ref()
             .and_then(|data| match data {
-                domain_types::types::AdditionalPaymentData::Card(card_info) => {
-                    match (&card_info.card_exp_month, &card_info.card_exp_year) {
-                        (Some(month), Some(year)) => {
-                            Some(FiservcommercehubTokenCardInfo::from_expiry(month, year))
-                        }
-                        _ => None,
-                    }
+                AdditionalPaymentData::Card(card) => Some(card.as_ref()),
+                AdditionalPaymentData::Wallet(WalletAdditionalData::ApplePay(wallet)) => {
+                    wallet.card_info.as_ref()
                 }
-                domain_types::types::AdditionalPaymentData::Wallet(wallet) => {
-                    let (exp_month, exp_year) = match wallet {
-                        domain_types::payment_method_data::WalletAdditionalData::ApplePay(info) => {
-                            (
-                                info.card_info
-                                    .as_ref()
-                                    .and_then(|ci| ci.card_exp_month.as_ref()),
-                                info.card_info
-                                    .as_ref()
-                                    .and_then(|ci| ci.card_exp_year.as_ref()),
-                            )
-                        }
-                        domain_types::payment_method_data::WalletAdditionalData::GooglePay(
-                            info,
-                        ) => (
-                            info.card_info
-                                .as_ref()
-                                .and_then(|ci| ci.card_exp_month.as_ref()),
-                            info.card_info
-                                .as_ref()
-                                .and_then(|ci| ci.card_exp_year.as_ref()),
-                        ),
-                    };
-                    match (exp_month, exp_year) {
-                        (Some(month), Some(year)) => {
-                            Some(FiservcommercehubTokenCardInfo::from_expiry(month, year))
-                        }
-                        _ => None,
-                    }
+                AdditionalPaymentData::Wallet(WalletAdditionalData::GooglePay(wallet)) => {
+                    wallet.card_info.as_ref()
                 }
+            })
+            .and_then(|card| {
+                Some(FiservcommercehubTokenCardInfo::from_expiry(
+                    card.card_exp_month.as_ref()?,
+                    card.card_exp_year.as_ref()?,
+                ))
             });
 
         let (source, stored_credentials, network_details) = match &router_data
@@ -3750,7 +3726,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                     .as_ref()
                     .and_then(|auth_data| auth_data.eci.as_deref())
                     .or(wallet_eci.as_deref())
-                    .map(FiservcommercehubEciIndicator::try_from)
+                    .map(FiservcommercehubEciIndicator::from_str)
                     .transpose()?,
             },
             additional_data_3ds: build_additional_data_3ds(

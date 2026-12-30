@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use super::transformers::*;
 use common_utils::FloatMajorUnit;
 use hyperswitch_masking::Secret;
@@ -16,7 +18,7 @@ fn vault_eci_modifier_matches_the_eci_mapping() {
         .flat_map(|table| table.split(','))
         .for_each(|entry| {
             let (eci, indicator) = entry.split_once(':').unwrap_or((entry, ""));
-            let mapped = FiservcommercehubEciIndicator::try_from(eci)
+            let mapped = FiservcommercehubEciIndicator::from_str(eci)
                 .ok()
                 .and_then(|mapped| serde_json::to_value(mapped).ok());
             assert_eq!(
@@ -390,5 +392,58 @@ fn vault_wallet_source_is_an_encrypted_decrypted_wallet_of_placeholders() {
             },
             "accountType": "DPAN"
         }))
+    );
+}
+
+#[test]
+fn rate_limit_preserves_status_for_unstructured_bodies() {
+    use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+
+    for body in ["", "Try again later", "<html>Try again later</html>"] {
+        let result = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+            Response {
+                headers: None,
+                response: body.into(),
+                status_code: 429,
+            },
+            None,
+            &ConnectorSpecificConfig::NoKey,
+        );
+        assert_eq!(
+            result.as_ref().ok().map(|error| (
+                error.status_code,
+                error.code.as_str(),
+                error.attempt_status.is_none(),
+            )),
+            Some((429, "CONNECTOR_RATE_LIMITED", true)),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn rate_limit_preserves_structured_connector_error() {
+    use super::{ConnectorCommon, ConnectorSpecificConfig, Fiservcommercehub, Response};
+    use domain_types::payment_method_data::DefaultPCIHolder;
+
+    let result = Fiservcommercehub::<DefaultPCIHolder>::new().build_error_response(
+        Response {
+            headers: None,
+            response:
+                r#"{"error":[{"type":"API_ERROR","code":"LIMIT","message":"Try again later"}]}"#
+                    .into(),
+            status_code: 429,
+        },
+        None,
+        &ConnectorSpecificConfig::NoKey,
+    );
+    assert_eq!(
+        result
+            .as_ref()
+            .ok()
+            .map(|error| (error.status_code, error.code.as_str())),
+        Some((429, "LIMIT")),
+        "{result:?}"
     );
 }

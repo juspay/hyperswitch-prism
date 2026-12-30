@@ -138,6 +138,19 @@ impl ConnectorAuthType {
     }
 }
 
+/// How a Rapid Connect terminal takes payments.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub enum RapidconnectPaymentChannel {
+    Ecommerce {
+        /// Ecommerce Merchant ID, sent as MerchID.
+        merchant_id: Secret<String>,
+        /// Ecommerce Datawire ID, sent as DID.
+        datawire_id: Secret<String>,
+        /// Sent as EcommURL: 1-32 characters, at most 13 for Visa and Discover.
+        merchant_website_url: String,
+    },
+}
+
 /// Connector-specific authentication types.
 ///
 /// Each variant holds the exact credentials a specific connector needs,
@@ -152,6 +165,8 @@ pub struct PaysafePaymentMethodDetails {
     pub apple_pay: Option<HashMap<common_enums::enums::Currency, PaysafeApplePayAccountId>>,
     /// Skrill wallet processing accounts, keyed by currency.
     pub skrill: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
+    /// Skrill 1-Tap processing accounts, keyed by currency.
+    pub skrill_one_tap: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// Neteller wallet processing accounts, keyed by currency.
     pub neteller: Option<HashMap<common_enums::enums::Currency, PaysafeRedirectAccountId>>,
     /// paysafecard processing accounts, keyed by currency.
@@ -212,6 +227,7 @@ pub enum PaysafeAccountKind {
     Interac,
     ApplePay(PaysafeApplePayFlow),
     Skrill,
+    SkrillOneTap,
     Neteller,
     PaysafeGiftCard,
 }
@@ -273,6 +289,13 @@ impl PaysafePaymentMethodDetails {
                     .and_then(|skrill| skrill.get(&currency))
                     .and_then(|skrill| skrill.three_ds.clone()),
                 "Missing skrill account_id",
+            ),
+            PaysafeAccountKind::SkrillOneTap => (
+                self.skrill_one_tap
+                    .as_ref()
+                    .and_then(|accounts| accounts.get(&currency))
+                    .and_then(|account| account.three_ds.clone()),
+                "Missing skrill_one_tap account_id",
             ),
             PaysafeAccountKind::Neteller => (
                 self.neteller
@@ -1300,6 +1323,28 @@ pub enum ConnectorSpecificConfig {
         password: Secret<String>,
         base_url: Option<String>,
     },
+    Rapidconnect {
+        group_id: Secret<String>,
+        terminal_id: Secret<String>,
+        tpp_id: Secret<String>,
+        payment_channel: RapidconnectPaymentChannel,
+        // Optional overrides of Fiserv's merchant record, sent per transaction when set.
+        /// Sent as CustSvcPhoneNumber: digits only, 1-10.
+        customer_service_phone_number: Option<Secret<String>>,
+        /// Sent as MerchCatCode: exactly 4 digits.
+        merchant_category_code: Option<String>,
+        /// Sent as MerchName: 1-38 characters.
+        merchant_name: Option<String>,
+        /// Sent as MerchAddr: 1-30 characters.
+        merchant_street_address: Option<Secret<String>>,
+        /// Sent as MerchCity: 1-20 characters.
+        merchant_city: Option<String>,
+        /// Sent as MerchState: exactly 2 letters or digits.
+        merchant_state: Option<String>,
+        /// Sent as MerchPostalCode: 1-9 letters, digits or spaces.
+        merchant_postal_code: Option<String>,
+        base_url: Option<String>,
+    },
     Pingpong {
         acc_id: Secret<String>,
         client_id: Secret<String>,
@@ -1792,6 +1837,12 @@ impl ConnectorSpecificConfig {
             },
             Kgp { api_key },
             Ipay { username, password },
+            Rapidconnect {
+                group_id,
+                terminal_id,
+                tpp_id,
+                payment_channel
+            },
             Pingpong {
                 acc_id,
                 client_id,
@@ -2382,6 +2433,12 @@ impl ConnectorSpecificConfig {
                 },
                 Kgp { api_key },
                 Ipay { username, password },
+                Rapidconnect {
+                    group_id,
+                    terminal_id,
+                    tpp_id,
+                    payment_channel
+                },
                 Pingpong {
                     acc_id,
                     client_id,
@@ -3281,6 +3338,28 @@ impl ForeignTryFrom<grpc_api_types::payments::ConnectorSpecificConfig> for Conne
                 username: ipay.username.ok_or_else(err)?,
                 password: ipay.password.ok_or_else(err)?,
                 base_url: ipay.base_url,
+            }),
+            AuthType::Rapidconnect(rapidconnect) => Ok(Self::Rapidconnect {
+                group_id: rapidconnect.group_id.ok_or_else(err)?,
+                terminal_id: rapidconnect.terminal_id.ok_or_else(err)?,
+                tpp_id: rapidconnect.tpp_id.ok_or_else(err)?,
+                payment_channel: match rapidconnect.payment_channel.ok_or_else(err)? {
+                    grpc_api_types::payments::rapidconnect_config::PaymentChannel::Ecommerce(
+                        ecommerce,
+                    ) => RapidconnectPaymentChannel::Ecommerce {
+                        merchant_id: ecommerce.merchant_id.ok_or_else(err)?,
+                        datawire_id: ecommerce.datawire_id.ok_or_else(err)?,
+                        merchant_website_url: ecommerce.merchant_website_url.ok_or_else(err)?,
+                    },
+                },
+                customer_service_phone_number: rapidconnect.customer_service_phone_number,
+                merchant_category_code: rapidconnect.merchant_category_code,
+                merchant_name: rapidconnect.merchant_name,
+                merchant_street_address: rapidconnect.merchant_street_address,
+                merchant_city: rapidconnect.merchant_city,
+                merchant_state: rapidconnect.merchant_state,
+                merchant_postal_code: rapidconnect.merchant_postal_code,
+                base_url: rapidconnect.base_url,
             }),
             AuthType::Pingpong(pingpong) => Ok(Self::Pingpong {
                 acc_id: pingpong.acc_id.ok_or_else(err)?,
@@ -4859,6 +4938,9 @@ impl ForeignTryFrom<(&ConnectorAuthType, &connector_types::ConnectorVariant)>
                     }),
                     _ => Err(err().into()),
                 },
+                // The legacy creds path cannot carry the payment channel,
+                // so Rapidconnect is configured only via RapidconnectConfig.
+                ConnectorEnum::Rapidconnect => Err(err().into()),
                 ConnectorEnum::Pingpong => match auth {
                     ConnectorAuthType::SignatureKey {
                         api_key,
