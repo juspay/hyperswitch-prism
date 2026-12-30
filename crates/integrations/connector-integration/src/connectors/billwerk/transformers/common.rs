@@ -72,8 +72,11 @@ impl BillwerkPaymentFlow for Capture {
 
 impl BillwerkPaymentFlow for Void {
     fn correction(status: AttemptStatus) -> Option<AttemptStatus> {
-        matches!(status, AttemptStatus::Authorized | AttemptStatus::Charged)
-            .then_some(AttemptStatus::VoidFailed)
+        match status {
+            AttemptStatus::Authorized => Some(AttemptStatus::Pending),
+            AttemptStatus::Charged => Some(AttemptStatus::VoidFailed),
+            _ => None,
+        }
     }
 }
 

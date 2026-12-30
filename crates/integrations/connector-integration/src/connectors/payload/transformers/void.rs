@@ -31,7 +31,8 @@ domain_types::impl_flow_status_mapping! {
     mapping: |_status| {
         responses::PayloadPaymentStatus::Voided => success(Voided),
         responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
-        responses::PayloadPaymentStatus::Authorized | responses::PayloadPaymentStatus::Processed => failure(VoidFailed),
+        responses::PayloadPaymentStatus::Processed => failure(VoidFailed),
+        responses::PayloadPaymentStatus::Authorized => non_terminal(Pending),
         responses::PayloadPaymentStatus::Declined | responses::PayloadPaymentStatus::Rejected => failure(Failure),
     },
     runtime: {

@@ -633,7 +633,8 @@ domain_types::impl_flow_status_mapping! {
         responses::PayloadPaymentStatus::Processed => success(Charged),
         responses::PayloadPaymentStatus::Processing => non_terminal(Pending),
         responses::PayloadPaymentStatus::Declined | responses::PayloadPaymentStatus::Rejected => failure(Failure),
-        responses::PayloadPaymentStatus::Voided | responses::PayloadPaymentStatus::Authorized => failure(CaptureFailed),
+        responses::PayloadPaymentStatus::Voided => failure(CaptureFailed),
+        responses::PayloadPaymentStatus::Authorized => non_terminal(Pending),
     },
     runtime: {
         request: PaymentsCaptureData,

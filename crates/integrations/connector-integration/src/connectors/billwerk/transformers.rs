@@ -741,7 +741,7 @@ domain_types::impl_flow_status_mapping! {
     source: BillwerkPaymentState,
     mapping: |_status| {
         BillwerkPaymentState::Created => non_terminal(Pending),
-        BillwerkPaymentState::Authorized => failure(VoidFailed),
+        BillwerkPaymentState::Authorized => non_terminal(Pending),
         BillwerkPaymentState::Pending => non_terminal(Pending),
         BillwerkPaymentState::Settled => failure(VoidFailed),
         BillwerkPaymentState::Failed => failure(Failure),

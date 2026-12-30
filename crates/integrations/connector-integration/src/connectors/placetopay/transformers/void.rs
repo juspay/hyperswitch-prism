@@ -38,27 +38,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 #[serde(transparent)]
 pub struct PlacetopayVoidResponse(PlacetopayPaymentsResponse);
 
-domain_types::impl_flow_status_mapping! {
-    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
-    connector: Placetopay<T>,
-    flow: Void,
-    source: PlacetopayTransactionStatus,
-    mapping: |_status| {
-        PlacetopayTransactionStatus::Approved | PlacetopayTransactionStatus::Ok => success(Voided),
-        PlacetopayTransactionStatus::Failed
-        | PlacetopayTransactionStatus::Rejected
-        | PlacetopayTransactionStatus::Error => failure(Failure),
-        PlacetopayTransactionStatus::Pending
-        | PlacetopayTransactionStatus::PendingValidation
-        | PlacetopayTransactionStatus::PendingProcess => non_terminal(Pending),
-    },
-    runtime: {
-        request: PaymentVoidData,
-        response: PlacetopayVoidResponse,
-        source: |_common, _request, response, _http_code| Ok(response.0.status.status.clone()),
-    },
-}
-
 impl TryFrom<ResponseRouterData<PlacetopayVoidResponse, Self>>
     for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
 {
@@ -67,13 +46,30 @@ impl TryFrom<ResponseRouterData<PlacetopayVoidResponse, Self>>
     fn try_from(
         item: ResponseRouterData<PlacetopayVoidResponse, Self>,
     ) -> Result<Self, Self::Error> {
-        let status = item.router_data.resource_common_data.status;
+        let error_code = item.response.0.status.reason.clone();
+        let error_message = item.response.0.status.message.clone();
+        let transaction_id = item.response.0.internal_reference;
         let mut result = Self::try_from(ResponseRouterData {
             response: item.response.0,
             router_data: item.router_data,
             http_code: item.http_code,
         })?;
-        result.resource_common_data.status = status;
+        if result.resource_common_data.status == common_enums::AttemptStatus::Charged {
+            let status = common_enums::AttemptStatus::VoidFailed;
+            result.resource_common_data.status = status;
+            result.response = Err(ErrorResponse {
+                code: error_code
+                    .clone()
+                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_CODE.to_string()),
+                message: error_message
+                    .unwrap_or_else(|| common_utils::consts::NO_ERROR_MESSAGE.to_string()),
+                reason: error_code,
+                connector_transaction_id: Some(transaction_id.to_string()),
+                status_code: item.http_code,
+                attempt_status: Some(domain_types::router_data::FlowStatus::Payment(status)),
+                ..Default::default()
+            });
+        }
         Ok(result)
     }
 }
