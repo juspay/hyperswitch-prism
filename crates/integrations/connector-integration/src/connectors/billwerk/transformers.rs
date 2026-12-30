@@ -737,6 +737,26 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    flow: Capture,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Pending),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
     flow: Void,
     source: BillwerkPaymentState,
     mapping: |_status| {

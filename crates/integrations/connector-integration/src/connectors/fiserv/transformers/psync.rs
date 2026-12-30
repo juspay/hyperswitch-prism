@@ -50,6 +50,32 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 }
 
 // Payment Sync response handling
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    flow: PSync,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => success(Charged),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Processing => non_terminal(Authorizing),
+        FiservPaymentStatus::Voided => success(Voided),
+        FiservPaymentStatus::Authorized => non_terminal(Authorized),
+        FiservPaymentStatus::Created => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: FiservSyncResponse,
+        source: |_, _, response, http_code| {
+            response
+                .sync_responses
+                .first()
+                .map(|payment| payment.gateway_response.transaction_state.clone())
+                .ok_or_else(|| crate::utils::response_handling_fail_for_connector(http_code, "fiserv"))
+        },
+    },
+}
+
 impl<F> TryFrom<ResponseRouterData<FiservSyncResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
