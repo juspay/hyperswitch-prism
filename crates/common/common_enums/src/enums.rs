@@ -2179,6 +2179,8 @@ pub enum CardNetwork {
     GeCapital,
     #[serde(alias = "UATP")]
     Uatp,
+    #[serde(alias = "ELO")]
+    Elo,
 }
 
 impl CardNetwork {

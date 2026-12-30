@@ -342,6 +342,25 @@ message Venmo {
   optional SecretString telephone_number = 1;
 }
 
+// Skrill wallet payout, sent by the merchant.
+message Skrill {
+  // Email of the recipient's Skrill account
+  SecretString email = 1;
+}
+
+// Skrill 1-Tap wallet payout, sent by the merchant.
+message SkrillOneTap {
+  // Consumer identifier the connector holds for the recipient's existing
+  // Skrill 1-Tap subscription; it is not necessarily an email
+  SecretString connector_consumer_id = 1;
+}
+
+// Neteller wallet payout, sent by the merchant.
+message Neteller {
+  // Email of the recipient's Neteller account
+  SecretString email = 1;
+}
+
 message Mifinity {
   // The recipient's MiFinity wallet identifier: either an email address or a
   // MiFinity account number that will receive the funds
@@ -437,6 +456,14 @@ message PayoutMethod {
     GiftCardPayoutData gift_card = 22;
     // BANK TRANSFER METHODS
     TesBankTransferPayout tes = 23;
+
+    // WALLET PAYOUTS
+    // Skrill wallet, identified by the recipient's account email
+    Skrill skrill = 24;
+    // Neteller wallet, identified by the recipient's account email
+    Neteller neteller = 25;
+    // Skrill 1-Tap, identified by the connector's consumer ID for the recipient
+    SkrillOneTap skrill_one_tap = 26;
   }
 }
 

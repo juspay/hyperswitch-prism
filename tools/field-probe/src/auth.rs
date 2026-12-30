@@ -242,6 +242,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
                         three_ds: Some(Secret::new("probe_skrill_acct".to_string())),
                     },
                 )])),
+                skrill_one_tap: None,
                 neteller: None,
                 pay_safe_card: Some(HashMap::from([(
                     common_enums::enums::Currency::EUR,
@@ -940,7 +941,7 @@ pub(crate) fn dummy_auth(connector: &ConnectorEnum) -> ConnectorSpecificConfig {
         ConnectorEnum::Reddot => ConnectorSpecificConfig::Reddot {
             mid: k(),
             secret: k(),
-            acquirer_cybersource: "false".to_string(),
+            acquirer: Some("OTHERS".to_string()),
             base_url: None,
         },
         // `project_id` must be numeric: the connector parses it into the integer

@@ -35,7 +35,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::Deserialize;
 use serde::Serialize;
-use std::fmt::Debug;
+use std::{fmt::Debug, str::FromStr};
 use url::Url;
 
 use crate::types::ResponseRouterData;
@@ -84,9 +84,9 @@ pub enum RapydCardFunding {
     Prepaid,
 }
 
-impl TryFrom<&str> for RapydCardFunding {
-    type Error = error_stack::Report<IntegrationError>;
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+impl FromStr for RapydCardFunding {
+    type Err = error_stack::Report<IntegrationError>;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.to_lowercase().as_str() {
             "credit" => Ok(Self::Credit),
             "debit" => Ok(Self::Debit),
@@ -1703,7 +1703,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                                             network: parse_card_network(
                                                 &data.payment_method.network,
                                             )?,
-                                            card_type: RapydCardFunding::try_from(
+                                            card_type: RapydCardFunding::from_str(
                                                 data.payment_method.pm_type.as_str(),
                                             )?,
                                         },

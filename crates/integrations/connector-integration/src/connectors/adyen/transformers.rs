@@ -1732,6 +1732,7 @@ fn get_adyen_card_network(card_network: common_enums::CardNetwork) -> Option<Car
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }

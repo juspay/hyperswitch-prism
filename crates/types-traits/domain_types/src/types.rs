@@ -1529,6 +1529,7 @@ impl ForeignTryFrom<grpc_api_types::payments::CardNetwork> for CardNetwork {
             grpc_api_types::payments::CardNetwork::GeCapital => Ok(Self::GeCapital),
             grpc_api_types::payments::CardNetwork::Uatp => Ok(Self::Uatp),
             grpc_api_types::payments::CardNetwork::Mydebit => Ok(Self::MyDebit),
+            grpc_api_types::payments::CardNetwork::Elo => Ok(Self::Elo),
             grpc_api_types::payments::CardNetwork::Unspecified => {
                 Err(IntegrationError::InvalidDataFormat {
                     field_name: "card_network",
@@ -8670,6 +8671,7 @@ impl ForeignFrom<CardNetwork> for grpc_payment_types::CardNetwork {
             CardNetwork::GeCapital => Self::GeCapital,
             CardNetwork::Uatp => Self::Uatp,
             CardNetwork::MyDebit => Self::Mydebit,
+            CardNetwork::Elo => Self::Elo,
         }
     }
 }

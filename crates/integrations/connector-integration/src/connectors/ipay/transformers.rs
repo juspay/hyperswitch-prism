@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::RangeInclusive};
+use std::{collections::HashMap, ops::RangeInclusive, str::FromStr};
 
 use base64::Engine;
 use common_enums::{AttemptStatus, CaptureMethod, Currency, PaymentMethodType};
@@ -190,10 +190,10 @@ fn ipay_error_context(suggested_action: &str, additional_context: &str) -> Integ
 #[serde(transparent)]
 pub struct IpayOrderNumber(String);
 
-impl TryFrom<&str> for IpayOrderNumber {
-    type Error = Report<IntegrationError>;
+impl FromStr for IpayOrderNumber {
+    type Err = Report<IntegrationError>;
 
-    fn try_from(reference: &str) -> Result<Self, Self::Error> {
+    fn from_str(reference: &str) -> Result<Self, Self::Err> {
         if reference.is_empty() {
             return Err(utils::missing_field_err(ORDER_NUMBER_SOURCE_FIELD)());
         }
@@ -300,7 +300,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let common = &router_data.resource_common_data;
 
         Ok(Self {
-            order_number: IpayOrderNumber::try_from(
+            order_number: IpayOrderNumber::from_str(
                 common.connector_request_reference_id.as_str(),
             )?,
             amount: IpayAmountConvertor::convert(&router_data.request.money)?,
