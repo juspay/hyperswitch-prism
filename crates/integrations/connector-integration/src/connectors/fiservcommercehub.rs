@@ -596,14 +596,33 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         event_builder: Option<&mut events::Event>,
         _connector_config: &ConnectorSpecificConfig,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: fiservcommercehub::FiservcommercehubErrorResponse = res
+        let parsed = res
             .response
-            .parse_struct("FiservcommercehubErrorResponse")
-            .change_context(
-                crate::utils::response_deserialization_fail(
+            .parse_struct::<fiservcommercehub::FiservcommercehubErrorResponse>(
+                "FiservcommercehubErrorResponse",
+            );
+        let response = match parsed {
+            Ok(response) => response,
+            Err(_) if res.status_code == reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16() => {
+                tracing::warn!(
+                    status_code = res.status_code,
+                    response_bytes = res.response.len(),
+                    "Commerce Hub rate-limit response did not match the error schema"
+                );
+                return Ok(ErrorResponse {
+                    status_code: res.status_code,
+                    code: "CONNECTOR_RATE_LIMITED".to_string(),
+                    message: "Commerce Hub rate limit exceeded".to_string(),
+                    ..ErrorResponse::default()
+                });
+            }
+            Err(error) => {
+                return Err(error.change_context(crate::utils::response_deserialization_fail(
                     res.status_code,
-                "fiservcommercehub: response body did not match the expected format; confirm API version and connector documentation."),
-            )?;
+                    "fiservcommercehub: response body did not match the expected format; confirm API version and connector documentation.",
+                )));
+            }
+        };
 
         with_error_response_body!(event_builder, response);
 
