@@ -12092,6 +12092,10 @@ impl ForeignTryFrom<grpc_payment_types::OriginalAuthorizationData>
                 .transpose()?,
             off_session: value.off_session,
             is_stored_credential: value.is_stored_credential,
+            original_authorized_money: value
+                .original_authorized_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
         })
     }
 }

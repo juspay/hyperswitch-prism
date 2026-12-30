@@ -18,11 +18,11 @@ use domain_types::{
         Void, VoidPC, VoidPostRefund,
     },
     connector_types::{
-        AdditionalConnectorDetails, MandateReference, MandateReferenceId, PaymentFlowData,
-        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundVoidPostRefundData, RefundsData, RefundsResponseData,
-        RepeatPaymentData, ResponseId, SetupMandateRequestData,
+        AdditionalConnectorDetails, MandateReference, MandateReferenceId,
+        OriginalAuthorizationData, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundVoidPostRefundData,
+        RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     errors,
     payment_method_data::{
@@ -909,8 +909,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             None
         } else {
             metadata
-                .original_authorized_amount
-                .as_ref()
+                .initial_authorized_amount(request.original_authorization_data.as_ref())
                 .or(router_data.resource_common_data.authorized_money.as_ref())
                 .or(router_data.resource_common_data.money.as_ref())
                 .map(|original_amount| {
@@ -1947,19 +1946,17 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 "connector_feature_data.reference_trace_numbers.authorization_number",
             )());
         }
-        let original_amount =
-            metadata
-                .original_authorized_amount
-                .as_ref()
-                .ok_or_else(missing_field_err(
-                    "connector_feature_data.original_authorized_amount",
-                ))?;
+        let original_amount = metadata
+            .initial_authorized_amount(request.original_authorization_data.as_ref())
+            .ok_or_else(missing_field_err(
+                "original_authorization_data.original_authorized_amount",
+            ))?;
         if original_amount.currency() != amount.currency() {
             return Err(errors::IntegrationError::InvalidDataFormat {
                 field_name: "amount.currency",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(format!(
-                        "Worldpay RAFT completion reversal currency {} must match the original authorized currency {} from connector_feature_data.original_authorized_amount",
+                        "Worldpay RAFT completion reversal currency {} must match the original authorized currency {}",
                         amount.currency(), original_amount.currency()
                     )),
                     ..Default::default()

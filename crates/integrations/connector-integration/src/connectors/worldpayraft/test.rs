@@ -1,8 +1,10 @@
 use common_enums::{AttemptStatus, CardType};
+use domain_types::connector_types::OriginalAuthorizationData;
 
 use super::transformers::{
-    is_sync_debit, psync_recovered_status, sync_api_transaction_id, WorldpayraftRefundTraceNumbers,
-    WorldpayraftResponseTraceNumbers, WorldpayraftSyncResponse, WorldpayraftTransactionType,
+    is_sync_debit, psync_recovered_status, sync_api_transaction_id, WorldpayraftConnectorMetadata,
+    WorldpayraftRefundTraceNumbers, WorldpayraftResponseTraceNumbers, WorldpayraftSyncResponse,
+    WorldpayraftTransactionType,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -13,6 +15,36 @@ fn check(condition: bool, message: &str) -> TestResult {
     } else {
         Err(std::io::Error::other(message).into())
     }
+}
+
+#[test]
+fn initial_authorized_amount_prefers_explicit_context_and_falls_back_to_metadata() -> TestResult {
+    let metadata = WorldpayraftConnectorMetadata {
+        original_authorized_amount: Some(serde_json::from_value(
+            serde_json::json!({ "amount": 12000, "currency": "USD" }),
+        )?),
+        ..Default::default()
+    };
+    let original_authorization_data = OriginalAuthorizationData {
+        original_authorized_money: Some(serde_json::from_value(
+            serde_json::json!({ "amount": 7500, "currency": "USD" }),
+        )?),
+        ..Default::default()
+    };
+
+    check(
+        metadata
+            .initial_authorized_amount(Some(&original_authorization_data))
+            .is_some_and(|money| money.amount().get_amount_as_i64() == 7500),
+        "expected the explicit initial amount",
+    )?;
+    check(
+        metadata
+            .initial_authorized_amount(Some(&OriginalAuthorizationData::default()))
+            .is_some_and(|money| money.amount().get_amount_as_i64() == 12000),
+        "expected the metadata amount when the explicit field is absent",
+    )?;
+    Ok(())
 }
 
 #[test]

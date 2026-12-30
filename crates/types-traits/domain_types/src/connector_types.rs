@@ -1617,6 +1617,8 @@ pub struct OriginalAuthorizationData {
     pub off_session: Option<bool>,
     /// Whether the authorization used a stored credential (e.g. a saved card).
     pub is_stored_credential: Option<bool>,
+    /// Amount of the initial authorization, before any incremental authorizations.
+    pub original_authorized_money: Option<Money>,
 }
 
 #[derive(Debug, Clone)]
