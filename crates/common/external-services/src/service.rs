@@ -17,7 +17,6 @@ use common_utils::{
 };
 use common_utils::{
     events::{record_json_fields_on_declaring_span, record_on_declaring_span, CompiledLogFields},
-    ext_traits::AsyncExt,
     lineage,
     request::{Method, Request, RequestContent},
     request_metrics::ConnectorLatencyTracker,
@@ -1170,11 +1169,16 @@ where
                             header_map
                         });
 
-                        Ok(Ok(Response {
-                            headers,
-                            response: connector_response.body.into(),
-                            status_code: connector_response.status_code, // Use actual status code from connector
-                        }))
+                        // Route by the connector status, not the vault's HTTP status.
+                        let status_code = connector_response.status_code;
+                        match response_route(status_code) {
+                            Ok(route) => Ok(route(Response {
+                                headers,
+                                response: connector_response.body.into(),
+                                status_code,
+                            })),
+                            Err(err) => Err(report_common_api_client_to_flow(err)),
+                        }
                     } else {
                         // Only the Hyperswitch vault proxy runs transformation steps; sent
                         // directly, the card block would go out unencrypted and unsigned.
@@ -2086,58 +2090,38 @@ pub fn create_certificate(
     parse_ca_pem_bundle(certificate.as_bytes())
 }
 
+type ResponseRoute = fn(Response) -> Result<Response, Response>;
+
+fn response_route(status_code: u16) -> CustomResult<ResponseRoute, ApiClientError> {
+    match status_code {
+        200..=202 | 204 | 302 => Ok(Ok),
+        400..=599 => Ok(Err),
+        _ => {
+            info_log(
+                "UNEXPECTED_RESPONSE",
+                &json!("Unexpected response from server."),
+            );
+            Err(report!(ApiClientError::UnexpectedServerResponse))
+        }
+    }
+}
+
 async fn handle_response(
     response: CustomResult<reqwest::Response, ApiClientError>,
 ) -> CustomResult<Result<Response, Response>, ApiClientError> {
-    response
-        .async_map(|resp| async {
-            let status_code = resp.status().as_u16();
-            let headers = Some(resp.headers().to_owned());
-            match status_code {
-                200..=202 | 302 | 204 => {
-                    let response = resp
-                        .bytes()
-                        .await
-                        .change_context(ApiClientError::ResponseDecodingFailed)?;
-                    Ok(Ok(Response {
-                        headers,
-                        response,
-                        status_code,
-                    }))
-                }
-                500..=599 => {
-                    let bytes = resp.bytes().await.map_err(|error| {
-                        report!(error).change_context(ApiClientError::ResponseDecodingFailed)
-                    })?;
-
-                    Ok(Err(Response {
-                        headers,
-                        response: bytes,
-                        status_code,
-                    }))
-                }
-
-                400..=499 => {
-                    let bytes = resp.bytes().await.map_err(|error| {
-                        report!(error).change_context(ApiClientError::ResponseDecodingFailed)
-                    })?;
-
-                    Ok(Err(Response {
-                        headers,
-                        response: bytes,
-                        status_code,
-                    }))
-                }
-                _ => {
-                    info_log(
-                        "UNEXPECTED_RESPONSE",
-                        &json!("Unexpected response from server."),
-                    );
-                    Err(report!(ApiClientError::UnexpectedServerResponse))
-                }
-            }
-        })
-        .await?
+    let resp = response?;
+    let status_code = resp.status().as_u16();
+    let route = response_route(status_code)?;
+    let headers = Some(resp.headers().to_owned());
+    let response = resp
+        .bytes()
+        .await
+        .change_context(ApiClientError::ResponseDecodingFailed)?;
+    Ok(route(Response {
+        headers,
+        response,
+        status_code,
+    }))
 }
 
 /// Helper function to remove BOM from response bytes and convert to string
