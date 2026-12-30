@@ -798,9 +798,11 @@ fn convert_order_amounts(
     let convert = |amount: &mut Option<MinorUnit>| {
         *amount = amount
             .map(|value| {
-                super::CheckoutAmountConvertor::convert(
-                    &common_utils::types::Money::from_minor_unit(value, currency),
-                )
+                super::AMOUNT_CONVERTER
+                    .convert_minor_unit(value, currency)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: Default::default(),
+                    })
             })
             .transpose()?;
         Ok::<_, error_stack::Report<IntegrationError>>(())

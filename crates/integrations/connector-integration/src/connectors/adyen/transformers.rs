@@ -8703,12 +8703,11 @@ fn get_line_items<
             .iter()
             .enumerate()
             .map(|(i, data)| {
-                let amount = super::AdyenAmountConvertor::convert(
-                    &common_utils::types::Money::from_minor_unit(
-                        data.amount,
-                        item.router_data.request.currency,
-                    ),
-                )?;
+                let amount = super::AMOUNT_CONVERTER
+                    .convert_minor_unit(data.amount, item.router_data.request.currency)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: Default::default(),
+                    })?;
                 Ok(LineItem {
                     amount_including_tax: Some(amount),
                     amount_excluding_tax: Some(amount),
@@ -8850,10 +8849,12 @@ impl AdditionalData {
     }
 }
 
+type AdyenSplitRequest = (Option<String>, Option<Vec<AdyenSplitData>>);
+
 fn get_adyen_split_request(
     split_request: &connector_types::AdyenSplitData,
     currency: common_enums::enums::Currency,
-) -> Result<(Option<String>, Option<Vec<AdyenSplitData>>), Error> {
+) -> Result<AdyenSplitRequest, Error> {
     let splits = split_request
         .split_items
         .iter()
@@ -8861,9 +8862,11 @@ fn get_adyen_split_request(
             let amount = split_item
                 .amount
                 .map(|value| {
-                    super::AdyenAmountConvertor::convert(
-                        &common_utils::types::Money::from_minor_unit(value, currency),
-                    )
+                    super::AMOUNT_CONVERTER
+                        .convert_minor_unit(value, currency)
+                        .change_context(IntegrationError::AmountConversionFailed {
+                            context: Default::default(),
+                        })
                 })
                 .transpose()?
                 .map(|value| Amount { currency, value });

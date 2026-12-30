@@ -174,6 +174,18 @@ impl MinorUnitForConnectorWithOverrides {
         Self { exponent_override }
     }
 
+    /// Converts domain minor units for fields that carry an amount and currency separately.
+    pub fn convert_minor_unit(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let (domain, connector) = self.exponents(currency)?;
+        let amount = scale_minor_units(i128::from(amount.0), domain.into(), connector.into())?;
+        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
+        Ok(MinorUnit::new(minor))
+    }
+
     fn exponents(
         &self,
         currency: enums::Currency,
@@ -187,11 +199,7 @@ impl AmountConvertor for MinorUnitForConnectorWithOverrides {
     type Output = MinorUnit;
 
     fn convert(&self, money: &Money) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, connector) = self.exponents(money.currency)?;
-        let amount =
-            scale_minor_units(i128::from(money.amount.0), domain.into(), connector.into())?;
-        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
-        Ok(MinorUnit::new(minor))
+        self.convert_minor_unit(money.amount, money.currency)
     }
 
     fn convert_back(
