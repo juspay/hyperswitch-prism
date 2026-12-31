@@ -253,6 +253,7 @@ fn authorize_request() -> PaymentsAuthorizeData<DefaultPCIHolder> {
         setup_mandate_details: None,
         connector_feature_data: None,
         connector_testing_data: None,
+        client_platform: None,
         payment_channel: None,
         enable_partial_authorization: None,
         locale: None,
@@ -304,6 +305,7 @@ fn void_request(feature_data: Option<common_utils::pii::SecretSerdeValue>) -> Pa
         metadata: None,
         merchant_order_id: None,
         split_payments: None,
+        original_authorization_data: None,
     }
 }
 

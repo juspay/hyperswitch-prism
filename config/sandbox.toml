@@ -35,6 +35,7 @@ bypass_hosts = ["localhost", "local"]
 bypass_urls = ["localhost", "local"]
 
 [connectors]
+rapidconnect.base_url = "https://stg.dw.us.fdcnet.biz/rc"
 pingpong.base_url = "https://sandbox-acquirer-payment.pingpongx.com"
 ecpay.base_url = "https://payment-stage.ecpay.com.tw"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host

@@ -186,6 +186,7 @@ pub enum ConnectorEnum {
     Fire,
     Kgp,
     Ipay,
+    Rapidconnect,
     Pingpong,
     Ecpay,
 }
@@ -1597,6 +1598,28 @@ impl ConnectorResponseHeaders for PaymentFlowData {
     }
 }
 
+/// Data from the original authorization that a subsequent transaction (capture, void, reversal) must send back.
+/// Named for the card network rule (Visa, Mastercard) that subsequent transactions repeat the original authorization's data.
+#[derive(Debug, Clone, Default)]
+pub struct OriginalAuthorizationData {
+    /// Network transaction id returned on the authorization.
+    pub network_transaction_id: Option<String>,
+    /// Network transaction link id returned on the authorization (e.g. Mastercard TLID).
+    pub network_transaction_link_id: Option<String>,
+    /// Payment method details saved from the authorization (auth code, payment checks).
+    pub additional_payment_data: Option<AdditionalPaymentData>,
+    /// Future usage the authorization was sent with, to tell whether it was a customer-initiated mandate.
+    pub setup_future_usage: Option<common_enums::FutureUsage>,
+    /// Customer acceptance given on the authorization.
+    pub customer_acceptance: Option<CustomerAcceptance>,
+    /// MIT category the authorization declared, for card-on-file schedule indicators.
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// Whether the authorization was a merchant-initiated charge on a stored credential.
+    pub off_session: Option<bool>,
+    /// Whether the authorization used a stored credential (e.g. a saved card).
+    pub is_stored_credential: Option<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PaymentVoidData {
     pub payment_method_data:
@@ -1612,6 +1635,8 @@ pub struct PaymentVoidData {
     pub metadata: Option<SecretSerdeValue>,
     pub merchant_order_id: Option<String>,
     pub split_payments: Option<SplitPaymentsDetails>,
+    /// Data from the original authorization this Void cancels.
+    pub original_authorization_data: Option<OriginalAuthorizationData>,
 }
 
 impl PaymentVoidData {
@@ -1725,6 +1750,8 @@ pub struct PaymentsCancelPostCaptureData {
     pub payment_method_data: Option<PaymentMethodData<DefaultPCIHolder>>,
     /// Capture method of the original payment being reversed.
     pub capture_method: Option<common_enums::CaptureMethod>,
+    /// Data from the original authorization this reversal cancels.
+    pub original_authorization_data: Option<OriginalAuthorizationData>,
 }
 
 impl PaymentsCancelPostCaptureData {
@@ -1809,6 +1836,8 @@ pub struct PaymentsAuthorizeData<T: PaymentMethodDataTypes> {
     pub connector_feature_data: Option<SecretSerdeValue>,
     pub connector_testing_data: Option<SecretSerdeValue>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     pub locale: Option<String>,
     pub redirect_response: Option<ContinueRedirectionResponse>,
@@ -3893,6 +3922,8 @@ pub struct RefundsData {
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
+    /// How the refunded payment was authorized.
+    pub original_authorization_data: Option<OriginalAuthorizationData>,
 }
 
 impl Default for RefundsData {
@@ -3925,6 +3956,7 @@ impl Default for RefundsData {
             connector_order_id: Default::default(),
             payment_method_data: Default::default(),
             currency_conversion_data: Default::default(),
+            original_authorization_data: Default::default(),
         }
     }
 }
@@ -3997,6 +4029,8 @@ pub struct PaymentsCaptureData {
     pub payment_method_data:
         Option<payment_method_data::PaymentMethodData<payment_method_data::DefaultPCIHolder>>,
     pub capture_money: Money,
+    /// Total amount authorized so far: the initial authorization plus any incremental authorizations.
+    pub total_authorized_money: Option<Money>,
     pub currency: Currency,
     pub connector_transaction_id: ResponseId,
     pub multiple_capture_data: Option<MultipleCaptureRequestData>,
@@ -4020,6 +4054,8 @@ pub struct PaymentsCaptureData {
     pub split_settlement: Option<Box<SplitSettlement>>,
     /// Merchant-supplied settlement quote for this operation.
     pub currency_conversion_data: Option<CurrencyConversionData>,
+    /// Data from the original authorization this Capture settles.
+    pub original_authorization_data: Option<OriginalAuthorizationData>,
 }
 
 impl Default for PaymentsCaptureData {
@@ -4031,6 +4067,8 @@ impl Default for PaymentsCaptureData {
                 MinorUnit::default(),
                 Default::default(),
             ),
+            total_authorized_money: Default::default(),
+            original_authorization_data: Default::default(),
             currency: Default::default(),
             connector_transaction_id: Default::default(),
             multiple_capture_data: Default::default(),
@@ -4116,6 +4154,8 @@ pub struct SetupMandateRequestData<T: PaymentMethodDataTypes> {
     pub customer_id: Option<CustomerId>,
     pub integrity_object: Option<SetupMandateIntegrityObject>,
     pub payment_channel: Option<PaymentChannel>,
+    /// The platform the customer paid on (web or a mobile app), from the client's X-Client-Platform header.
+    pub client_platform: Option<common_enums::ClientPlatform>,
     pub enable_partial_authorization: Option<bool>,
     /// Opt in to account name verification for supported connectors.
     pub enable_account_name_verification: Option<bool>,
@@ -6853,6 +6893,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Fire(_) => Ok(Self::Payment(ConnectorEnum::Fire)),
             AuthType::Kgp(_) => Ok(Self::Payment(ConnectorEnum::Kgp)),
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
+            AuthType::Rapidconnect(_) => Ok(Self::Payment(ConnectorEnum::Rapidconnect)),
             AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
             AuthType::Ecpay(_) => Ok(Self::Payment(ConnectorEnum::Ecpay)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),

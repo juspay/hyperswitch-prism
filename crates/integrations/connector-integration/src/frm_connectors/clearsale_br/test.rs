@@ -1581,6 +1581,7 @@ mod tests {
                 grpc_api_types::payments::CardNetwork::Mastercard,
                 CardNetwork::Mastercard,
             ),
+            (grpc_api_types::payments::CardNetwork::Elo, CardNetwork::Elo),
         ] {
             let card =
                 Card::<DefaultPCIHolder>::foreign_try_from(grpc_api_types::payments::CardDetails {
@@ -1611,6 +1612,7 @@ mod tests {
             (CardNetwork::Mastercard, Some(2)),
             (CardNetwork::Visa, Some(3)),
             (CardNetwork::AmericanExpress, Some(5)),
+            (CardNetwork::Elo, Some(10)),
             (CardNetwork::JCB, None),
         ] {
             assert_eq!(clearsale_card_type(Some(&network)), expected);

@@ -177,6 +177,7 @@ pub(super) fn get_barclaycard_card_type(
         | common_enums::CardNetwork::Aurore
         | common_enums::CardNetwork::EftposAustralia
         | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Elo
         | common_enums::CardNetwork::Uatp => None,
     }
 }

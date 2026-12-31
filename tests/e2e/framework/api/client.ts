@@ -33,9 +33,10 @@ export class HyperswitchClient {
   static async create(
     onResponse?: (call: CompletedApiCall) => Promise<void>,
   ): Promise<HyperswitchClient> {
+    const baseURL = `${configuration.hyperswitchBaseUrl.replace(/\/+$/, "")}/`;
     return new HyperswitchClient(
       await request.newContext({
-        baseURL: configuration.hyperswitchBaseUrl,
+        baseURL,
         timeout: 60_000,
         extraHTTPHeaders: { Accept: "application/json" },
       }),
@@ -93,7 +94,7 @@ export class HyperswitchClient {
         ? { "api-key": authentication }
         : { Authorization: `admin-api-key=${authentication.adminApiKey}` };
     try {
-      return await this.api.fetch(path, {
+      return await this.api.fetch(path.replace(/^\/+/, ""), {
         method,
         headers,
         data,
@@ -121,7 +122,7 @@ export class HyperswitchClient {
     const route = path.split("?")[0];
     let response: APIResponse;
     try {
-      response = await this.api.fetch(path, {
+      response = await this.api.fetch(path.replace(/^\/+/, ""), {
         method,
         headers,
         data,

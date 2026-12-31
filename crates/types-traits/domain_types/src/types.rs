@@ -3,7 +3,7 @@ use grpc_api_types::payments::PaymentMethodServiceGetAccountDetailsResponse;
 use std::{borrow::Cow, collections::HashMap, fmt::Debug, str::FromStr};
 
 pub use crate::payment_method_data::{
-    AdditionalCardInfo, AdditionalPaymentData, GooglePayAdditionalData,
+    AdditionalCardInfo, AdditionalPaymentData, CardPaymentChecks, GooglePayAdditionalData,
 };
 
 use crate::{
@@ -95,8 +95,9 @@ pub(crate) fn convert_optional_country_alpha2(
 /// gRPC enums reserve variant 0 for "unspecified", which the wire uses to mean the
 /// caller did not set the field at all. Running that variant through
 /// `foreign_try_from` would turn an unset field into a deliberate choice, so it
-/// becomes `None` here instead. These two exist so that decision lives in one place
-/// rather than being restated in every request conversion that happens to need it.
+/// becomes `None` here instead. This keeps that decision in one place rather than
+/// restating it in every request conversion that needs it; infallible enums use
+/// `impl_enum_foreign_from!` (`ForeignFrom<Proto> for Option<Domain>`) instead.
 fn optional_future_usage(
     value: grpc_payment_types::FutureUsage,
 ) -> Result<Option<common_enums::FutureUsage>, error_stack::Report<IntegrationError>> {
@@ -489,6 +490,7 @@ pub struct Connectors {
     pub fire: ConnectorParams,
     pub kgp: ConnectorParams,
     pub ipay: ConnectorParams,
+    pub rapidconnect: ConnectorParams,
     pub pingpong: ConnectorParams,
     pub ecpay: ConnectorParams,
 }
@@ -1028,6 +1030,7 @@ impl Connectors {
                 patched.kgp.apply(params_patch);
             }
             ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
+            ConnectorEnum::Rapidconnect => patched.rapidconnect.apply(params_patch),
             ConnectorEnum::Pingpong => patched.pingpong.apply(params_patch),
             ConnectorEnum::Ecpay => patched.ecpay.apply(params_patch),
         }
@@ -1527,6 +1530,7 @@ impl ForeignTryFrom<grpc_api_types::payments::CardNetwork> for CardNetwork {
             grpc_api_types::payments::CardNetwork::GeCapital => Ok(Self::GeCapital),
             grpc_api_types::payments::CardNetwork::Uatp => Ok(Self::Uatp),
             grpc_api_types::payments::CardNetwork::Mydebit => Ok(Self::MyDebit),
+            grpc_api_types::payments::CardNetwork::Elo => Ok(Self::Elo),
             grpc_api_types::payments::CardNetwork::Unspecified => {
                 Err(IntegrationError::InvalidDataFormat {
                     field_name: "card_network",
@@ -4366,6 +4370,7 @@ pub struct AuthorizationRequest {
     pub payment_experience: Option<grpc_payment_types::PaymentExperience>,
     pub description: Option<String>,
     pub payment_channel: grpc_payment_types::PaymentChannel,
+    pub client_platform: grpc_payment_types::ClientPlatform,
     pub locale: Option<String>,
     pub state: Option<grpc_payment_types::ConnectorState>,
     pub threeds_completion_indicator: Option<grpc_payment_types::ThreeDsCompletionIndicator>,
@@ -4443,6 +4448,7 @@ pub struct SetupRecurringRequest {
     pub billing_descriptor: Option<grpc_payment_types::BillingDescriptor>,
     pub locale: Option<String>,
     pub payment_channel: Option<grpc_payment_types::PaymentChannel>,
+    pub client_platform: Option<grpc_payment_types::ClientPlatform>,
     pub complete_authorize_url: Option<String>,
     pub off_session: Option<bool>,
     /// Whether this payment uses a previously stored credential.
@@ -4521,6 +4527,7 @@ impl From<grpc_payment_types::PaymentServiceAuthorizeRequest> for AuthorizationR
             payment_experience: Some(req.payment_experience()),
             description: req.description.clone(),
             payment_channel: req.payment_channel(),
+            client_platform: req.client_platform(),
             locale: req.locale.clone(),
             state: req.state.clone(),
             tokenization_strategy,
@@ -4605,6 +4612,7 @@ impl From<grpc_payment_types::PaymentServiceProxyAuthorizeRequest> for Authoriza
             payment_experience: None,
             description: req.description.clone(),
             payment_channel: grpc_payment_types::PaymentChannel::Unspecified,
+            client_platform: grpc_payment_types::ClientPlatform::Unspecified,
             locale: None,
             state: req.state,
             threeds_completion_indicator,
@@ -4670,6 +4678,9 @@ impl From<grpc_payment_types::PaymentServiceSetupRecurringRequest> for SetupRecu
             payment_channel: req
                 .payment_channel
                 .and_then(|v| grpc_payment_types::PaymentChannel::try_from(v).ok()),
+            client_platform: req
+                .client_platform
+                .and_then(|v| grpc_payment_types::ClientPlatform::try_from(v).ok()),
             complete_authorize_url: req.complete_authorize_url,
             off_session: req.off_session,
             is_stored_credential: req.is_stored_credential,
@@ -4737,6 +4748,7 @@ impl From<grpc_payment_types::PaymentServiceProxySetupRecurringRequest> for Setu
             billing_descriptor: None,
             locale: None,
             payment_channel: None,
+            client_platform: None,
             complete_authorize_url: None,
             off_session: None,
             is_stored_credential: None,
@@ -5321,6 +5333,19 @@ impl_enum_foreign_from! {
     PremiumCustomerStatus => PremiumCustomerStatus {
         PremiumCustomer => PremiumCustomer,
         NonPremiumCustomer => NonPremiumCustomer,
+    },
+    // Unspecified means unset; the bare MitCategory conversion would turn it into Unscheduled.
+    MitCategory => MitCategory {
+        RecurringMit => Recurring,
+        SubscriptionMit => Subscription,
+        InstallmentMit => Installment,
+        UnscheduledMit => Unscheduled,
+        ResubmissionMit => Resubmission,
+    },
+    ClientPlatform => ClientPlatform {
+        Web => Web,
+        Ios => Ios,
+        Android => Android,
     },
 }
 
@@ -6367,6 +6392,9 @@ impl<
             connector_feature_data,
             connector_testing_data,
             payment_channel,
+            client_platform: Option::<common_enums::ClientPlatform>::foreign_from(
+                value.client_platform,
+            ),
             enable_partial_authorization: value.enable_partial_authorization,
             locale: value.locale.clone(),
             continue_redirection_url: value
@@ -6573,6 +6601,9 @@ impl<
                 })?,
             integrity_object: None,
             payment_channel,
+            client_platform: value
+                .client_platform
+                .and_then(Option::<common_enums::ClientPlatform>::foreign_from),
             enable_partial_authorization: value.enable_partial_authorization,
             enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
@@ -8626,6 +8657,7 @@ impl ForeignFrom<CardNetwork> for grpc_payment_types::CardNetwork {
             CardNetwork::GeCapital => Self::GeCapital,
             CardNetwork::Uatp => Self::Uatp,
             CardNetwork::MyDebit => Self::Mydebit,
+            CardNetwork::Elo => Self::Elo,
         }
     }
 }
@@ -12040,6 +12072,32 @@ impl ForeignTryFrom<PaymentMethodServiceEligibilityRequest> for PaymentMethodEli
     }
 }
 
+impl ForeignTryFrom<grpc_payment_types::OriginalAuthorizationData>
+    for connector_types::OriginalAuthorizationData
+{
+    type Error = IntegrationError;
+
+    fn foreign_try_from(
+        value: grpc_payment_types::OriginalAuthorizationData,
+    ) -> Result<Self, error_stack::Report<Self::Error>> {
+        Ok(Self {
+            setup_future_usage: optional_future_usage(value.setup_future_usage())?,
+            mit_category: Option::<common_enums::MitCategory>::foreign_from(value.mit_category()),
+            network_transaction_id: value.network_transaction_id,
+            network_transaction_link_id: value.network_transaction_link_id,
+            additional_payment_data: value
+                .additional_payment_data
+                .and_then(Option::<AdditionalPaymentData>::foreign_from),
+            customer_acceptance: value
+                .customer_acceptance
+                .map(mandates::CustomerAcceptance::foreign_try_from)
+                .transpose()?,
+            off_session: value.off_session,
+            is_stored_credential: value.is_stored_credential,
+        })
+    }
+}
+
 impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
     type Error = IntegrationError;
 
@@ -12061,6 +12119,10 @@ impl ForeignTryFrom<PaymentServiceVoidRequest> for PaymentVoidData {
             .flatten();
         let currency = amount.as_ref().map(|amount| amount.currency());
         Ok(Self {
+            original_authorization_data: value
+                .original_authorization_data
+                .map(connector_types::OriginalAuthorizationData::foreign_try_from)
+                .transpose()?,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -12102,6 +12164,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceReverseRequest>
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         let capture_method = Some(CaptureMethod::foreign_try_from(value.capture_method())?);
         Ok(Self {
+            original_authorization_data: value
+                .original_authorization_data
+                .map(connector_types::OriginalAuthorizationData::foreign_try_from)
+                .transpose()?,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -13392,6 +13458,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceRefundRequest> for R
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
                 .transpose()?,
+            original_authorization_data: value
+                .original_authorization_data
+                .map(connector_types::OriginalAuthorizationData::foreign_try_from)
+                .transpose()?,
         })
     }
 }
@@ -13883,6 +13953,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
         }?;
 
         Ok(Self {
+            original_authorization_data: value
+                .original_authorization_data
+                .map(connector_types::OriginalAuthorizationData::foreign_try_from)
+                .transpose()?,
             payment_method_data: value
                 .payment_method
                 .map(PaymentMethodData::<DefaultPCIHolder>::foreign_try_from)
@@ -13898,6 +13972,10 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentServiceCaptureRequest>
                 .map(connector_types::DomainData::foreign_try_from)
                 .transpose()?,
             capture_money: amount.clone(),
+            total_authorized_money: value
+                .total_authorized_amount
+                .map(crate::money::from_proto_money)
+                .transpose()?,
             currency: amount.currency(),
             connector_transaction_id,
             multiple_capture_data,
@@ -14717,6 +14795,8 @@ impl<
                 });
 
         let payment_channel = optional_payment_channel(value.payment_channel())?;
+        let client_platform =
+            Option::<common_enums::ClientPlatform>::foreign_from(value.client_platform());
 
         let mit_category = match value.mit_category() {
             grpc_payment_types::MitCategory::Unspecified => None,
@@ -14790,6 +14870,7 @@ impl<
             billing_descriptor,
             merchant_order_id: value.merchant_order_id,
             payment_channel,
+            client_platform,
             enable_partial_authorization: value.enable_partial_authorization,
             enable_account_name_verification: value.enable_account_name_verification,
             locale: value.locale.clone(),
@@ -16047,6 +16128,10 @@ fn grpc_card_info_to_domain(card: grpc_payment_types::AdditionalCardInfo) -> Add
         funding_source,
         issuer_country,
         card_network: card.card_network,
+        payment_checks: card.payment_checks.map(|checks| CardPaymentChecks {
+            avs_result_code: checks.avs_result_code,
+            cvv_result_code: checks.cvv_result_code,
+        }),
     }
 }
 
@@ -23029,6 +23114,7 @@ pub fn tokenized_authorize_to_base(
         payment_experience: v.payment_experience,
         description: v.description,
         payment_channel: v.payment_channel,
+        client_platform: None,
         test_mode: v.test_mode,
         enable_partial_authorization: v.enable_partial_authorization,
         integrity_specifications: v.integrity_specifications,
@@ -23146,6 +23232,7 @@ pub fn tokenized_setup_recurring_to_base(
         order_id: None,
         order_tax_amount: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         request_extended_authorization: None,
         request_incremental_authorization: false,
@@ -23251,6 +23338,7 @@ pub fn proxied_authorize_to_base(
         request_incremental_authorization: None,
         request_extended_authorization: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         order_category: v.order_category,
         order_details: Vec::new(),
@@ -23390,6 +23478,7 @@ pub fn proxied_setup_recurring_to_base(
         order_id: None,
         order_tax_amount: None,
         payment_channel: None,
+        client_platform: None,
         payment_experience: None,
         request_extended_authorization: None,
         request_incremental_authorization: false,
