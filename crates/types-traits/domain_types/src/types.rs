@@ -3635,7 +3635,9 @@ impl ForeignTryFrom<grpc_api_types::payments::PaymentMethodType> for PaymentMeth
             }
             grpc_api_types::payments::PaymentMethodType::Affirm => Ok(PaymentMethodType::Affirm),
             grpc_api_types::payments::PaymentMethodType::FloatBnpl => Ok(PaymentMethodType::Float),
-            grpc_api_types::payments::PaymentMethodType::PayflexBnpl => Ok(PaymentMethodType::Payflex),
+            grpc_api_types::payments::PaymentMethodType::PayflexBnpl => {
+                Ok(PaymentMethodType::Payflex)
+            }
             grpc_api_types::payments::PaymentMethodType::HappyPayBnpl => {
                 Ok(PaymentMethodType::HappyPay)
             }

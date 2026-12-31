@@ -16,8 +16,7 @@ use domain_types::{
 };
 use hyperswitch_masking::Secret;
 use interfaces::{
-    connector_types::VerifyRedirectResponse,
-    verification::ConnectorSourceVerificationSecrets,
+    connector_types::VerifyRedirectResponse, verification::ConnectorSourceVerificationSecrets,
     webhooks::IncomingWebhook,
 };
 use serde_json::{json, Value};
@@ -25,8 +24,7 @@ use serde_json::{json, Value};
 use super::{
     transformers::{
         map_webhook_event_type, non_card_profile_id, PeachpaymentsV2AuthType,
-        PeachpaymentsV2IntentStatus, PeachpaymentsV2RefundStatus,
-        PeachpaymentsV2WebhookEventType,
+        PeachpaymentsV2IntentStatus, PeachpaymentsV2RefundStatus, PeachpaymentsV2WebhookEventType,
     },
     BrowserReturnMode, PeachpaymentsV2,
 };
@@ -88,10 +86,7 @@ fn post_request(body: &str) -> RequestDetails {
     RequestDetails {
         method: HttpMethod::Post,
         uri: None,
-        headers: HashMap::from([(
-            "Content-Type".to_string(),
-            FORM_CONTENT_TYPE.to_string(),
-        )]),
+        headers: HashMap::from([("Content-Type".to_string(), FORM_CONTENT_TYPE.to_string())]),
         body: body.as_bytes().to_vec(),
         query_params: None,
     }
@@ -124,10 +119,7 @@ fn assert_invalid_data(
         } => {
             assert_eq!(*field_name, expected_field);
             if let Some(expected_detail) = expected_detail {
-                assert_eq!(
-                    context.additional_context.as_deref(),
-                    Some(expected_detail)
-                );
+                assert_eq!(context.additional_context.as_deref(), Some(expected_detail));
             }
         }
         other => panic!("expected InvalidDataFormat for {expected_field}, got {other:?}"),
@@ -302,10 +294,7 @@ fn browser_return_canonical_message_sorts_decoded_pairs_deterministically() {
         Some("secret%20value")
     );
     assert_eq!(parsed.details.amount.as_deref(), Some("60.00"));
-    assert_eq!(
-        parsed.details.manual_retry_allowed.as_deref(),
-        Some("true")
-    );
+    assert_eq!(parsed.details.manual_retry_allowed.as_deref(), Some("true"));
 }
 
 #[test]
@@ -314,12 +303,9 @@ fn signed_get_browser_return_verifies_and_detects_tampering() {
     let mut request = get_request(None);
     request.uri = Some(format!("https://example.test/return?{query}"));
     let connector_config = connector_config();
-    let verified = super::verify_browser_return(
-        &request,
-        BrowserReturnMode::GetQuery,
-        &connector_config,
-    )
-    .expect("valid signed GET return must verify");
+    let verified =
+        super::verify_browser_return(&request, BrowserReturnMode::GetQuery, &connector_config)
+            .expect("valid signed GET return must verify");
 
     assert_eq!(verified.mode, BrowserReturnMode::GetQuery);
     assert_eq!(verified.payment_id, "pay_test_001");
@@ -337,41 +323,31 @@ fn signed_get_browser_return_verifies_and_detects_tampering() {
             connector_config.clone(),
         ))
     };
-    assert!(
-        connector
-            .verify_redirect_response_source(&request, secrets())
-            .expect("valid GET signature must produce a verification result")
-    );
+    assert!(connector
+        .verify_redirect_response_source(&request, secrets())
+        .expect("valid GET signature must produce a verification result"));
 
     let tampered = get_request(Some(query.replacen("amount=60.00", "amount=60.01", 1)));
-    let error = super::verify_browser_return(
-        &tampered,
-        BrowserReturnMode::GetQuery,
-        &connector_config,
-    )
-    .err()
-    .expect("tampered GET return must fail verification");
+    let error =
+        super::verify_browser_return(&tampered, BrowserReturnMode::GetQuery, &connector_config)
+            .err()
+            .expect("tampered GET return must fail verification");
     assert!(matches!(
         error.current_context(),
         IntegrationError::SourceVerificationFailed { .. }
     ));
-    assert!(
-        !connector
-            .verify_redirect_response_source(&tampered, secrets())
-            .expect("GET signature mismatch must be reported as false")
-    );
+    assert!(!connector
+        .verify_redirect_response_source(&tampered, secrets())
+        .expect("GET signature mismatch must be reported as false"));
 }
 
 #[test]
 fn signed_form_post_browser_return_verifies_without_amount_and_detects_tampering() {
     let body = with_signature(POST_FIELDS, POST_SIGNATURE);
     let request = post_request(&body);
-    let verified = super::verify_browser_return(
-        &request,
-        BrowserReturnMode::FormPost,
-        &connector_config(),
-    )
-    .expect("valid signed form POST return must verify");
+    let verified =
+        super::verify_browser_return(&request, BrowserReturnMode::FormPost, &connector_config())
+            .expect("valid signed form POST return must verify");
 
     assert_eq!(verified.mode, BrowserReturnMode::FormPost);
     assert_eq!(verified.payment_id, "pay_test_001");
@@ -389,29 +365,22 @@ fn signed_form_post_browser_return_verifies_without_amount_and_detects_tampering
             connector_config(),
         ))
     };
-    assert!(
-        connector
-            .verify_redirect_response_source(&request, secrets())
-            .expect("valid POST signature must produce a verification result")
-    );
+    assert!(connector
+        .verify_redirect_response_source(&request, secrets())
+        .expect("valid POST signature must produce a verification result"));
 
     let tampered = post_request(&body.replace("status=succeeded", "status=failed"));
-    let error = super::verify_browser_return(
-        &tampered,
-        BrowserReturnMode::FormPost,
-        &connector_config(),
-    )
-    .err()
-    .expect("tampered form POST return must fail verification");
+    let error =
+        super::verify_browser_return(&tampered, BrowserReturnMode::FormPost, &connector_config())
+            .err()
+            .expect("tampered form POST return must fail verification");
     assert!(matches!(
         error.current_context(),
         IntegrationError::SourceVerificationFailed { .. }
     ));
-    assert!(
-        !connector
-            .verify_redirect_response_source(&tampered, secrets())
-            .expect("POST signature mismatch must be reported as false")
-    );
+    assert!(!connector
+        .verify_redirect_response_source(&tampered, secrets())
+        .expect("POST signature mismatch must be reported as false"));
 }
 
 #[test]
@@ -430,7 +399,10 @@ fn browser_return_duplicate_known_fields_are_rejected() {
         assert_invalid_data(&error, field, None);
     }
 
-    let post = format!("{}&amount=60.00&amount=60.01", with_signature(POST_FIELDS, "ignored"));
+    let post = format!(
+        "{}&amount=60.00&amount=60.01",
+        with_signature(POST_FIELDS, "ignored")
+    );
     let error = parse_post_error(&post_request(&post));
     assert_invalid_data(&error, "amount", None);
 }
@@ -455,7 +427,8 @@ fn browser_return_missing_fields_are_controlled_parse_errors() {
         assert_invalid_data(&error, field, None);
     }
 
-    let post_without_optionals = with_signature("payment_id=pay_test_001&status=succeeded", "ignored");
+    let post_without_optionals =
+        with_signature("payment_id=pay_test_001&status=succeeded", "ignored");
     let parsed = super::parse_browser_return(
         &post_request(&post_without_optionals),
         BrowserReturnMode::FormPost,
@@ -489,10 +462,9 @@ fn form_post_browser_return_requires_one_form_content_type() {
     );
 
     let mut duplicate = post_request(&body);
-    duplicate.headers.insert(
-        "content-type".to_string(),
-        FORM_CONTENT_TYPE.to_string(),
-    );
+    duplicate
+        .headers
+        .insert("content-type".to_string(), FORM_CONTENT_TYPE.to_string());
     assert_invalid_data(
         &parse_post_error(&duplicate),
         "request_details.headers.content-type",
@@ -522,23 +494,18 @@ fn incoming_webhook_hmac_uses_exact_raw_body_and_rejects_tampering() {
         body: b"{\"probe\":\"exact bytes\"}\n".to_vec(),
         query_params: None,
     };
-    assert!(
-        connector
-            .verify_webhook_source(request.clone(), None, Some(connector_config()))
-            .expect("valid raw-body HMAC must produce a verification result")
-    );
+    assert!(connector
+        .verify_webhook_source(request.clone(), None, Some(connector_config()))
+        .expect("valid raw-body HMAC must produce a verification result"));
 
     request.body.pop();
-    assert!(
-        !connector
-            .verify_webhook_source(request.clone(), None, Some(connector_config()))
-            .expect("tampered raw-body HMAC must be reported as false")
-    );
+    assert!(!connector
+        .verify_webhook_source(request.clone(), None, Some(connector_config()))
+        .expect("tampered raw-body HMAC must be reported as false"));
 
-    request.headers.insert(
-        "X-WeBhOoK-SiGnAtUrE-512".to_string(),
-        "not-hex".to_string(),
-    );
+    request
+        .headers
+        .insert("X-WeBhOoK-SiGnAtUrE-512".to_string(), "not-hex".to_string());
     let error = connector
         .verify_webhook_source(request.clone(), None, Some(connector_config()))
         .expect_err("invalid hex must be rejected");
@@ -702,12 +669,10 @@ fn webhook_references_route_payment_and_refund_ids_and_reject_mismatches() {
             .expect("unknown content must classify"),
         EventType::IncomingWebhookEventUnspecified
     );
-    assert!(
-        connector
-            .get_webhook_event_reference(unknown)
-            .expect("unknown content reference must not error")
-            .is_none()
-    );
+    assert!(connector
+        .get_webhook_event_reference(unknown)
+        .expect("unknown content reference must not error")
+        .is_none());
 
     let mismatch = webhook_request(webhook_envelope(
         "payment_succeeded",
@@ -760,7 +725,10 @@ fn payment_webhook_success_and_failure_come_from_nested_status() {
                 .and_then(|raw| raw.code.as_deref()),
             Some(status)
         );
-        assert_eq!(response.raw_connector_response.as_deref(), Some(raw_body.as_str()));
+        assert_eq!(
+            response.raw_connector_response.as_deref(),
+            Some(raw_body.as_str())
+        );
         assert_eq!(response.status_code, 200);
     }
 }
@@ -792,7 +760,10 @@ fn refund_webhook_success_and_failure_come_from_nested_status() {
                 .and_then(|raw| raw.code.as_deref()),
             Some(status)
         );
-        assert_eq!(response.raw_connector_response.as_deref(), Some(raw_body.as_str()));
+        assert_eq!(
+            response.raw_connector_response.as_deref(),
+            Some(raw_body.as_str())
+        );
         assert_eq!(response.status_code, 200);
     }
 }
@@ -810,7 +781,11 @@ fn payment_intent_status_wire_values_map_exhaustively() {
             IntentStatus::CancelledPostCapture,
             AttemptStatus::VoidedPostCapture,
         ),
-        ("processing", IntentStatus::Processing, AttemptStatus::Pending),
+        (
+            "processing",
+            IntentStatus::Processing,
+            AttemptStatus::Pending,
+        ),
         (
             "requires_customer_action",
             IntentStatus::RequiresCustomerAction,
@@ -856,7 +831,11 @@ fn payment_intent_status_wire_values_map_exhaustively() {
             IntentStatus::PartiallyCapturedAndProcessing,
             AttemptStatus::CaptureInitiated,
         ),
-        ("conflicted", IntentStatus::Conflicted, AttemptStatus::Unresolved),
+        (
+            "conflicted",
+            IntentStatus::Conflicted,
+            AttemptStatus::Unresolved,
+        ),
         ("expired", IntentStatus::Expired, AttemptStatus::Expired),
     ] {
         let decoded: IntentStatus =
@@ -880,10 +859,18 @@ fn refund_status_wire_values_map_exhaustively() {
     use PeachpaymentsV2RefundStatus as RefundWireStatus;
 
     for (wire, status, expected) in [
-        ("succeeded", RefundWireStatus::Succeeded, RefundStatus::Success),
+        (
+            "succeeded",
+            RefundWireStatus::Succeeded,
+            RefundStatus::Success,
+        ),
         ("failed", RefundWireStatus::Failed, RefundStatus::Failure),
         ("pending", RefundWireStatus::Pending, RefundStatus::Pending),
-        ("review", RefundWireStatus::Review, RefundStatus::ManualReview),
+        (
+            "review",
+            RefundWireStatus::Review,
+            RefundStatus::ManualReview,
+        ),
     ] {
         let decoded: RefundWireStatus =
             serde_json::from_value(json!(wire)).expect("known refund status must deserialize");
@@ -920,11 +907,9 @@ fn signed_json_get_query_browser_return_verifies_and_detects_tampering() {
     let secrets = Some(ConnectorSourceVerificationSecrets::AuthHeaders(
         connector_config(),
     ));
-    assert!(
-        connector
-            .verify_redirect_response_source(&request, secrets.clone())
-            .expect("valid signed JSON GET return must verify")
-    );
+    assert!(connector
+        .verify_redirect_response_source(&request, secrets.clone())
+        .expect("valid signed JSON GET return must verify"));
 
     let redirect_details = connector
         .process_redirect_response(&request, None)
@@ -981,11 +966,9 @@ fn signed_json_get_query_browser_return_verifies_and_detects_tampering() {
     })
     .to_string();
     let tampered = get_request(Some(tampered_query));
-    assert!(
-        !connector
-            .verify_redirect_response_source(&tampered, secrets)
-            .expect("tampered JSON GET return must report false")
-    );
+    assert!(!connector
+        .verify_redirect_response_source(&tampered, secrets)
+        .expect("tampered JSON GET return must report false"));
 }
 
 #[test]

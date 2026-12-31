@@ -580,8 +580,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let router_data = item.router_data;
         let http_code = item.http_code;
         let response_snapshot = PeachpaymentsV2PaymentResponseSnapshot::from(&response);
-        let payment_id =
-            required_payment_response_id(&response_snapshot.payment_id, http_code)?;
+        let payment_id = required_payment_response_id(&response_snapshot.payment_id, http_code)?;
         let status = AttemptStatus::from(response.status);
         let framework_integrity = Some(AuthoriseIntegrityObject {
             amount: response_snapshot.amount,

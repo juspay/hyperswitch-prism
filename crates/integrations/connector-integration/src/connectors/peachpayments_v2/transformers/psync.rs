@@ -15,8 +15,7 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2PaymentsResponse, Self>>
         // PSync is authoritative for the current payment. Build every integrity
         // value from this response rather than carrying forward Authorize data.
         let response_snapshot = PeachpaymentsV2PaymentResponseSnapshot::from(&response);
-        let payment_id =
-            required_payment_response_id(&response_snapshot.payment_id, http_code)?;
+        let payment_id = required_payment_response_id(&response_snapshot.payment_id, http_code)?;
         let status = AttemptStatus::from(response.status);
         let framework_integrity = Some(PaymentSynIntegrityObject {
             amount: response_snapshot.amount,

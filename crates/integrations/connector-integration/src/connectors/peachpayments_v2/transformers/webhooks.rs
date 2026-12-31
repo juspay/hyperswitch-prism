@@ -157,9 +157,11 @@ fn required_webhook_id(
     value: &str,
 ) -> Result<String, error_stack::Report<WebhookError>> {
     if value.trim().is_empty() {
-        Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound).attach_printable(
-            format!("PeachpaymentsV2 webhook contains a blank required {field_name}"),
-        ))
+        Err(
+            error_stack::report!(WebhookError::WebhookReferenceIdNotFound).attach_printable(
+                format!("PeachpaymentsV2 webhook contains a blank required {field_name}"),
+            ),
+        )
     } else {
         Ok(value.to_string())
     }
@@ -177,10 +179,12 @@ pub fn get_webhook_reference(
         None => Ok(None),
         Some(PeachpaymentsV2WebhookResourceClass::Payment) => {
             if body.content.content_type != PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE {
-                return Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
-                    .attach_printable(
-                        "PeachpaymentsV2 payment event must carry content.type payment_details",
-                    ));
+                return Err(
+                    error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
+                        .attach_printable(
+                            "PeachpaymentsV2 payment event must carry content.type payment_details",
+                        ),
+                );
             }
             let payment: PeachpaymentsV2PaymentWebhookReference =
                 serde_json::from_value(body.content.object.clone())
@@ -202,10 +206,12 @@ pub fn get_webhook_reference(
         }
         Some(PeachpaymentsV2WebhookResourceClass::Refund) => {
             if body.content.content_type != PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE {
-                return Err(error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
-                    .attach_printable(
-                        "PeachpaymentsV2 refund event must carry content.type refund_details",
-                    ));
+                return Err(
+                    error_stack::report!(WebhookError::WebhookReferenceIdNotFound)
+                        .attach_printable(
+                            "PeachpaymentsV2 refund event must carry content.type refund_details",
+                        ),
+                );
             }
             let refund: PeachpaymentsV2RefundWebhookReference =
                 serde_json::from_value(body.content.object.clone())
@@ -234,16 +240,18 @@ pub fn get_webhook_reference(
 fn parse_webhook_payment_response(
     body: &PeachpaymentsV2WebhookBody,
 ) -> Result<PeachpaymentsV2PaymentsResponse, error_stack::Report<WebhookError>> {
-    if webhook_resource_class(&body.event_type) != Some(PeachpaymentsV2WebhookResourceClass::Payment)
+    if webhook_resource_class(&body.event_type)
+        != Some(PeachpaymentsV2WebhookResourceClass::Payment)
     {
         return Err(error_stack::report!(WebhookError::WebhookEventTypeNotFound)
             .attach_printable("PeachpaymentsV2 event is not an in-scope payment event"));
     }
     if body.content.content_type != PEACHPAYMENTS_V2_PAYMENT_CONTENT_TYPE {
-        return Err(error_stack::report!(WebhookError::WebhookResourceObjectNotFound)
-            .attach_printable(
+        return Err(
+            error_stack::report!(WebhookError::WebhookResourceObjectNotFound).attach_printable(
                 "PeachpaymentsV2 payment event must carry content.type payment_details",
-            ));
+            ),
+        );
     }
     serde_json::from_value(body.content.object.clone())
         .change_context(WebhookError::WebhookBodyDecodingFailed)
@@ -259,10 +267,11 @@ fn parse_webhook_refund_response(
             .attach_printable("PeachpaymentsV2 event is not an in-scope refund event"));
     }
     if body.content.content_type != PEACHPAYMENTS_V2_REFUND_CONTENT_TYPE {
-        return Err(error_stack::report!(WebhookError::WebhookResourceObjectNotFound)
-            .attach_printable(
+        return Err(
+            error_stack::report!(WebhookError::WebhookResourceObjectNotFound).attach_printable(
                 "PeachpaymentsV2 refund event must carry content.type refund_details",
-            ));
+            ),
+        );
     }
     serde_json::from_value(body.content.object.clone())
         .change_context(WebhookError::WebhookBodyDecodingFailed)
@@ -290,7 +299,9 @@ fn payment_webhook_error_details(
 fn raw_webhook_status_code(
     body: &PeachpaymentsV2WebhookBody,
 ) -> Result<String, error_stack::Report<WebhookError>> {
-    body.content.object.get("status")
+    body.content
+        .object
+        .get("status")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| {

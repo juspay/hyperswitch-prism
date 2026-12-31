@@ -908,12 +908,12 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let signature = request
             .headers
             .iter()
-            .find(|(name, _)| {
-                name.eq_ignore_ascii_case(PEACHPAYMENTS_V2_WEBHOOK_SIGNATURE_HEADER)
-            })
+            .find(|(name, _)| name.eq_ignore_ascii_case(PEACHPAYMENTS_V2_WEBHOOK_SIGNATURE_HEADER))
             .map(|(_, value)| value)
             .ok_or_else(|| error_stack::report!(WebhookError::WebhookSignatureNotFound))
-            .attach_printable("Missing x-webhook-signature-512 header in PeachpaymentsV2 webhook")?;
+            .attach_printable(
+                "Missing x-webhook-signature-512 header in PeachpaymentsV2 webhook",
+            )?;
 
         hex::decode(signature)
             .change_context(WebhookError::WebhookSignatureNotFound)
@@ -1093,10 +1093,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         };
         let parsed = parse_browser_return(request, mode)?;
 
-        let intent_status = serde_json::from_value::<peachpayments_v2::PeachpaymentsV2IntentStatus>(
-            serde_json::Value::String(parsed.details.status.clone()),
-        )
-        .unwrap_or(peachpayments_v2::PeachpaymentsV2IntentStatus::Unknown);
+        let intent_status =
+            serde_json::from_value::<peachpayments_v2::PeachpaymentsV2IntentStatus>(
+                serde_json::Value::String(parsed.details.status.clone()),
+            )
+            .unwrap_or(peachpayments_v2::PeachpaymentsV2IntentStatus::Unknown);
         let status = AttemptStatus::from(intent_status);
 
         let feature_data = connector_feature_data

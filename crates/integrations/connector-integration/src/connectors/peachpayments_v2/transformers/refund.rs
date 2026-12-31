@@ -223,11 +223,8 @@ impl TryFrom<ResponseRouterData<PeachpaymentsV2RefundResponse, Self>>
     ) -> Result<Self, Self::Error> {
         let response = item.response;
         let response_snapshot = PeachpaymentsV2RefundResponseSnapshot::from(&response);
-        let refund_id = required_refund_response_id(
-            "refund_id",
-            &response_snapshot.refund_id,
-            item.http_code,
-        )?;
+        let refund_id =
+            required_refund_response_id("refund_id", &response_snapshot.refund_id, item.http_code)?;
         let payment_id = required_refund_response_id(
             "payment_id",
             &response_snapshot.payment_id,
