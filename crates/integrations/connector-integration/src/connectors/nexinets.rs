@@ -657,6 +657,7 @@ macros::macro_connector_implementation!(
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Nexinets<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Nexinets),
     flow: Authorize,
     source: nexinets::NexinetsPaymentStatus,
     context: NexinetsTransactionType,
