@@ -184,13 +184,7 @@ impl MinorUnitForConnectorWithExponentOverrides {
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
         let (domain_exponent, connector_exponent) =
             self.domain_and_connector_exponents(currency)?;
-        let amount = scale_minor_units(
-            i128::from(amount.0),
-            domain_exponent.into(),
-            connector_exponent.into(),
-        )?;
-        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
-        Ok(MinorUnit::new(minor))
+        amount.rescale(domain_exponent, connector_exponent)
     }
 
     fn domain_and_connector_exponents(
@@ -218,13 +212,8 @@ impl AmountConvertor for MinorUnitForConnectorWithExponentOverrides {
     ) -> Result<Money, error_stack::Report<ParsingError>> {
         let (domain_exponent, connector_exponent) =
             self.domain_and_connector_exponents(currency)?;
-        let amount = scale_minor_units(
-            i128::from(amount.0),
-            connector_exponent.into(),
-            domain_exponent.into(),
-        )?;
-        let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
-        Ok(Money::from_minor_unit(MinorUnit::new(minor), currency))
+        let amount = amount.rescale(connector_exponent, domain_exponent)?;
+        Ok(Money::from_minor_unit(amount, currency))
     }
 }
 
@@ -285,6 +274,26 @@ impl MinorUnit {
     /// checks if the amount is greater than the given value
     pub fn is_greater_than(&self, value: i64) -> bool {
         self.get_amount_as_i64() > value
+    }
+
+    /// Rescales minor units exactly, returning an error on overflow or precision loss.
+    fn rescale(
+        self,
+        source_exponent: u8,
+        target_exponent: u8,
+    ) -> Result<Self, error_stack::Report<ParsingError>> {
+        if source_exponent == target_exponent {
+            return Ok(self);
+        }
+
+        let scaled = scale_minor_units(
+            i128::from(self.0),
+            source_exponent.into(),
+            target_exponent.into(),
+        )?;
+        i64::try_from(scaled)
+            .map(Self)
+            .change_context(ParsingError::IntegerOverflow)
     }
 
     /// Convert the amount to its major denomination based on Currency and return String
