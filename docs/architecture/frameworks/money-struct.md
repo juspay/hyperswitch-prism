@@ -63,6 +63,19 @@ const payment = {
 }
 ```
 
+## Currency requirements for direct Prism callers
+
+For Adyen, Checkout.com, and Access Worldpay, send amounts in Prism minor units and include the payment currency. Prism needs the currency to convert between its own minor units and the connector's.
+
+| Operation | Currency field |
+|---|---|
+| Authorize | `amount.currency` |
+| Capture | `amount_to_capture.currency` |
+| Refund | `refund_amount.currency` |
+| Checkout.com multiple capture sync | `amount.currency` |
+
+Earlier versions could forward a Checkout.com refund without a currency. If your client omitted it, set `refund_amount.currency` to the original payment currency before upgrading Prism. An omitted currency or `CURRENCY_UNSPECIFIED` now returns `Missing required field: refund_amount.currency` before Prism sends the refund.
+
 ## More Information
 
 ### Zero decimal currencies

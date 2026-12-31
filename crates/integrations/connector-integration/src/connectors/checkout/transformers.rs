@@ -4616,7 +4616,7 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
         let reference = item.router_data.request.refund_id.clone();
         Ok(Self {
             amount: Some(super::CheckoutAmountConvertor::convert(
-                &item.router_data.request.refund_money,
+                item.router_data.request.get_refund_money_with_currency()?,
             )?),
             reference,
         })

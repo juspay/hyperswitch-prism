@@ -6819,10 +6819,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         >,
     ) -> Result<Self, Self::Error> {
         let auth_type = AdyenAuthType::try_from(&item.router_data.connector_config)?;
+        let refund_money = item.router_data.request.get_refund_money_with_currency()?;
 
         let (store, splits) = match item.router_data.request.split_refunds.as_ref() {
             Some(connector_types::SplitRefundsDetails::AdyenSplitRefund(adyen_split_data)) => {
-                get_adyen_split_request(adyen_split_data, item.router_data.request.currency)?
+                get_adyen_split_request(adyen_split_data, refund_money.currency())?
             }
             _ => (
                 item.router_data
@@ -6843,10 +6844,8 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         Ok(Self {
             merchant_account: auth_type.merchant_account,
             amount: Amount {
-                currency: item.router_data.request.currency,
-                value: super::AdyenAmountConvertor::convert(
-                    &item.router_data.request.refund_money,
-                )?,
+                currency: refund_money.currency(),
+                value: super::AdyenAmountConvertor::convert(refund_money)?,
             },
             merchant_refund_reason: item.router_data.request.reason.clone(),
             reference: item.router_data.request.refund_id.clone(),

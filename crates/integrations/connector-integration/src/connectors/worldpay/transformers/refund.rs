@@ -37,13 +37,12 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             T,
         >,
     ) -> Result<Self, Self::Error> {
+        let refund_money = item.router_data.request.get_refund_money_with_currency()?;
         Ok(Self {
             reference: item.router_data.request.refund_id.replace('_', "-"),
             value: PaymentValue {
-                amount: super::super::WorldpayAmountConvertor::convert(
-                    &item.router_data.request.refund_money,
-                )?,
-                currency: item.router_data.request.currency,
+                amount: super::super::WorldpayAmountConvertor::convert(refund_money)?,
+                currency: refund_money.currency(),
             },
         })
     }
