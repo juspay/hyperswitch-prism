@@ -138,8 +138,8 @@ pub(crate) mod headers {
 }
 
 // https://docs.worldpay.com/access/products/reference/supported-countries-currencies
-pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
-    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithExponentOverrides =
+    common_utils::types::MinorUnitForConnectorWithExponentOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),

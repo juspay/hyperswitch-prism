@@ -81,8 +81,8 @@ pub(crate) mod headers {
 }
 
 // https://docs.adyen.com/development-resources/currency-codes/
-pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
-    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithExponentOverrides =
+    common_utils::types::MinorUnitForConnectorWithExponentOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),

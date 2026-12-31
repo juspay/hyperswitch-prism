@@ -164,14 +164,16 @@ impl AmountConvertor for ConnectorMinorUnitForConnector {
 
 /// Converts integer minor units between the domain and a connector's API.
 #[derive(Debug)]
-pub struct MinorUnitForConnectorWithOverrides {
-    exponent_override: fn(enums::Currency) -> Option<u8>,
+pub struct MinorUnitForConnectorWithExponentOverrides {
+    connector_exponent_override: fn(enums::Currency) -> Option<u8>,
 }
 
-impl MinorUnitForConnectorWithOverrides {
-    /// Supply only currencies whose API exponent differs from the domain exponent.
-    pub const fn new(exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
-        Self { exponent_override }
+impl MinorUnitForConnectorWithExponentOverrides {
+    /// Return `None` from the override when the connector uses the domain currency exponent.
+    pub const fn new(connector_exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
+        Self {
+            connector_exponent_override,
+        }
     }
 
     /// Converts domain minor units for fields that carry an amount and currency separately.
@@ -180,22 +182,29 @@ impl MinorUnitForConnectorWithOverrides {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, connector) = self.exponents(currency)?;
-        let amount = scale_minor_units(i128::from(amount.0), domain.into(), connector.into())?;
+        let (domain_exponent, connector_exponent) =
+            self.domain_and_connector_exponents(currency)?;
+        let amount = scale_minor_units(
+            i128::from(amount.0),
+            domain_exponent.into(),
+            connector_exponent.into(),
+        )?;
         let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
         Ok(MinorUnit::new(minor))
     }
 
-    fn exponents(
+    fn domain_and_connector_exponents(
         &self,
         currency: enums::Currency,
     ) -> Result<(u8, u8), error_stack::Report<ParsingError>> {
-        let domain = currency_exponent(currency)?;
-        Ok((domain, (self.exponent_override)(currency).unwrap_or(domain)))
+        let domain_exponent = currency_exponent(currency)?;
+        let connector_exponent =
+            (self.connector_exponent_override)(currency).unwrap_or(domain_exponent);
+        Ok((domain_exponent, connector_exponent))
     }
 }
 
-impl AmountConvertor for MinorUnitForConnectorWithOverrides {
+impl AmountConvertor for MinorUnitForConnectorWithExponentOverrides {
     type Output = MinorUnit;
 
     fn convert(&self, money: &Money) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
@@ -207,8 +216,13 @@ impl AmountConvertor for MinorUnitForConnectorWithOverrides {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<Money, error_stack::Report<ParsingError>> {
-        let (domain, connector) = self.exponents(currency)?;
-        let amount = scale_minor_units(i128::from(amount.0), connector.into(), domain.into())?;
+        let (domain_exponent, connector_exponent) =
+            self.domain_and_connector_exponents(currency)?;
+        let amount = scale_minor_units(
+            i128::from(amount.0),
+            connector_exponent.into(),
+            domain_exponent.into(),
+        )?;
         let minor = i64::try_from(amount).change_context(ParsingError::IntegerOverflow)?;
         Ok(Money::from_minor_unit(MinorUnit::new(minor), currency))
     }
@@ -216,13 +230,13 @@ impl AmountConvertor for MinorUnitForConnectorWithOverrides {
 
 fn scale_minor_units(
     amount: i128,
-    source: u32,
-    target: u32,
+    source_exponent: u32,
+    target_exponent: u32,
 ) -> Result<i128, error_stack::Report<ParsingError>> {
     let factor = 10_i128
-        .checked_pow(source.abs_diff(target))
+        .checked_pow(source_exponent.abs_diff(target_exponent))
         .ok_or(ParsingError::IntegerOverflow)?;
-    if target >= source {
+    if target_exponent >= source_exponent {
         amount
             .checked_mul(factor)
             .ok_or_else(|| error_stack::report!(ParsingError::IntegerOverflow))
@@ -527,8 +541,7 @@ impl StringMajorUnit {
 /// The number of implied decimals [`StringTwoDecimalUnit`] always carries.
 const TWO_DECIMAL_EXPONENT: u32 = 2;
 
-/// `10^exponent` for a currency's own ISO 4217 exponent (0, 2, 3 or 4). Errors for a
-/// currency with no decimal configuration rather than assuming two.
+/// Returns the domain currency's number of decimal places, or an error if unconfigured.
 fn currency_exponent(currency: enums::Currency) -> Result<u8, error_stack::Report<ParsingError>> {
     currency
         .number_of_digits_after_decimal_point()
@@ -537,6 +550,7 @@ fn currency_exponent(currency: enums::Currency) -> Result<u8, error_stack::Repor
         ))
 }
 
+/// Returns the number of minor units per major unit (`10^currency_exponent`).
 fn currency_scale(currency: enums::Currency) -> Result<i128, error_stack::Report<ParsingError>> {
     Ok(10_i128.pow(u32::from(currency_exponent(currency)?)))
 }
