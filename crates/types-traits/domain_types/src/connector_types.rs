@@ -188,6 +188,7 @@ pub enum ConnectorEnum {
     Ipay,
     Rapidconnect,
     Pingpong,
+    Ecpay,
 }
 
 // snake case for enum variants
@@ -6894,6 +6895,7 @@ impl ForeignTryFrom<grpc_api_types::payments::connector_specific_config::Config>
             AuthType::Ipay(_) => Ok(Self::Payment(ConnectorEnum::Ipay)),
             AuthType::Rapidconnect(_) => Ok(Self::Payment(ConnectorEnum::Rapidconnect)),
             AuthType::Pingpong(_) => Ok(Self::Payment(ConnectorEnum::Pingpong)),
+            AuthType::Ecpay(_) => Ok(Self::Payment(ConnectorEnum::Ecpay)),
             AuthType::Imerchantsolutions(_) => Ok(Self::Payment(ConnectorEnum::Imerchantsolutions)),
             AuthType::TsysTransit(_) => Ok(Self::Payment(ConnectorEnum::TsysTransit)),
             AuthType::GlobalpaymentsRealex(_) => {

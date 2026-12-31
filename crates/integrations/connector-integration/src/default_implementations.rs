@@ -325,6 +325,7 @@ default_impl_verify_webhook_source_v2!(
         Ipay,
         Rapidconnect,
         Pingpong,
+        Ecpay,
     ],
 );
 // PayPal has its own implementation in paypal.rs
@@ -405,6 +406,7 @@ default_impl_recharge_v2!(
     Rapidconnect,
     Asiapay,
     Pingpong,
+    Ecpay,
     Fire,
     Ipay,
     Revpay,
@@ -700,6 +702,7 @@ default_impl_create_payment_method_v2!(
     Rapidconnect,
     Asiapay,
     Pingpong,
+    Ecpay,
     Fire,
     Ipay,
     Revpay,
@@ -830,6 +833,7 @@ default_impl_get_payment_method_v2!(
     Rapidconnect,
     Asiapay,
     Pingpong,
+    Ecpay,
     Fire,
     Ipay,
     Revpay,
@@ -958,6 +962,7 @@ default_impl_get_payment_method_v2!(
 default_impl_get_payment_method_account_details_v2!(
     Rapidconnect,
     Pingpong,
+    Ecpay,
     Fire,
     Ipay,
     Qwikcilver,
@@ -1213,6 +1218,7 @@ default_impl_payment_method_eligibility_v2!(
         Ipay,
         Rapidconnect,
         Pingpong,
+        Ecpay,
     ],
 );
 
@@ -1283,6 +1289,7 @@ default_impl_refresh_payment_method_v2!(
     Rapidconnect,
     Asiapay,
     Pingpong,
+    Ecpay,
     Fire,
     Ipay,
     Betterpayment,

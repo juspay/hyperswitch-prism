@@ -28,6 +28,9 @@
     "ecommpay": {
       "reason": "Ecommpay staging credentials are not configured in CI, so certification cannot run. The sandbox forces a 3DS challenge on card payments that the harness cannot complete, so Capture, Void and Refund suites cannot reach a settled payment. Authorize, PSync, Capture, Void, Refund, RSync, SetupMandate, RepeatPayment and webhooks were exercised through Hyperswitch, UCS and the Ecommpay sandbox in the GRACE run; Apple Pay and Google Pay were not verified (no live wallet tokens). Remove this entry once credentials are added so CI starts certifying."
     },
+    "ecpay": {
+      "reason": "No ECPay sandbox credentials are configured in CI, and a card payment cannot complete without a shopper: ECPay AIO is a hosted page where the card is entered in the browser, so Authorize only returns a redirect form and Capture, Void, Refund and RSync need an order that was paid on that page. The stage environment also cannot produce a declined payment. Authorize, PSync, Capture, Void, Refund, RSync and the payment-result webhook were exercised through this connector against payment-stage.ecpay.com.tw with ECPay's public test merchant (orders paid by hand); see the PR. Remove this entry once CI has ECPay stage credentials and a browser step for the hosted page."
+    },
     "elavon_pg": {
       "reason": "No Elavon Payment Gateway sandbox credentials exist for this integration yet; sandbox access has not been provisioned. The request the connector emits is proven against a local mock EPG server, driven end to end from Hyperswitch through UCS: card no-3DS settles, and the hosted-payment-page 3DS chain (CreateOrder, PaymentSession, shopper redirect) is exercised from HS with the settle proven at the UCS boundary. Live certification will follow once credentials are available."
     },

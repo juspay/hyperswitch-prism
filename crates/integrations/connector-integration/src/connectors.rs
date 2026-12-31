@@ -368,3 +368,5 @@ pub mod rapidconnect;
 pub use self::rapidconnect::Rapidconnect;
 pub mod pingpong;
 pub use self::pingpong::Pingpong;
+pub mod ecpay;
+pub use self::ecpay::Ecpay;

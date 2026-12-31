@@ -492,6 +492,7 @@ pub struct Connectors {
     pub ipay: ConnectorParams,
     pub rapidconnect: ConnectorParams,
     pub pingpong: ConnectorParams,
+    pub ecpay: ConnectorParams,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug, Default, PartialEq, config_patch_derive::Patch)]
@@ -1031,6 +1032,7 @@ impl Connectors {
             ConnectorEnum::Ipay => patched.ipay.apply(params_patch),
             ConnectorEnum::Rapidconnect => patched.rapidconnect.apply(params_patch),
             ConnectorEnum::Pingpong => patched.pingpong.apply(params_patch),
+            ConnectorEnum::Ecpay => patched.ecpay.apply(params_patch),
         }
 
         Ok(patched)

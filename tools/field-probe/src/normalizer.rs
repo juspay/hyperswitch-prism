@@ -320,6 +320,15 @@ fn replace_json_dynamic_fields(s: &str) -> String {
     // Paybox NUMQUESTION URL parameter (9-digit number derived from wall clock)
     r = replace_url_param_digits(&r, "NUMQUESTION", "000000000");
 
+    // ECPay form bodies: a 10-digit epoch-seconds `TimeStamp`, and the `CheckMacValue`
+    // computed over it, an upper-case SHA-256 hex that `replace_hex_digests` skips.
+    r = replace_url_param_digits(&r, "TimeStamp", "0000000000");
+    r = replace_url_param_upper_hex(
+        &r,
+        "CheckMacValue",
+        "A665A45920422F9D417E4867EFDC4FB8A04A1F3FFF1FA07E998E86F7F7A27AE3",
+    );
+
     // PineLabs/Qwikcilver PascalCase wire key with volatile unquoted-i64 value.
     // `TransactionId` is derived from unix nanoseconds when no caller reference is
     // supplied (the case for field-probe runs), so its raw value flaps every run.
@@ -495,6 +504,30 @@ fn replace_url_param_digits(s: &str, param_name: &str, placeholder: &str) -> Str
     result
 }
 
+/// Replace `PARAM=<upper-case hex>` URL parameter values (signatures such as ECPay's
+/// `CheckMacValue`). Lower-case digests are already covered by `replace_hex_digests`.
+fn replace_url_param_upper_hex(s: &str, param_name: &str, placeholder: &str) -> String {
+    let search = format!("{param_name}=");
+    let mut result = String::with_capacity(s.len());
+    let mut rest = s;
+
+    while let Some(pos) = rest.find(&search) {
+        let val_start = pos + search.len();
+        let val_len = rest[val_start..]
+            .bytes()
+            .take_while(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(b))
+            .count();
+        result.push_str(&rest[..val_start]);
+        if val_len > 0 {
+            result.push_str(placeholder);
+        }
+        rest = &rest[val_start + val_len..];
+    }
+    result.push_str(rest);
+
+    result
+}
+
 #[test]
 fn test_normalize_content() {
     let input =
@@ -523,6 +556,35 @@ fn test_normalize_unquoted_json_nonce_is_stable() {
     );
     assert!(
         first.contains(r#""nonce":1000000000000000,"#),
+        "got: {first}"
+    );
+}
+
+/// ECPay signs every form body with `CheckMacValue`, an upper-case SHA-256 hex that
+/// `replace_hex_digests` skips, computed over a 10-digit epoch-seconds `TimeStamp` that is too
+/// short for `replace_timestamps`. Both change every second, so both are pinned by name.
+#[test]
+fn test_normalize_ecpay_signed_form_body_is_stable() {
+    let first = normalize_content(
+        "MerchantID=probe_merchant&MerchantTradeNo=fdc6b67491bf140ce457&TimeStamp=1765787998\
+         &CheckMacValue=3F8D73A1CD78780642E6CC140A286FCD638EF3EA1578CD23849D0E0F09B169C0",
+    );
+    let second = normalize_content(
+        "MerchantID=probe_merchant&MerchantTradeNo=fdc6b67491bf140ce457&TimeStamp=1765788123\
+         &CheckMacValue=0A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F9",
+    );
+    assert_eq!(
+        first, second,
+        "ECPay's timestamp and signature must normalize to the same value"
+    );
+    assert!(first.contains("&TimeStamp=0000000000&"), "got: {first}");
+    assert!(
+        !first.contains("3F8D73A1"),
+        "raw CheckMacValue leaked: {first}"
+    );
+    // The order number is an identifier the probe chose, not a volatile value.
+    assert!(
+        first.contains("MerchantTradeNo=fdc6b67491bf140ce457&"),
         "got: {first}"
     );
 }
