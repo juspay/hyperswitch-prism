@@ -33,7 +33,10 @@ use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
-use crate::{connectors::novalnet::NovalnetRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::novalnet::{Novalnet, NovalnetRouterData},
+    types::ResponseRouterData,
+};
 
 mod common;
 mod psync;
@@ -1429,6 +1432,22 @@ pub struct NovalnetIncrementalAuthTransactionData {
 pub struct NovalnetIncrementalAuthResponse {
     pub result: ResultData,
     pub transaction: Option<NovalnetIncrementalAuthTransactionData>,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Novalnet<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Novalnet),
+    flow: IncrementalAuthorization,
+    source: (),
+    mapping: |_status| {
+        () => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsIncrementalAuthorizationData,
+        response: NovalnetIncrementalAuthResponse,
+        source: |_common_data, _request, _response, _http_code| { Ok(()) },
+    },
 }
 
 impl TryFrom<ResponseRouterData<NovalnetIncrementalAuthResponse, Self>>

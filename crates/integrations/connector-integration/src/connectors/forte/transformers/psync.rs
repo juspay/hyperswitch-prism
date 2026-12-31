@@ -1,7 +1,8 @@
 use super::*;
+use domain_types::connector_flow::PSync;
 
 // PaymentsResponse
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FortePaymentStatus {
     Complete,
@@ -86,4 +87,26 @@ impl<F> TryFrom<ResponseRouterData<FortePaymentsSyncResponse, Self>>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::forte::Forte<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Forte),
+    flow: PSync,
+    source: FortePaymentStatus,
+    mapping: |_status| {
+        FortePaymentStatus::Complete | FortePaymentStatus::Settled => success(Charged),
+        FortePaymentStatus::Failed => failure(Failure),
+        FortePaymentStatus::Authorized => non_terminal(Authorized),
+        FortePaymentStatus::Ready => non_terminal(Pending),
+        FortePaymentStatus::Voided => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: FortePaymentsSyncResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.status)
+        },
+    },
 }

@@ -8,17 +8,17 @@ use crate::{connectors::billwerk::BillwerkRouterData, types::ResponseRouterData,
 
 use domain_types::{
     connector_flow::{
-        Authorize, Capture, ClientAuthenticationToken, PaymentMethodToken, RSync, RepeatPayment,
-        SetupMandate,
+        Authorize, Capture, ClientAuthenticationToken, PSync, PaymentMethodToken, RSync,
+        RepeatPayment, SetupMandate, Void,
     },
     connector_types::{
         BillwerkClientAuthenticationResponse as BillwerkClientAuthenticationResponseDomain,
         ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
         ConnectorSpecificClientAuthenticationResponse, MandateReference, MandateReferenceId,
         PaymentFlowData, PaymentMethodTokenResponse, PaymentMethodTokenizationData,
-        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
-        SetupMandateRequestData,
+        PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
+        PaymentsSyncData, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
@@ -653,3 +653,129 @@ mod rsync;
 pub use common::*;
 pub use refund::*;
 pub use rsync::*;
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: Authorize,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => success(Authorized),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: PSync,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Authorized),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: RepeatPayment,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Authorized),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => non_terminal(Voided),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: SetupMandate,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Pending),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: Capture,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Pending),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => success(Charged),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
+    flow: Void,
+    source: BillwerkPaymentState,
+    mapping: |_status| {
+        BillwerkPaymentState::Created => non_terminal(Pending),
+        BillwerkPaymentState::Authorized => non_terminal(Pending),
+        BillwerkPaymentState::Pending => non_terminal(Pending),
+        BillwerkPaymentState::Settled => failure(VoidFailed),
+        BillwerkPaymentState::Failed => failure(Failure),
+        BillwerkPaymentState::Cancelled => success(Voided),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: BillwerkPaymentsResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| { Ok(response.state.clone()) },
+    },
+}

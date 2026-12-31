@@ -18,7 +18,11 @@ use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
-use crate::{connectors::givepayments::GivepaymentsRouterData, types::ResponseRouterData, utils};
+use crate::{
+    connectors::givepayments::{Givepayments, GivepaymentsRouterData},
+    types::ResponseRouterData,
+    utils,
+};
 
 mod common;
 mod psync;
@@ -528,4 +532,52 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
             })
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Givepayments),
+    flow: Authorize,
+    source: GivepaymentsPaymentProcessingState,
+    mapping: |_status| {
+        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
+        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
+        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
+        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Captured => success(Charged),
+        GivepaymentsPaymentProcessingState::Settled => success(Charged),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: GivepaymentsPaymentResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Givepayments<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Givepayments),
+    flow: RepeatPayment,
+    source: GivepaymentsPaymentProcessingState,
+    mapping: |_status| {
+        GivepaymentsPaymentProcessingState::Created => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Failed => failure(Failure),
+        GivepaymentsPaymentProcessingState::Voided => non_terminal(Voided),
+        GivepaymentsPaymentProcessingState::Declined => failure(Failure),
+        GivepaymentsPaymentProcessingState::Authorized => non_terminal(Pending),
+        GivepaymentsPaymentProcessingState::Captured => success(Charged),
+        GivepaymentsPaymentProcessingState::Settled => success(Charged),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: GivepaymentsPaymentResponseData,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.processing_state.clone())
+        },
+    },
 }

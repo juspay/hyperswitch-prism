@@ -93,6 +93,55 @@ impl TryFrom<ResponseRouterData<HipayVoidResponse, Self>>
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
+    flow: Void,
+    source: HipayPaymentStatus,
+    mapping: |_status| {
+        HipayPaymentStatus::Blocked
+        | HipayPaymentStatus::Denied
+        | HipayPaymentStatus::Refused
+        | HipayPaymentStatus::Expired
+        | HipayPaymentStatus::ChargedBack
+        | HipayPaymentStatus::SoftDeclined
+        | HipayPaymentStatus::AcquirerNotFound
+        | HipayPaymentStatus::AuthorizationRefused
+        | HipayPaymentStatus::AuthenticationFailed
+        | HipayPaymentStatus::UnableToAuthenticate
+        | HipayPaymentStatus::CouldNotAuthenticate
+        | HipayPaymentStatus::CaptureRefused
+        | HipayPaymentStatus::Captured
+        | HipayPaymentStatus::Collected
+        | HipayPaymentStatus::PartiallyCollected
+        | HipayPaymentStatus::Settled
+        | HipayPaymentStatus::PartiallySettled
+        | HipayPaymentStatus::PartiallyCaptured => failure(VoidFailed),
+        HipayPaymentStatus::Cancelled => success(Voided),
+        HipayPaymentStatus::AuthorizedAndPending
+        | HipayPaymentStatus::AwaitingTerminal
+        | HipayPaymentStatus::PendingPayment
+        | HipayPaymentStatus::CardholderAuthenticated
+        | HipayPaymentStatus::RiskAccepted
+        | HipayPaymentStatus::ChallengeRequested
+        | HipayPaymentStatus::AuthenticationAttempted
+        | HipayPaymentStatus::AuthenticationRequested
+        | HipayPaymentStatus::Authorized
+        | HipayPaymentStatus::CaptureRequested
+        | HipayPaymentStatus::AuthorizationCancellationRequested
+        | HipayPaymentStatus::Created
+        | HipayPaymentStatus::Authenticated => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: HipayVoidResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
+}
+
 // GetFormData implementation for HipayVoidRequest
 impl GetFormData for HipayVoidRequest {
     fn get_form_data(&self) -> MultipartData {

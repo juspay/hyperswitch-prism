@@ -846,6 +846,109 @@ pub enum BraintreePaymentsResponse {
     ErrorResponse(Box<ErrorResponse>),
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum BraintreeAuthorizeResponse {
+    AutoCapture(BraintreePaymentsResponse),
+    ManualCapture(BraintreeAuthResponse),
+}
+
+impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>
+    TryFrom<ResponseRouterData<BraintreeAuthorizeResponse, Self>>
+    for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
+{
+    type Error = Report<ConnectorError>;
+
+    fn try_from(
+        item: ResponseRouterData<BraintreeAuthorizeResponse, Self>,
+    ) -> Result<Self, Self::Error> {
+        let ResponseRouterData {
+            response,
+            router_data,
+            http_code,
+        } = item;
+        match response {
+            BraintreeAuthorizeResponse::AutoCapture(response) => {
+                Self::try_from(ResponseRouterData {
+                    response,
+                    router_data,
+                    http_code,
+                })
+            }
+            BraintreeAuthorizeResponse::ManualCapture(response) => {
+                Self::try_from(ResponseRouterData {
+                    response,
+                    router_data,
+                    http_code,
+                })
+            }
+        }
+    }
+}
+
+enum BraintreeAuthorizeStatus {
+    Transaction(BraintreePaymentStatus),
+    ClientToken,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
+    flow: Authorize,
+    source: BraintreeAuthorizeStatus,
+    mapping: |_status| {
+        BraintreeAuthorizeStatus::Transaction(
+            BraintreePaymentStatus::Settling
+            | BraintreePaymentStatus::Settled
+            | BraintreePaymentStatus::SettlementConfirmed
+            | BraintreePaymentStatus::SubmittedForSettlement
+            | BraintreePaymentStatus::SettlementPending
+        ) => success(Charged),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Authorized) => success(Authorized),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Authorizing) => non_terminal(Authorizing),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::Voided) => non_terminal(Voided),
+        BraintreeAuthorizeStatus::ClientToken => non_terminal(AuthenticationPending),
+        BraintreeAuthorizeStatus::Transaction(BraintreePaymentStatus::AuthorizedExpired) => failure(AuthorizationFailed),
+        BraintreeAuthorizeStatus::Transaction(
+            BraintreePaymentStatus::Failed
+            | BraintreePaymentStatus::GatewayRejected
+            | BraintreePaymentStatus::ProcessorDeclined
+            | BraintreePaymentStatus::SettlementDeclined
+        ) => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: BraintreeAuthorizeResponse,
+        source: |_common_data, _request, response, http_code| {
+            use BraintreeAuthResponse as Auth;
+            use BraintreeAuthorizeResponse::{AutoCapture, ManualCapture};
+            use BraintreePaymentsResponse as Payment;
+
+            let status = match response {
+                AutoCapture(Payment::PaymentsResponse(response)) =>
+                    &response.data.charge_credit_card.transaction.status,
+                AutoCapture(Payment::WalletPaymentsResponse(response)) =>
+                    &response.data.charge_payment_method.transaction.status,
+                ManualCapture(Auth::AuthResponse(response)) =>
+                    &response.data.authorize_credit_card.transaction.status,
+                ManualCapture(Auth::WalletAuthResponse(response)) =>
+                    &response.data.authorize_payment_method.transaction.status,
+                AutoCapture(Payment::ClientTokenResponse(_))
+                | ManualCapture(Auth::ClientTokenResponse(_)) =>
+                    return Ok(BraintreeAuthorizeStatus::ClientToken),
+                AutoCapture(Payment::ErrorResponse(_))
+                | ManualCapture(Auth::ErrorResponse(_)) =>
+                    return Err(ConnectorError::response_handling_failed_with_context(
+                        http_code,
+                        Some("Braintree Authorize GraphQL errors must bypass status mapping".to_string()),
+                    )),
+            };
+            Ok(BraintreeAuthorizeStatus::Transaction(status.clone()))
+        },
+    },
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum BraintreeCompleteChargeResponse {
@@ -1096,6 +1199,42 @@ impl<F, T> TryFrom<ResponseRouterData<BraintreeCaptureResponse, Self>>
             }),
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
+    flow: Capture,
+    source: Option<BraintreePaymentStatus>,
+    mapping: |status| {
+        Some(BraintreePaymentStatus::Authorized | BraintreePaymentStatus::Authorizing) => non_terminal(Pending),
+        Some(BraintreePaymentStatus::Voided) => failure(CaptureFailed),
+        Some(
+            BraintreePaymentStatus::Settling
+            | BraintreePaymentStatus::Settled
+            | BraintreePaymentStatus::SettlementConfirmed
+            | BraintreePaymentStatus::SubmittedForSettlement
+            | BraintreePaymentStatus::SettlementPending
+        ) => success(Charged),
+        Some(
+            BraintreePaymentStatus::AuthorizedExpired
+            | BraintreePaymentStatus::Failed
+            | BraintreePaymentStatus::GatewayRejected
+            | BraintreePaymentStatus::ProcessorDeclined
+            | BraintreePaymentStatus::SettlementDeclined
+        ) | None => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: BraintreeCaptureResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                BraintreeCaptureResponse::SuccessResponse(response) => Some(response.data.capture_transaction.transaction.status.clone()),
+                BraintreeCaptureResponse::ErrorResponse(_) => None,
+            })
+        },
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -2154,4 +2293,42 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             }
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
+    flow: SetupMandate,
+    source: bool,
+    mapping: |status| {
+        true => success(Charged),
+        false => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: BraintreeSetupMandateResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                BraintreeSetupMandateResponse::TokenResponse(_) => true,
+                BraintreeSetupMandateResponse::ErrorResponse(_) => false,
+            })
+        },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
+    flow: VoidPC,
+    source: (),
+    mapping: |_status| {
+        () => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsCancelPostCaptureData,
+        response: BraintreeVoidPCResponse,
+        source: |_common_data, _request, _response, _http_status_code| { Ok(()) },
+    },
 }

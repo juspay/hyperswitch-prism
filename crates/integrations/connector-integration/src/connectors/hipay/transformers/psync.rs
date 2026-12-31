@@ -132,3 +132,36 @@ impl TryFrom<ResponseRouterData<HipayPSyncResponse, Self>>
         }
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
+    flow: PSync,
+    source: Option<i32>,
+    mapping: |_status| {
+        Some(5 | 8 | 9) => failure(AuthenticationFailed),
+        Some(6 | 12 | 61 | 74 | 200) => non_terminal(Pending),
+        Some(15) => success(Voided),
+        Some(16) => non_terminal(Authorized),
+        Some(17) => non_terminal(CaptureInitiated),
+        Some(18 | 20..=23) => success(Charged),
+        Some(19) => success(PartialCharged),
+        Some(73) => failure(CaptureFailed),
+        Some(75) => non_terminal(VoidInitiated),
+        Some(7 | 40 | 77) => non_terminal(AuthenticationPending),
+        Some(1) => non_terminal(Started),
+        Some(41) => non_terminal(AuthenticationSuccessful),
+        _ => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: HipayPSyncResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(match response {
+                HipaySyncResponse::Response { status, .. } => Some(*status),
+                HipaySyncResponse::Error { .. } => None,
+            })
+        },
+    },
+}

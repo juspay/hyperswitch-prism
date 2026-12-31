@@ -8,7 +8,7 @@ use domain_types::{
     payment_method_data::PaymentMethodDataTypes,
 };
 
-use crate::connectors::cryptopay::{CryptopayAmountConvertor, CryptopayRouterData};
+use crate::connectors::cryptopay::{Cryptopay, CryptopayAmountConvertor, CryptopayRouterData};
 use crate::types::ResponseRouterData;
 use common_utils::{
     pii,
@@ -157,6 +157,25 @@ impl TryFrom<&ConnectorSpecificConfig> for CryptopayAuthType {
             .into())
         }
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Cryptopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Cryptopay),
+    flow: Authorize,
+    source: CryptopayPaymentStatus,
+    mapping: |_status| {
+        CryptopayPaymentStatus::New => non_terminal(AuthenticationPending),
+        CryptopayPaymentStatus::Completed => success(Charged),
+        CryptopayPaymentStatus::Unresolved | CryptopayPaymentStatus::Refunded => non_terminal(Unresolved),
+        CryptopayPaymentStatus::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: CryptopayPaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.data.status.clone()),
+    },
 }
 
 impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize>

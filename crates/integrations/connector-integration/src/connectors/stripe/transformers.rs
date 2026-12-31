@@ -12,8 +12,8 @@ use common_utils::{
 use domain_types::{
     connector_flow::{
         Authorize, Capture, ClientAuthenticationToken, CreateConnectorCustomer,
-        IncrementalAuthorization, PaymentMethodToken, RepeatPayment, SetupMandate, SubmitEvidence,
-        Void,
+        IncrementalAuthorization, PSync, PaymentMethodToken, RSync, Refund, RepeatPayment,
+        SetupMandate, SubmitEvidence, Void,
     },
     connector_types::{
         BillingDescriptor, ClientAuthenticationTokenData, ClientAuthenticationTokenRequestData,
@@ -60,7 +60,7 @@ use url::Url;
 
 use crate::{
     connectors::stripe::{
-        headers::STRIPE_COMPATIBLE_CONNECT_ACCOUNT, StripeAmountConvertor, StripeRouterData,
+        headers::STRIPE_COMPATIBLE_CONNECT_ACCOUNT, Stripe, StripeAmountConvertor, StripeRouterData,
     },
     types::ResponseRouterData,
     utils::{
@@ -4485,6 +4485,27 @@ fn extract_payment_method_connector_response_from_latest_attempt(
     .map(ConnectorResponseData::with_additional_payment_method_data)
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: SetupMandate,
+    source: StripePaymentStatus,
+    mapping: |_status| {
+        StripePaymentStatus::Succeeded => success(Charged),
+        StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        StripePaymentStatus::Processing | StripePaymentStatus::RequiresConfirmation
+        | StripePaymentStatus::RequiresCapture | StripePaymentStatus::Chargeable
+        | StripePaymentStatus::Consumed | StripePaymentStatus::Pending | StripePaymentStatus::Unknown => non_terminal(Pending),
+        StripePaymentStatus::Failed | StripePaymentStatus::RequiresPaymentMethod | StripePaymentStatus::Canceled => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: SetupMandateResponse,
+        source: |_, _, response, _| Ok(response.status.clone()),
+    },
+}
+
 impl<F, Req> TryFrom<ResponseRouterData<SetupMandateResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, Req, PaymentsResponseData>
 where
@@ -6069,6 +6090,32 @@ impl PaymentSyncResponse {
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: PSync,
+    source: StripePaymentStatus,
+    mapping: |_status| {
+        StripePaymentStatus::Succeeded => success(Charged),
+        StripePaymentStatus::Canceled => success(Voided),
+        StripePaymentStatus::Failed
+        | StripePaymentStatus::RequiresPaymentMethod => failure(Failure),
+        StripePaymentStatus::RequiresCapture => non_terminal(Authorized),
+        StripePaymentStatus::Processing
+        | StripePaymentStatus::Chargeable
+        | StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        StripePaymentStatus::RequiresConfirmation => non_terminal(ConfirmationAwaited),
+        StripePaymentStatus::Pending | StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: PaymentSyncResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status()),
+    },
+}
+
 impl<F, PM: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<PaymentSyncResponse, StripeRouterData<Self, PM>>>
     for RouterDataV2<F, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
@@ -6104,6 +6151,32 @@ impl PaymentsAuthorizeResponse {
     pub fn status(&self) -> StripePaymentStatus {
         self.0.status.clone()
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: Authorize,
+    source: StripePaymentStatus,
+    mapping: |_status| {
+        StripePaymentStatus::RequiresCapture => success(Authorized),
+        StripePaymentStatus::Succeeded => success(Charged),
+        StripePaymentStatus::Failed
+        | StripePaymentStatus::RequiresPaymentMethod => failure(Failure),
+        StripePaymentStatus::Canceled => non_terminal(Voided),
+        StripePaymentStatus::Processing
+        | StripePaymentStatus::Chargeable
+        | StripePaymentStatus::Consumed => non_terminal(Authorizing),
+        StripePaymentStatus::RequiresCustomerAction => non_terminal(AuthenticationPending),
+        StripePaymentStatus::RequiresConfirmation => non_terminal(ConfirmationAwaited),
+        StripePaymentStatus::Pending | StripePaymentStatus::Unknown => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: PaymentsAuthorizeResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status()),
+    },
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -6290,6 +6363,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     }
 }
 
+// The transformer reports the result in IncrementalAuthorizationResponse.status.
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: IncrementalAuthorization,
+    source: StripePaymentStatus,
+    mapping: |_status| {
+        _ => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsIncrementalAuthorizationData,
+        response: PaymentIntentResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl<F> TryFrom<ResponseRouterData<PaymentIntentResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>
 {
@@ -6430,6 +6520,25 @@ impl<F> TryFrom<&RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseDat
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: Refund,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Succeeded => success(Success),
+        RefundStatus::Failed | RefundStatus::Canceled => failure(Failure),
+        RefundStatus::Pending | RefundStatus::Unknown => non_terminal(Pending),
+        RefundStatus::RequiresAction => non_terminal(ManualReview),
+    },
+    runtime: {
+        request: RefundsData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
+}
+
 impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     TryFrom<ResponseRouterData<RefundResponse, StripeRouterData<Self, T>>>
     for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
@@ -6503,6 +6612,25 @@ impl<F, T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Stripe<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Stripe),
+    flow: RSync,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Succeeded => success(Success),
+        RefundStatus::Failed | RefundStatus::Canceled => failure(Failure),
+        RefundStatus::Pending | RefundStatus::Unknown => non_terminal(Pending),
+        RefundStatus::RequiresAction => non_terminal(ManualReview),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>

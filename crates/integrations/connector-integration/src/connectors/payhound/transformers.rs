@@ -19,7 +19,7 @@ use common_utils::{
     types::{Money, StringMajorUnit},
 };
 use domain_types::{
-    connector_flow::Authorize,
+    connector_flow::{Authorize, PSync},
     connector_types::{
         PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, ResponseId,
         WebhookDetailsResponse,
@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
-    connectors::payhound::{PayhoundAmountConvertor, PayhoundRouterData},
+    connectors::payhound::{Payhound, PayhoundAmountConvertor, PayhoundRouterData},
     types::ResponseRouterData,
 };
 
@@ -799,4 +799,23 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
 pub struct PayhoundErrorResponse {
     /// Human-readable failure description.
     pub message: String,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payhound<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Payhound),
+    flow: Authorize,
+    source: PayhoundInvoiceStatus,
+    mapping: |_status| {
+        PayhoundInvoiceStatus::Completed | PayhoundInvoiceStatus::Overpaid => success(Charged),
+        PayhoundInvoiceStatus::Pending => non_terminal(AuthenticationPending),
+        PayhoundInvoiceStatus::Underpaid | PayhoundInvoiceStatus::Unknown => non_terminal(Pending),
+        PayhoundInvoiceStatus::Aborted | PayhoundInvoiceStatus::Timeout => failure(Failure),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: PayhoundInvoiceResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status),
+    },
 }

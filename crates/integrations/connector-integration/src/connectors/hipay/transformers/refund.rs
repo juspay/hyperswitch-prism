@@ -93,3 +93,23 @@ impl GetFormData for HipayRefundRequest {
         build_form_from_struct(self).unwrap_or_else(|_| MultipartData::new())
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
+    flow: Refund,
+    source: HipayRefundStatus,
+    mapping: |_status| {
+        HipayRefundStatus::RefundRequested => non_terminal(Pending),
+        HipayRefundStatus::Refunded | HipayRefundStatus::PartiallyRefunded => success(Success),
+        HipayRefundStatus::RefundRefused => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: HipayRefundResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
+}

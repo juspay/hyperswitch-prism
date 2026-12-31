@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt::Debug};
 
-use crate::connectors::tamara::TamaraRouterData;
+use crate::connectors::tamara::{Tamara, TamaraRouterData};
 use crate::types::ResponseRouterData;
 use crate::utils;
 use common_enums::EligibilityStatus;
@@ -997,6 +997,26 @@ pub struct TamaraPaymentsResponse {
     pub status: TamaraPaymentStatus,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: Authorize,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::Authorised => success(Authorized),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => success(Charged),
+        TamaraPaymentStatus::Canceled => non_terminal(Voided),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(Failure),
+        TamaraPaymentStatus::New | TamaraPaymentStatus::Approved | TamaraPaymentStatus::Updated => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: TamaraPaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TamaraPaymentsResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
 {
@@ -1049,6 +1069,26 @@ pub struct TamaraPSyncResponse {
     pub order_reference_id: Option<String>,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: PSync,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::Authorised => non_terminal(Authorized),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => success(Charged),
+        TamaraPaymentStatus::Canceled => success(Voided),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(Failure),
+        TamaraPaymentStatus::New | TamaraPaymentStatus::Approved | TamaraPaymentStatus::Updated => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: TamaraPSyncResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<TamaraPSyncResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -1089,6 +1129,31 @@ pub struct TamaraRSyncResponse {
     pub order_id: String,
     pub status: TamaraRefundStatus,
     pub order_reference_id: Option<String>,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: RSync,
+    source: TamaraRefundStatus,
+    mapping: |_status| {
+        TamaraRefundStatus::FullyRefunded | TamaraRefundStatus::PartiallyRefunded => success(Success),
+        TamaraRefundStatus::PartiallyCaptured
+        | TamaraRefundStatus::FullyCaptured
+        | TamaraRefundStatus::Approved
+        | TamaraRefundStatus::Authorised
+        | TamaraRefundStatus::New => non_terminal(Pending),
+        TamaraRefundStatus::Declined
+        | TamaraRefundStatus::Expired
+        | TamaraRefundStatus::Canceled
+        | TamaraRefundStatus::Updated => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: TamaraRSyncResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl TryFrom<ResponseRouterData<TamaraRSyncResponse, Self>>
@@ -1184,6 +1249,28 @@ pub struct TamaraCaptureResponse {
     pub order_id: String,
     pub capture_id: Option<String>,
     pub status: TamaraPaymentStatus,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: Capture,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::New
+        | TamaraPaymentStatus::Approved
+        | TamaraPaymentStatus::Authorised
+        | TamaraPaymentStatus::Updated => non_terminal(Pending),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => success(Charged),
+        TamaraPaymentStatus::Canceled => failure(CaptureFailed),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: TamaraCaptureResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
 }
 
 impl TryFrom<ResponseRouterData<TamaraCaptureResponse, Self>>
@@ -1290,6 +1377,28 @@ pub struct TamaraVoidResponse {
     pub status: TamaraPaymentStatus,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: Void,
+    source: TamaraPaymentStatus,
+    mapping: |_status| {
+        TamaraPaymentStatus::New
+        | TamaraPaymentStatus::Approved
+        | TamaraPaymentStatus::Authorised
+        | TamaraPaymentStatus::Updated => non_terminal(Pending),
+        TamaraPaymentStatus::FullyCaptured | TamaraPaymentStatus::PartiallyCaptured => failure(VoidFailed),
+        TamaraPaymentStatus::Canceled => success(Voided),
+        TamaraPaymentStatus::Declined | TamaraPaymentStatus::Expired => failure(VoidFailed),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: TamaraVoidResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl TryFrom<ResponseRouterData<TamaraVoidResponse, Self>>
     for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
 {
@@ -1386,6 +1495,31 @@ pub struct TamaraRefundResponse {
     pub order_id: String,
     pub refund_id: String,
     pub status: TamaraRefundStatus,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
+    flow: Refund,
+    source: TamaraRefundStatus,
+    mapping: |_status| {
+        TamaraRefundStatus::FullyRefunded | TamaraRefundStatus::PartiallyRefunded => success(Success),
+        TamaraRefundStatus::PartiallyCaptured
+        | TamaraRefundStatus::FullyCaptured
+        | TamaraRefundStatus::Approved
+        | TamaraRefundStatus::Authorised
+        | TamaraRefundStatus::New => non_terminal(Pending),
+        TamaraRefundStatus::Declined
+        | TamaraRefundStatus::Expired
+        | TamaraRefundStatus::Canceled
+        | TamaraRefundStatus::Updated => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: TamaraRefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.clone()) },
+    },
 }
 
 impl TryFrom<ResponseRouterData<TamaraRefundResponse, Self>>

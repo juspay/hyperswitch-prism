@@ -2047,6 +2047,26 @@ fn build_transaction_payment_response(
     )
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: Authorize,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => success(Charged),
+        FiservcommercehubTransactionState::Authorized => success(Authorized),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: FiservcommercehubAuthorizeResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
+}
+
 impl<T: PaymentMethodDataTypes>
     TryFrom<ResponseRouterData<FiservcommercehubAuthorizeResponse, Self>>
     for RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>
@@ -2207,6 +2227,32 @@ impl FiservcommercehubPSyncItem {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct FiservcommercehubPSyncResponse(pub Vec<FiservcommercehubPSyncItem>);
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: PSync,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => success(Charged),
+        FiservcommercehubTransactionState::Authorized => non_terminal(Authorized),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => success(Voided),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: FiservcommercehubPSyncResponse,
+        source: |_, _, response, http_code| {
+            response
+                .0
+                .first()
+                .map(|entry| entry.gateway_response.transaction_state.clone())
+                .ok_or_else(|| crate::utils::response_handling_fail(http_code, "CommerceHub inquiry returned no transactions"))
+        },
+    },
+}
+
 impl TryFrom<ResponseRouterData<FiservcommercehubPSyncResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -2351,6 +2397,24 @@ pub struct FiservcommercehubRefundGatewayResponseBody {
     pub transaction_processing_details: FiservcommercehubTxnDetails,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: Refund,
+    source: FiservcommercehubRefundState,
+    mapping: |_status| {
+        FiservcommercehubRefundState::Approved | FiservcommercehubRefundState::Captured => success(Success),
+        FiservcommercehubRefundState::Authorized | FiservcommercehubRefundState::Pending => non_terminal(Pending),
+        FiservcommercehubRefundState::Declined | FiservcommercehubRefundState::Rejected | FiservcommercehubRefundState::Failed | FiservcommercehubRefundState::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: FiservcommercehubRefundResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
+}
+
 impl TryFrom<ResponseRouterData<FiservcommercehubRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
 {
@@ -2443,6 +2507,30 @@ pub struct FiservcommercehubRSyncItem {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct FiservcommercehubRSyncResponse(pub Vec<FiservcommercehubRSyncItem>);
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: RSync,
+    source: FiservcommercehubRefundState,
+    mapping: |_status| {
+        FiservcommercehubRefundState::Approved | FiservcommercehubRefundState::Captured => success(Success),
+        FiservcommercehubRefundState::Authorized | FiservcommercehubRefundState::Pending => non_terminal(Pending),
+        FiservcommercehubRefundState::Declined | FiservcommercehubRefundState::Rejected | FiservcommercehubRefundState::Failed | FiservcommercehubRefundState::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: FiservcommercehubRSyncResponse,
+        source: |_, _, response, http_code| {
+            response
+                .0
+                .first()
+                .map(|entry| entry.gateway_response.transaction_state.clone())
+                .ok_or_else(|| crate::utils::response_handling_fail(http_code, "CommerceHub inquiry returned no transactions"))
+        },
+    },
+}
 
 impl TryFrom<ResponseRouterData<FiservcommercehubRSyncResponse, Self>>
     for RouterDataV2<RSync, RefundFlowData, RefundSyncData, RefundsResponseData>
@@ -2554,6 +2642,26 @@ pub struct FiservcommercehubVoidResponse {
     pub payment_receipt: Option<FiservcommercehubPaymentReceipt>,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: Void,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => failure(VoidFailed),
+        FiservcommercehubTransactionState::Authorized => non_terminal(Pending),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => success(Voided),
+    },
+    runtime: {
+        request: PaymentVoidData,
+        response: FiservcommercehubVoidResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
+}
+
 impl TryFrom<ResponseRouterData<FiservcommercehubVoidResponse, Self>>
     for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
 {
@@ -2650,6 +2758,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             },
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: VoidPC,
+    source: (),
+    mapping: |_status| {
+        _ => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsCancelPostCaptureData,
+        response: FiservcommercehubVoidResponse,
+        source: |_, _, _, _| Ok(()),
+    },
 }
 
 impl TryFrom<ResponseRouterData<FiservcommercehubVoidResponse, Self>>
@@ -2838,6 +2962,22 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             },
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: IncrementalAuthorization,
+    source: (),
+    mapping: |_status| {
+        _ => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsIncrementalAuthorizationData,
+        response: FiservcommercehubAuthorizeResponse,
+        source: |_, _, _, _| Ok(()),
+    },
 }
 
 impl TryFrom<ResponseRouterData<FiservcommercehubAuthorizeResponse, Self>>
@@ -3088,6 +3228,26 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct FiservcommercehubCaptureResponse(pub FiservcommercehubAuthorizeResponse);
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: Capture,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => success(Charged),
+        FiservcommercehubTransactionState::Authorized => non_terminal(Pending),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => failure(CaptureFailed),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: FiservcommercehubCaptureResponse,
+        source: |_, _, response, _| { Ok(response.0.gateway_response.transaction_state.clone()) },
+    },
+}
 
 impl TryFrom<ResponseRouterData<FiservcommercehubCaptureResponse, Self>>
     for RouterDataV2<Capture, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
@@ -3435,6 +3595,28 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: RepeatPayment,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured => success(Charged),
+        FiservcommercehubTransactionState::Authorized => non_terminal(Authorized),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => non_terminal(Voided),
+    },
+    runtime: {
+        request: RepeatPaymentData<T>,
+        response: FiservcommercehubRepeatResponse,
+        source: |_, _, response, _| {
+            Ok(response.0.gateway_response.transaction_state.clone())
+        },
+    },
+}
+
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubRepeatResponse, Self>>
     for RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>
 {
@@ -3725,6 +3907,25 @@ impl FiservcommercehubSetupMandateResponse {
             .as_ref()
             .and_then(FiservcommercehubPaymentReceipt::approval_code)
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: SetupMandate,
+    source: FiservcommercehubTransactionState,
+    mapping: |_status| {
+        FiservcommercehubTransactionState::Approved | FiservcommercehubTransactionState::Captured | FiservcommercehubTransactionState::Authorized => success(Charged),
+        FiservcommercehubTransactionState::Pending | FiservcommercehubTransactionState::Timeout => non_terminal(Pending),
+        FiservcommercehubTransactionState::Declined | FiservcommercehubTransactionState::Rejected | FiservcommercehubTransactionState::Failed => failure(Failure),
+        FiservcommercehubTransactionState::Cancelled | FiservcommercehubTransactionState::Voided => failure(Failure),
+    },
+    runtime: {
+        request: SetupMandateRequestData<T>,
+        response: FiservcommercehubSetupMandateResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
 }
 
 impl<F, T> TryFrom<ResponseRouterData<FiservcommercehubSetupMandateResponse, Self>>
@@ -5030,6 +5231,24 @@ impl FiservcommercehubThreeDsResponse {
         }
         Ok(authentication_result)
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
+    flow: PreAuthenticate,
+    source: (),
+    mapping: |_status| {
+        () => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsPreAuthenticateData<T>,
+        response: FiservcommercehubThreeDsResponse,
+        source: |_, _, _, _| {
+            Ok(())
+        },
+    },
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<FiservcommercehubThreeDsResponse, Self>>

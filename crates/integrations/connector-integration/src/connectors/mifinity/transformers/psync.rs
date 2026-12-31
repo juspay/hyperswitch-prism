@@ -1,4 +1,5 @@
 use super::*;
+use domain_types::connector_flow::PSync;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +30,26 @@ pub enum MifinityPaymentStatus {
     Pending,
     Failed,
     NotCompleted,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::mifinity::Mifinity<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Mifinity),
+    flow: PSync,
+    source: Option<MifinityPaymentStatus>,
+    mapping: |status| {
+        Some(MifinityPaymentStatus::Successful) => success(Charged),
+        Some(MifinityPaymentStatus::Failed) => failure(Failure),
+        Some(MifinityPaymentStatus::NotCompleted) => non_terminal(AuthenticationPending),
+        Some(MifinityPaymentStatus::Pending) => non_terminal(Pending),
+        None => non_terminal(Unspecified),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: MifinityPsyncResponse,
+        source: |_, _, response, _| Ok(response.payload.first().map(|payload| payload.status.clone())),
+    },
 }
 
 impl<F> TryFrom<ResponseRouterData<MifinityPsyncResponse, Self>>

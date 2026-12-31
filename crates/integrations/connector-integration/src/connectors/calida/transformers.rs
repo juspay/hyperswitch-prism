@@ -1,3 +1,4 @@
+use super::Calida;
 use common_enums::{self, enums, AttemptStatus};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
@@ -213,6 +214,27 @@ pub struct CalidaPaymentsResponse {
 }
 
 // Response TryFrom implementations
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Calida<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Calida),
+    flow: Authorize,
+    source: CalidaPaymentStatus,
+    mapping: |status| {
+        CalidaPaymentStatus::Completed => success(Charged),
+        CalidaPaymentStatus::Failed => failure(Failure),
+        CalidaPaymentStatus::Pending
+        | CalidaPaymentStatus::PaymentInitiated => non_terminal(AuthenticationPending),
+        CalidaPaymentStatus::ManualProcessing => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: CalidaPaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status),
+    },
+}
+
 impl<F, T> TryFrom<ResponseRouterData<CalidaPaymentsResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, T, PaymentsResponseData>
 where

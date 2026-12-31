@@ -443,6 +443,7 @@ pub mod __status_mapping {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumIter)]
     pub enum RepeatPaymentNonTerminalStatus {
         Started,
+        Voided,
         AuthenticationPending,
         Authorized,
         PartiallyAuthorized,
@@ -474,6 +475,7 @@ pub mod __status_mapping {
         fn from(status: RepeatPaymentNonTerminalStatus) -> Self {
             match status {
                 RepeatPaymentNonTerminalStatus::Started => Self::Started,
+                RepeatPaymentNonTerminalStatus::Voided => Self::Voided,
                 RepeatPaymentNonTerminalStatus::AuthenticationPending => {
                     Self::AuthenticationPending
                 }

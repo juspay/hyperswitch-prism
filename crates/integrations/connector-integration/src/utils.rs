@@ -90,9 +90,26 @@ macro_rules! with_response_body {
 #[macro_export]
 macro_rules! finalize_connector_response {
     ($event_builder:expr, $response:expr, $data:expr, $status_code:expr) => {{
+        $crate::finalize_connector_response!(
+            @finalize $event_builder, $response, $data, $status_code,
+            |response, _| RouterDataV2::try_from(response)
+        )
+    }};
+    ($event_builder:expr, $response:expr, $data:expr, $status_code:expr, status_mapping: $probe:expr $(,)?) => {{
+        use $crate::connectors::macros::{ConvertBridgeResponse as _, SelectFlowStatusBridge as _};
+
+        $crate::finalize_connector_response!(
+            @finalize $event_builder, $response, $data, $status_code,
+            |response, status_code| ($probe)
+                .select_status_bridge()
+                .convert_bridge_response(response, status_code)
+        )
+    }};
+    (@finalize $event_builder:expr, $response:expr, $data:expr, $status_code:expr, $convert:expr) => {{
         use domain_types::connector_types::RawConnectorRequestResponse;
+        let response = $response;
         let masked = common_utils::events::MaskedSerdeValue::from_masked_optional(
-            &$response,
+            &response,
             "connector_response",
         );
         if let Some(ref msv) = masked {
@@ -100,13 +117,17 @@ macro_rules! finalize_connector_response {
                 evt.response_data = Some(msv.clone());
             }
         }
+        let status_code = $status_code;
         let mut result = error_stack::ResultExt::change_context(
-            RouterDataV2::try_from(ResponseRouterData {
-                response: $response,
-                router_data: $data.clone(),
-                http_code: $status_code,
-            }),
-            $crate::ConnectorError::response_handling_failed($status_code),
+            ($convert)(
+                ResponseRouterData {
+                    response,
+                    router_data: $data.clone(),
+                    http_code: status_code,
+                },
+                status_code,
+            ),
+            $crate::ConnectorError::response_handling_failed(status_code),
         )?;
         result
             .resource_common_data

@@ -659,6 +659,25 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiserv),
+    flow: Capture,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => success(Charged),
+        FiservPaymentStatus::Voided => failure(CaptureFailed),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Processing | FiservPaymentStatus::Created | FiservPaymentStatus::Authorized => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: FiservCaptureResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
+}
+
 // Implementation for the Capture flow response
 impl<F> TryFrom<ResponseRouterData<FiservCaptureResponse, Self>>
     for RouterDataV2<F, PaymentFlowData, PaymentsCaptureData, PaymentsResponseData>
@@ -929,4 +948,25 @@ mod wallet_proxy_tests {
             .expect("build transformation");
         assert!(transformation.is_none());
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fiserv::Fiserv<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiserv),
+    flow: Authorize,
+    source: FiservPaymentStatus,
+    mapping: |_status| {
+        FiservPaymentStatus::Captured | FiservPaymentStatus::Succeeded => success(Charged),
+        FiservPaymentStatus::Declined | FiservPaymentStatus::Failed => failure(Failure),
+        FiservPaymentStatus::Processing => non_terminal(Authorizing),
+        FiservPaymentStatus::Voided => non_terminal(Voided),
+        FiservPaymentStatus::Authorized => success(Authorized),
+        FiservPaymentStatus::Created => non_terminal(AuthenticationPending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: FiservPaymentsResponse,
+        source: |_, _, response, _| { Ok(response.gateway_response.transaction_state.clone()) },
+    },
 }

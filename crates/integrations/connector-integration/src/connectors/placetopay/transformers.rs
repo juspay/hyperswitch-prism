@@ -17,7 +17,10 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
-use crate::{connectors::placetopay::PlacetopayRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::placetopay::{Placetopay, PlacetopayRouterData},
+    types::ResponseRouterData,
+};
 
 mod common;
 mod psync;
@@ -337,4 +340,64 @@ pub struct PlacetopayError {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PlacetopayErrorStatus {
     Failed,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Placetopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Placetopay),
+    flow: Authorize,
+    source: PlacetopayTransactionStatus,
+    mapping: |_status| {
+        PlacetopayTransactionStatus::Approved | PlacetopayTransactionStatus::Ok => success(Charged),
+        PlacetopayTransactionStatus::Failed
+        | PlacetopayTransactionStatus::Rejected
+        | PlacetopayTransactionStatus::Error => failure(Failure),
+        PlacetopayTransactionStatus::Pending
+        | PlacetopayTransactionStatus::PendingValidation
+        | PlacetopayTransactionStatus::PendingProcess => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: PlacetopayPaymentsResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.status.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Placetopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Placetopay),
+    flow: Capture,
+    source: PlacetopayTransactionStatus,
+    mapping: |_status| {
+        PlacetopayTransactionStatus::Approved | PlacetopayTransactionStatus::Ok => success(Charged),
+        PlacetopayTransactionStatus::Failed
+        | PlacetopayTransactionStatus::Rejected
+        | PlacetopayTransactionStatus::Error => failure(Failure),
+        PlacetopayTransactionStatus::Pending
+        | PlacetopayTransactionStatus::PendingValidation
+        | PlacetopayTransactionStatus::PendingProcess => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: PlacetopayPaymentsResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.status.status.clone()) },
+    },
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    connector: Placetopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Placetopay),
+    flow: VoidPC,
+    source: (),
+    mapping: |_status| {
+        () => no_attempt_status_update(),
+    },
+    runtime: {
+        request: PaymentsCancelPostCaptureData,
+        response: PlacetopayVoidPcResponse,
+        source: |_common_data, _request, _response, _http_code| { Ok(()) },
+    },
 }

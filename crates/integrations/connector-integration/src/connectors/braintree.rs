@@ -40,14 +40,14 @@ use interfaces::{
 };
 use serde::Serialize;
 use transformers::{
-    self as braintree, BraintreeAuthResponse, BraintreeCancelRequest, BraintreeCancelResponse,
-    BraintreeCaptureRequest, BraintreeCaptureResponse, BraintreeClientTokenRequest,
-    BraintreePSyncRequest, BraintreePSyncResponse, BraintreePaymentsRequest,
-    BraintreePaymentsResponse, BraintreeRSyncRequest, BraintreeRSyncResponse,
-    BraintreeRefundRequest, BraintreeRefundResponse, BraintreeRepeatPaymentRequest,
-    BraintreeRepeatPaymentResponse, BraintreeSessionResponse, BraintreeSetupMandateRequest,
-    BraintreeSetupMandateResponse, BraintreeTokenRequest, BraintreeTokenResponse,
-    BraintreeVoidPCRequest, BraintreeVoidPCResponse,
+    self as braintree, BraintreeAuthResponse, BraintreeAuthorizeResponse, BraintreeCancelRequest,
+    BraintreeCancelResponse, BraintreeCaptureRequest, BraintreeCaptureResponse,
+    BraintreeClientTokenRequest, BraintreePSyncRequest, BraintreePSyncResponse,
+    BraintreePaymentsRequest, BraintreePaymentsResponse, BraintreeRSyncRequest,
+    BraintreeRSyncResponse, BraintreeRefundRequest, BraintreeRefundResponse,
+    BraintreeRepeatPaymentRequest, BraintreeRepeatPaymentResponse, BraintreeSessionResponse,
+    BraintreeSetupMandateRequest, BraintreeSetupMandateResponse, BraintreeTokenRequest,
+    BraintreeTokenResponse, BraintreeVoidPCRequest, BraintreeVoidPCResponse,
 };
 
 use super::macros;
@@ -594,7 +594,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
         ConnectorError,
     > {
-        match data.request.is_auto_capture() {
+        // GraphQL errors use the unmapped finalizer so the transformer can return
+        // Braintree's error details and leave the incoming attempt status intact.
+        let response = match data.request.is_auto_capture() {
             true => {
                 let response: BraintreePaymentsResponse = res
                     .response
@@ -604,7 +606,15 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             res.status_code,
                         "braintree: response body did not match the expected format; confirm API version and connector documentation."),
                     )?;
-                finalize_connector_response!(event_builder, response, data, res.status_code)
+                if matches!(&response, BraintreePaymentsResponse::ErrorResponse(_)) {
+                    return finalize_connector_response!(
+                        event_builder,
+                        response,
+                        data,
+                        res.status_code
+                    );
+                }
+                BraintreeAuthorizeResponse::AutoCapture(response)
             }
             false => {
                 let response: BraintreeAuthResponse = res
@@ -615,9 +625,23 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                             res.status_code,
                         "braintree: response body did not match the expected format; confirm API version and connector documentation."),
                     )?;
-                finalize_connector_response!(event_builder, response, data, res.status_code)
+                if matches!(&response, BraintreeAuthResponse::ErrorResponse(_)) {
+                    return finalize_connector_response!(
+                        event_builder,
+                        response,
+                        data,
+                        res.status_code
+                    );
+                }
+                BraintreeAuthorizeResponse::ManualCapture(response)
             }
-        }
+        };
+
+        let probe =
+            macros::FlowStatusMappingProbe::<Self, Authorize, PaymentsAuthorizeData<T>, _>::new(
+                "Braintree",
+            );
+        finalize_connector_response!(event_builder, response, data, res.status_code, status_mapping: &probe)
     }
 
     fn get_error_response_v2(

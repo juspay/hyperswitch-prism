@@ -690,6 +690,34 @@ pub(crate) fn payment_request_code_from_feature_data(
     Ok(code)
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fire::Fire<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fire),
+    flow: PSync,
+    source: FirePaymentStatus,
+    mapping: |_status| {
+        FirePaymentStatus::FundsConfirmed | FirePaymentStatus::Settled => success(Charged),
+        FirePaymentStatus::NotAuthorised => failure(AuthorizationFailed),
+        FirePaymentStatus::AwaitingAuthorisation | FirePaymentStatus::AwaitingMultiAuthorisation | FirePaymentStatus::Authorised | FirePaymentStatus::Pending | FirePaymentStatus::Unknown(_) => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsSyncData,
+        response: FirePaymentAttemptsResponse,
+        source: |_, _, response, _| {
+            let attempts = response
+                .pis_payment_request_payments
+                .iter()
+                .filter(|attempt| {
+                    !attempt.transaction_type.as_deref().is_some_and(is_fire_refund_transaction_type)
+                })
+                .collect();
+            Ok(select_payment_attempt(attempts)
+                .map_or(FirePaymentStatus::Pending, |attempt| attempt.status.clone()))
+        },
+    },
+}
+
 impl TryFrom<ResponseRouterData<FirePaymentAttemptsResponse, Self>>
     for RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
 {
@@ -863,12 +891,14 @@ fn fire_integrity_error(
     })
 }
 
-fn select_payment_attempt(mut attempts: Vec<FirePaymentAttempt>) -> Option<FirePaymentAttempt> {
+fn select_payment_attempt<T: std::borrow::Borrow<FirePaymentAttempt>>(
+    mut attempts: Vec<T>,
+) -> Option<T> {
     if attempts
         .iter()
-        .any(|attempt| attempt.status.is_successful())
+        .any(|attempt| attempt.borrow().status.is_successful())
     {
-        attempts.retain(|attempt| attempt.status.is_successful());
+        attempts.retain(|attempt| attempt.borrow().status.is_successful());
     }
     if attempts.len() == 1 {
         return attempts.pop();
@@ -882,8 +912,8 @@ fn select_payment_attempt(mut attempts: Vec<FirePaymentAttempt>) -> Option<FireP
     let timestamps = attempts
         .iter()
         .map(|attempt| {
-            parse_timestamp(attempt.last_updated.as_deref())
-                .or_else(|| parse_timestamp(attempt.date_created.as_deref()))
+            parse_timestamp(attempt.borrow().last_updated.as_deref())
+                .or_else(|| parse_timestamp(attempt.borrow().date_created.as_deref()))
         })
         .collect::<Option<Vec<_>>>();
 
@@ -892,7 +922,9 @@ fn select_payment_attempt(mut attempts: Vec<FirePaymentAttempt>) -> Option<FireP
             let mut timestamped_attempts = timestamps
                 .into_iter()
                 .zip(attempts)
-                .map(|(timestamp, attempt)| (attempt.status.is_successful(), timestamp, attempt))
+                .map(|(timestamp, attempt)| {
+                    (attempt.borrow().status.is_successful(), timestamp, attempt)
+                })
                 .collect::<Vec<_>>();
             timestamped_attempts
                 .sort_by_key(|(is_authorised, timestamp, _)| (*is_authorised, *timestamp));
@@ -1231,6 +1263,26 @@ pub struct FireRefundResponse {
     status: Option<FireRefundStatus>,
     refund_request_uuid: String,
     payment_uuid: Option<String>,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::fire::Fire<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fire),
+    flow: Refund,
+    source: Option<FireRefundStatus>,
+    mapping: |_status| {
+        Some(FireRefundStatus::Received) => success(Success),
+        Some(FireRefundStatus::Rejected) => failure(Failure),
+        Some(FireRefundStatus::Unknown(_)) | None => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: FireRefundResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
 }
 
 impl TryFrom<ResponseRouterData<FireRefundResponse, Self>>

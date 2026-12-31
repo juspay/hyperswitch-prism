@@ -72,3 +72,21 @@ impl TryFrom<ResponseRouterData<MollieRefundResponse, Self>>
         })
     }
 }
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Mollie<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Mollie),
+    flow: Refund,
+    source: MollieRefundStatus,
+    mapping: |_status| {
+        MollieRefundStatus::Queued | MollieRefundStatus::Pending | MollieRefundStatus::Processing => non_terminal(Pending),
+        MollieRefundStatus::Refunded => success(Success),
+        MollieRefundStatus::Failed | MollieRefundStatus::Canceled => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: MollieRefundResponse,
+        source: |_common, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}

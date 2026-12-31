@@ -339,6 +339,55 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<HipayAuthorizeRespons
     }
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
+    flow: Authorize,
+    source: HipayPaymentStatus,
+    mapping: |_status| {
+        HipayPaymentStatus::Blocked
+        | HipayPaymentStatus::Denied
+        | HipayPaymentStatus::Refused
+        | HipayPaymentStatus::Expired
+        | HipayPaymentStatus::ChargedBack
+        | HipayPaymentStatus::SoftDeclined
+        | HipayPaymentStatus::AcquirerNotFound
+        | HipayPaymentStatus::AuthorizationRefused => failure(Failure),
+        HipayPaymentStatus::AuthenticationFailed
+        | HipayPaymentStatus::UnableToAuthenticate
+        | HipayPaymentStatus::CouldNotAuthenticate => failure(AuthenticationFailed),
+        HipayPaymentStatus::CaptureRefused => failure(CaptureFailed),
+        HipayPaymentStatus::Captured
+        | HipayPaymentStatus::Collected
+        | HipayPaymentStatus::PartiallyCollected
+        | HipayPaymentStatus::Settled
+        | HipayPaymentStatus::PartiallySettled => success(Charged),
+        HipayPaymentStatus::PartiallyCaptured => success(PartialCharged),
+        HipayPaymentStatus::Authorized
+        | HipayPaymentStatus::CaptureRequested => success(Authorized),
+        HipayPaymentStatus::AuthorizedAndPending
+        | HipayPaymentStatus::AwaitingTerminal
+        | HipayPaymentStatus::PendingPayment
+        | HipayPaymentStatus::CardholderAuthenticated
+        | HipayPaymentStatus::RiskAccepted
+        | HipayPaymentStatus::AuthorizationCancellationRequested => non_terminal(Pending),
+        HipayPaymentStatus::ChallengeRequested
+        | HipayPaymentStatus::AuthenticationAttempted
+        | HipayPaymentStatus::AuthenticationRequested => non_terminal(AuthenticationPending),
+        HipayPaymentStatus::Created => non_terminal(Started),
+        HipayPaymentStatus::Authenticated => non_terminal(AuthenticationSuccessful),
+        HipayPaymentStatus::Cancelled => non_terminal(Voided),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: HipayAuthorizeResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
+}
+
 // Tokenization Structures
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HipayTokenRequest<T: PaymentMethodDataTypes> {
@@ -575,6 +624,55 @@ impl GetFormData for HipayPaymentsRequest {
     fn get_form_data(&self) -> MultipartData {
         build_form_from_struct(self).unwrap_or_else(|_| MultipartData::new())
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
+    flow: Capture,
+    source: HipayPaymentStatus,
+    mapping: |_status| {
+        HipayPaymentStatus::Blocked
+        | HipayPaymentStatus::Denied
+        | HipayPaymentStatus::Refused
+        | HipayPaymentStatus::Expired
+        | HipayPaymentStatus::ChargedBack
+        | HipayPaymentStatus::SoftDeclined
+        | HipayPaymentStatus::AcquirerNotFound
+        | HipayPaymentStatus::AuthorizationRefused
+        | HipayPaymentStatus::AuthenticationFailed
+        | HipayPaymentStatus::UnableToAuthenticate
+        | HipayPaymentStatus::CouldNotAuthenticate
+        | HipayPaymentStatus::CaptureRefused
+        | HipayPaymentStatus::Cancelled => failure(CaptureFailed),
+        HipayPaymentStatus::Captured
+        | HipayPaymentStatus::Collected
+        | HipayPaymentStatus::PartiallyCollected
+        | HipayPaymentStatus::Settled
+        | HipayPaymentStatus::PartiallySettled => success(Charged),
+        HipayPaymentStatus::PartiallyCaptured => success(PartialCharged),
+        HipayPaymentStatus::AuthorizedAndPending
+        | HipayPaymentStatus::AwaitingTerminal
+        | HipayPaymentStatus::PendingPayment
+        | HipayPaymentStatus::CardholderAuthenticated
+        | HipayPaymentStatus::RiskAccepted
+        | HipayPaymentStatus::ChallengeRequested
+        | HipayPaymentStatus::AuthenticationAttempted
+        | HipayPaymentStatus::AuthenticationRequested
+        | HipayPaymentStatus::Authorized
+        | HipayPaymentStatus::CaptureRequested
+        | HipayPaymentStatus::AuthorizationCancellationRequested
+        | HipayPaymentStatus::Created
+        | HipayPaymentStatus::Authenticated => non_terminal(Pending),
+    },
+    runtime: {
+        request: PaymentsCaptureData,
+        response: HipayCaptureResponse,
+        source: |_, _, response, _| {
+            Ok(response.status.clone())
+        },
+    },
 }
 
 // GetFormData implementation for HipayCaptureRequest

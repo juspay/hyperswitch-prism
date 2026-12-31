@@ -31,14 +31,14 @@ pub struct BillwerkCustomerObject {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BillwerkPaymentsResponse {
-    state: BillwerkPaymentState,
+    pub(super) state: BillwerkPaymentState,
     handle: String,
     error: Option<String>,
     error_state: Option<String>,
     recurring_payment_method: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RefundState {
     Refunded,

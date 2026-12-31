@@ -24,7 +24,7 @@ use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    connectors::reddot::{ReddotAmountConvertor, ReddotRouterData},
+    connectors::reddot::{Reddot, ReddotAmountConvertor, ReddotRouterData},
     types::ResponseRouterData,
     utils::{get_unimplemented_payment_method_error_message, response_amount_to_money},
 };
@@ -1968,6 +1968,24 @@ pub struct ReddotRefundResponse {
     pub timestamp: Option<String>,
     pub description: Option<String>,
     pub signature: Option<String>,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Reddot<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(ConnectorEnum::Reddot),
+    flow: Refund,
+    source: Option<String>,
+    mapping: |status| {
+        Some(ref value) if value == "accepted" => success(Success),
+        Some(ref value) if value == "failed" => failure(Failure),
+        _ => non_terminal(Pending),
+    },
+    runtime: {
+        request: RefundsData,
+        response: ReddotRefundResponse,
+        source: |_common_data, _request, response, _http_code| { Ok(response.result_status.clone()) },
+    },
 }
 
 impl TryFrom<ResponseRouterData<ReddotRefundResponse, Self>>

@@ -1,6 +1,6 @@
 use common_utils::{pii, request::Method, FloatMajorUnit};
 use domain_types::{
-    connector_flow::{self, Authorize, RepeatPayment, SetupMandate},
+    connector_flow::{self, Authorize, RSync, Refund, RepeatPayment, SetupMandate},
     connector_types::{
         MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
         PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
@@ -18,7 +18,10 @@ use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-use crate::{connectors::dlocal::DlocalRouterData, types::ResponseRouterData};
+use crate::{
+    connectors::dlocal::{Dlocal, DlocalRouterData},
+    types::ResponseRouterData,
+};
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Payer {
@@ -1474,6 +1477,24 @@ pub struct RefundResponse {
     pub status: RefundStatus,
 }
 
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Dlocal<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Dlocal),
+    flow: Refund,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Success => success(Success),
+        RefundStatus::Pending => non_terminal(Pending),
+        RefundStatus::Rejected | RefundStatus::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
+}
+
 impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
     for RouterDataV2<F, RefundFlowData, RefundsData, RefundsResponseData>
 {
@@ -1490,6 +1511,24 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
             ..item.router_data
         })
     }
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Dlocal<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Dlocal),
+    flow: RSync,
+    source: RefundStatus,
+    mapping: |_status| {
+        RefundStatus::Success => success(Success),
+        RefundStatus::Pending => non_terminal(Pending),
+        RefundStatus::Rejected | RefundStatus::Cancelled => failure(Failure),
+    },
+    runtime: {
+        request: RefundSyncData,
+        response: RefundResponse,
+        source: |_common_data, _request, response, _http_status_code| Ok(response.status.clone()),
+    },
 }
 
 impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>

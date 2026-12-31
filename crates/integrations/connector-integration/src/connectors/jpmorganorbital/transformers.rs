@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::str::FromStr;
 
-use crate::connectors::jpmorganorbital::JpmorganOrbitalRouterData;
+use crate::connectors::jpmorganorbital::{JpmorganOrbital, JpmorganOrbitalRouterData};
 use crate::types::ResponseRouterData;
 
 mod common;
@@ -586,6 +586,41 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             additional_auth_info,
         })
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum JpmorganOrbitalAuthorizeOutcome {
+    Approved,
+    Failed,
+    Unresolved,
+}
+
+domain_types::impl_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: JpmorganOrbital<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::JpmorganOrbital),
+    flow: Authorize,
+    source: JpmorganOrbitalAuthorizeOutcome,
+    mapping: |status| {
+        JpmorganOrbitalAuthorizeOutcome::Approved => success(Charged),
+        JpmorganOrbitalAuthorizeOutcome::Failed => failure(Failure),
+        JpmorganOrbitalAuthorizeOutcome::Unresolved => non_terminal(Unresolved),
+    },
+    runtime: {
+        request: PaymentsAuthorizeData<T>,
+        response: JpmorganOrbitalPaymentsResponse,
+        source: |_common_data, _request, response, _http_status_code| {
+            // All supported capture methods send AC. The transformer still validates
+            // the capture method before returning an approved response.
+            Ok(if response.is_success() {
+                JpmorganOrbitalAuthorizeOutcome::Approved
+            } else if response.failure_status() == AttemptStatus::Unresolved {
+                JpmorganOrbitalAuthorizeOutcome::Unresolved
+            } else {
+                JpmorganOrbitalAuthorizeOutcome::Failed
+            })
+        },
+    },
 }
 
 impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<JpmorganOrbitalPaymentsResponse, Self>>

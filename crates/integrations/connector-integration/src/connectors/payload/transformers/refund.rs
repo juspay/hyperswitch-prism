@@ -33,6 +33,27 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     }
 }
 
+domain_types::impl_refund_flow_status_mapping! {
+    generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
+    connector: Payload<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Payload),
+    flow: Refund,
+    source: responses::RefundStatus,
+    mapping: |_status| {
+        responses::RefundStatus::Declined => failure(Failure),
+        responses::RefundStatus::Processed => success(Success),
+        responses::RefundStatus::Processing => non_terminal(Pending),
+        responses::RefundStatus::Rejected => failure(Failure),
+    },
+    runtime: {
+        request: RefundsData,
+        response: PayloadRefundResponse,
+        source: |_resource_common_data, _request, response, _http_status_code| {
+            Ok(response.status)
+        },
+    },
+}
+
 // Refund response
 impl TryFrom<ResponseRouterData<PayloadRefundResponse, Self>>
     for RouterDataV2<Refund, RefundFlowData, RefundsData, RefundsResponseData>
