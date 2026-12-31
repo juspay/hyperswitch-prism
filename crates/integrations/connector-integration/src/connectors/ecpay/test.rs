@@ -835,6 +835,15 @@ fn authorize_accepts_only_manual_capture() {
             ),
             "{refused:?}"
         );
+        // Hyperswitch shows this text to the merchant. It appends "is not supported by ecpay"
+        // to a text without the connector's name, which garbles a full sentence.
+        let context = error.current_context().integration_context();
+        let text = context.additional_context.as_deref().unwrap();
+        let method = refused.unwrap_or_default();
+        assert!(
+            text.contains(&format!("{method} capture is not supported by ecpay")),
+            "{text}"
+        );
     }
 }
 
@@ -1477,6 +1486,19 @@ fn rate_limited_capture_and_void_keep_the_payment_authorized() {
     );
 }
 
+/// ECPay documents only the HTTP status of its rate limit, so the connector names the error.
+#[test]
+fn rate_limit_has_its_own_error_code() {
+    let limited = error_response::<PSync, PaymentsSyncData>(403);
+
+    assert_eq!(limited.code, "CONNECTOR_RATE_LIMITED");
+    assert!(limited.message.contains("wait 30 minutes"));
+    assert_eq!(
+        error_response::<PSync, PaymentsSyncData>(500).code,
+        common_utils::consts::NO_ERROR_CODE
+    );
+}
+
 fn void(body: &str) -> VoidRouter {
     VoidRouter::try_from(ResponseRouterData {
         response: EcpayDoActionResponse(EcpayFields::from_api_response(body.as_bytes())),
@@ -2023,4 +2045,6 @@ fn sample_webhook_body_is_a_verifiable_notification() {
     assert!(connector
         .verify_webhook_source(form_webhook(body), None, Some(stage_config()))
         .unwrap());
+    // The docs generator escapes other characters as `\uXXXX`, which breaks the Rust example.
+    assert!(body.is_ascii(), "{body}");
 }

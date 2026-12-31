@@ -147,9 +147,11 @@ pub(crate) fn ensure_supported_capture_method(
             let method = capture_method.unwrap_or_default();
             Err(report!(IntegrationError::CaptureMethodNotSupported {
                 context: IntegrationErrorContext {
+                    // Hyperswitch appends "is not supported by ecpay" to a text that does not
+                    // contain the connector's name.
                     additional_context: Some(format!(
-                        "ECPay supports manual capture only; {method} is unsupported, because \
-                         its checkout form cannot ask for a capture"
+                        "{method} capture is not supported by ecpay: its checkout form cannot \
+                         ask for a capture, so only manual capture works"
                     )),
                     suggested_action: Some(
                         "Set capture_method = manual and issue the Capture explicitly".to_string(),

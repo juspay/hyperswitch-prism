@@ -60,6 +60,8 @@ const RATE_LIMITED_STATUS: u16 = 403;
 /// non-2xx answer: it goes by the HTTP status, keeps a payment as it is when a capture answers
 /// 429, and ends it as failed when a capture answers 403.
 const TOO_MANY_REQUESTS_STATUS: u16 = 429;
+/// ECPay documents only the HTTP status of its rate limit, so the connector names the error.
+const RATE_LIMITED_CODE: &str = "CONNECTOR_RATE_LIMITED";
 const RATE_LIMITED_MESSAGE: &str =
     "ECPay rate limit: API calls were too frequent; ECPay asks to wait 30 minutes";
 
@@ -196,6 +198,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         // `TradeStatus=10200073`) or the rate limit (HTTP 403). It proves nothing about the
         // payment or refund, and this path is shared by every flow: no attempt status.
         let rate_limited = res.status_code == RATE_LIMITED_STATUS;
+        let code = response
+            .code
+            .clone()
+            .or_else(|| rate_limited.then(|| RATE_LIMITED_CODE.to_string()));
         let message = response
             .message
             .clone()
@@ -206,10 +212,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
             } else {
                 res.status_code
             },
-            code: response
-                .code
-                .clone()
-                .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+            code: code.unwrap_or_else(|| NO_ERROR_CODE.to_string()),
             message: message
                 .clone()
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
@@ -500,14 +503,21 @@ macros::macro_connector_implementation!(
 // WEBHOOK — payment-result notification (ReturnURL)
 // =============================================================================
 
-/// A real stage notification (2026-11-30), used by the field-probe.
-const SAMPLE_NOTIFICATION: &[u8] = "CustomField1=&CustomField2=&CustomField3=&CustomField4=&\
-MerchantID=3002607&MerchantTradeNo=HSPjvYMYAMjXAHQoCpU5&PaymentDate=2026/11/30 23:12:31&\
-PaymentType=Credit_CreditCard&PaymentTypeChargeFee=3&RtnCode=1&RtnMsg=交易成功&\
-SimulatePaid=0&StoreID=&TradeAmt=100&TradeDate=2026/11/30 23:10:03&\
-TradeNo=2611302310035644&\
-CheckMacValue=B1F99ACBE663AA4B866DE00D72BEE71A8B9C756876994CD6991A7BF2FDC1BDF6"
-    .as_bytes();
+/// A real stage notification (2026-11-30), used by the field-probe. This is ECPay's resend,
+/// because its `RtnMsg` is ASCII (`paid`). The docs generator escapes the Chinese text of a
+/// first delivery in a way that is not valid in the Rust example.
+const SAMPLE_NOTIFICATION: &[u8] = b"\
+AlipayID=&AlipayTradeNo=&amount=100&ATMAccBank=&ATMAccNo=&auth_code=777777&card4no=2222&\
+card6no=431195&\
+CheckMacValue=49B86FB26DB0DB69AB722DB4CD0692773A7A57A9A8236CBF624A8F3C545882C2&\
+CustomField1=&CustomField2=&CustomField3=&CustomField4=&eci=0&ExecTimes=&Frequency=&\
+gwsr=14810657&MerchantID=3002607&MerchantTradeNo=HSQrazoWHG6taAwta9Td&PayFrom=&\
+PaymentDate=2026/11/30 23:13:12&PaymentNo=&PaymentType=Credit_CreditCard&\
+PaymentTypeChargeFee=3&PeriodAmount=&PeriodType=&process_date=2026/11/30 23:13:12&\
+red_dan=0&red_de_amt=0&red_ok_amt=0&red_yet=0&RtnCode=1&RtnMsg=paid&SimulatePaid=0&\
+staed=0&stage=0&stast=0&StoreID=&TenpayTradeNo=&TotalSuccessAmount=&TotalSuccessTimes=&\
+TradeAmt=100&TradeDate=2026/11/30 23:12:40&TradeNo=2611302312405648&WebATMAccBank=&\
+WebATMAccNo=&WebATMBankName=";
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Ecpay<T>
