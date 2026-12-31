@@ -8613,11 +8613,14 @@ impl ForeignTryFrom<connector_types::MandateReference>
 {
     type Error = ConnectorError;
 
+    #[allow(deprecated)]
     fn foreign_try_from(
         mandate_reference: connector_types::MandateReference,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            connector_mandate_id: mandate_reference.connector_mandate_id,
+            // Keep writing tag 1 for existing binary clients.
+            legacy_connector_mandate_id: mandate_reference.connector_mandate_id.clone(),
+            connector_mandate_id: mandate_reference.connector_mandate_id.map(Secret::new),
             payment_method_id: mandate_reference.payment_method_id,
             connector_mandate_request_reference_id: mandate_reference
                 .connector_mandate_request_reference_id,

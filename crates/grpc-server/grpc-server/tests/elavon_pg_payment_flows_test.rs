@@ -39,7 +39,7 @@ use grpc_api_types::payments::{
     RefundServiceGetRequest, RefundStatus, TokenPaymentMethodType,
 };
 use grpc_server::app;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde_json::{json, Value};
 use tonic::{transport::Channel, Request};
 use ucs_env::configs;
@@ -1098,7 +1098,10 @@ async fn stored_cards_cross_the_grpc_boundary() {
             .mandate_reference_details
             .expect("stored card CIT should return a mandate");
         assert_eq!(
-            cit_mandate.connector_mandate_id.as_deref(),
+            cit_mandate
+                .connector_mandate_id
+                .as_ref()
+                .map(|id| id.peek().as_str()),
             Some(STORED_CARD_HREF)
         );
         assert!(cit_mandate.mandate_metadata.is_none());
@@ -1167,7 +1170,8 @@ async fn stored_cards_cross_the_grpc_boundary() {
                 .mandate_reference_details
                 .expect("stored card setup should return a mandate")
                 .connector_mandate_id
-                .as_deref(),
+                .as_ref()
+                .map(|id| id.peek().as_str()),
             Some(STORED_CARD_HREF)
         );
 
