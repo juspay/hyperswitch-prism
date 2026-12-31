@@ -8617,7 +8617,7 @@ impl ForeignTryFrom<connector_types::MandateReference>
         mandate_reference: connector_types::MandateReference,
     ) -> Result<Self, error_stack::Report<Self::Error>> {
         Ok(Self {
-            connector_mandate_id: mandate_reference.connector_mandate_id,
+            connector_mandate_id: mandate_reference.connector_mandate_id.map(Secret::new),
             payment_method_id: mandate_reference.payment_method_id,
             connector_mandate_request_reference_id: mandate_reference
                 .connector_mandate_request_reference_id,

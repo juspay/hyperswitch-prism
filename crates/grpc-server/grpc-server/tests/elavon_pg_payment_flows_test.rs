@@ -1098,8 +1098,8 @@ async fn stored_cards_cross_the_grpc_boundary() {
             .mandate_reference_details
             .expect("stored card CIT should return a mandate");
         assert_eq!(
-            cit_mandate.connector_mandate_id.as_deref(),
-            Some(STORED_CARD_HREF)
+            cit_mandate.connector_mandate_id,
+            Some(Secret::new(STORED_CARD_HREF.to_owned()))
         );
         assert!(cit_mandate.mandate_metadata.is_none());
 
@@ -1166,9 +1166,8 @@ async fn stored_cards_cross_the_grpc_boundary() {
             setup
                 .mandate_reference_details
                 .expect("stored card setup should return a mandate")
-                .connector_mandate_id
-                .as_deref(),
-            Some(STORED_CARD_HREF)
+                .connector_mandate_id,
+            Some(Secret::new(STORED_CARD_HREF.to_owned()))
         );
 
         let requests = request_log

@@ -4,7 +4,7 @@
 #![allow(clippy::panic)]
 
 use grpc_server::app;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use ucs_env::configs;
 mod common;
 mod utils;
@@ -604,7 +604,10 @@ async fn test_setup_mandate() {
             );
 
             if let Some(mandate_id) = &mandate_ref.connector_mandate_id {
-                assert!(!mandate_id.is_empty(), "Mandate ID should not be empty");
+                assert!(
+                    !mandate_id.peek().is_empty(),
+                    "Mandate ID should not be empty"
+                );
             }
 
             if let Some(pm_id) = &mandate_ref.payment_method_id {
@@ -657,12 +660,12 @@ async fn test_repeat_payment() {
 
         let mandate_id = mandate_ref
             .connector_mandate_id
-            .as_deref()
+            .as_ref()
             .expect("mandate_id should be present");
 
         tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
 
-        let repeat_request = create_repeat_payment_request(mandate_id);
+        let repeat_request = create_repeat_payment_request(mandate_id.peek());
         let mut repeat_grpc_request = Request::new(repeat_request);
         add_payload_metadata(&mut repeat_grpc_request);
 
