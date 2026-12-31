@@ -972,6 +972,7 @@ enum NativeAuthorizeStatus {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Asiapay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Asiapay),
     flow: Authorize,
     source: NativeAuthorizeStatus,
     mapping: |status| {

@@ -2050,6 +2050,7 @@ fn build_transaction_payment_response(
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: Authorize,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -2229,6 +2230,7 @@ pub struct FiservcommercehubPSyncResponse(pub Vec<FiservcommercehubPSyncItem>);
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: PSync,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -2398,6 +2400,7 @@ pub struct FiservcommercehubRefundGatewayResponseBody {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: Refund,
     source: FiservcommercehubRefundState,
     mapping: |_status| {
@@ -2508,6 +2511,7 @@ pub struct FiservcommercehubRSyncResponse(pub Vec<FiservcommercehubRSyncItem>);
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: RSync,
     source: FiservcommercehubRefundState,
     mapping: |_status| {
@@ -2641,6 +2645,7 @@ pub struct FiservcommercehubVoidResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: Void,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -2758,6 +2763,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: VoidPC,
     source: (),
     mapping: |_status| {
@@ -2961,6 +2967,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: IncrementalAuthorization,
     source: (),
     mapping: |_status| {
@@ -3225,6 +3232,7 @@ pub struct FiservcommercehubCaptureResponse(pub FiservcommercehubAuthorizeRespon
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: Capture,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -3590,6 +3598,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: RepeatPayment,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -3903,6 +3912,7 @@ impl FiservcommercehubSetupMandateResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: SetupMandate,
     source: FiservcommercehubTransactionState,
     mapping: |_status| {
@@ -5226,6 +5236,7 @@ impl FiservcommercehubThreeDsResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fiservcommercehub::Fiservcommercehub<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fiservcommercehub),
     flow: PreAuthenticate,
     source: (),
     mapping: |_status| {

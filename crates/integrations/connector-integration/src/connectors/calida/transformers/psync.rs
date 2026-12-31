@@ -66,6 +66,7 @@ impl<F> TryFrom<ResponseRouterData<CalidaSyncResponse, Self>>
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Calida<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Calida),
     flow: PSync,
     source: CalidaPaymentStatus,
     mapping: |status| {

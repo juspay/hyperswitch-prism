@@ -657,6 +657,7 @@ pub use rsync::*;
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: Authorize,
     source: BillwerkPaymentState,
     mapping: |_status| {
@@ -677,6 +678,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: PSync,
     source: BillwerkPaymentState,
     mapping: |_status| {
@@ -697,6 +699,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: RepeatPayment,
     source: BillwerkPaymentState,
     mapping: |_status| {
@@ -717,6 +720,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: SetupMandate,
     source: BillwerkPaymentState,
     mapping: |_status| {
@@ -737,6 +741,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: Capture,
     source: BillwerkPaymentState,
     mapping: |_status| {
@@ -757,6 +762,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: super::Billwerk<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Billwerk),
     flow: Void,
     source: BillwerkPaymentState,
     mapping: |_status| {

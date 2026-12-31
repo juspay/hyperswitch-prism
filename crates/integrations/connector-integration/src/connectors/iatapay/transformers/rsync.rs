@@ -7,6 +7,7 @@ pub type IatapayRefundSyncResponse = IatapayRefundResponse;
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::iatapay::Iatapay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Iatapay),
     flow: RSync,
     source: IatapayRefundStatus,
     mapping: |status| {

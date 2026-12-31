@@ -125,6 +125,7 @@ impl<F> TryFrom<ResponseRouterData<BraintreeCancelResponse, Self>>
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
     flow: Void,
     source: Option<BraintreePaymentStatus>,
     mapping: |status| {

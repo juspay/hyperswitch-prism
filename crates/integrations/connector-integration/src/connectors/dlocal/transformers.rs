@@ -1480,6 +1480,7 @@ pub struct RefundResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Dlocal<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Dlocal),
     flow: Refund,
     source: RefundStatus,
     mapping: |_status| {
@@ -1515,6 +1516,7 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Dlocal<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Dlocal),
     flow: RSync,
     source: RefundStatus,
     mapping: |_status| {

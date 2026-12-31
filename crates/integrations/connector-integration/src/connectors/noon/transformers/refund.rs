@@ -103,6 +103,7 @@ impl<F> TryFrom<ResponseRouterData<RefundResponse, Self>>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Noon<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(ConnectorEnum::Noon),
     flow: Refund,
     source: RefundStatus,
     mapping: |_status| {

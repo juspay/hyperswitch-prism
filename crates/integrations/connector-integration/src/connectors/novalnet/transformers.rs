@@ -1437,6 +1437,7 @@ pub struct NovalnetIncrementalAuthResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Novalnet<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Novalnet),
     flow: IncrementalAuthorization,
     source: (),
     mapping: |_status| {

@@ -799,6 +799,7 @@ pub(crate) fn get_ppro_signature_elements_from_header(
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: PSync,
     source: PproPaymentStatus,
     mapping: |_status| {
@@ -827,6 +828,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: Authorize,
     source: PproPaymentStatus,
     mapping: |_status| {
@@ -855,6 +857,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: RepeatPayment,
     source: PproPaymentStatus,
     mapping: |_status| {
@@ -883,6 +886,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: Capture,
     source: PproPaymentStatus,
     mapping: |_status| {
@@ -911,6 +915,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: Void,
     source: PproPaymentStatus,
     mapping: |_status| {
@@ -1121,6 +1126,7 @@ where
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: Refund,
     source: PproRefundStatus,
     mapping: |_status| {
@@ -1710,6 +1716,7 @@ fn sanitize_merchant_consumer_reference(customer_id: &str) -> String {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Ppro<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Ppro),
     flow: SetupMandate,
     source: PproAgreementStatus,
     mapping: |_status| {

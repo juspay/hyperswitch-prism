@@ -91,6 +91,7 @@ impl TryFrom<ResponseRouterData<CeleroRefundSyncResponse, Self>>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Celero<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Celero),
     flow: RSync,
     source: CeleroResponseStatus,
     mapping: |_status| {

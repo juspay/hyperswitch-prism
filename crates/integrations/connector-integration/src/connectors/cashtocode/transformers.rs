@@ -235,6 +235,7 @@ enum CashtocodeAuthorizeStatus {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Cashtocode<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Cashtocode),
     flow: Authorize,
     source: CashtocodeAuthorizeStatus,
     mapping: |_status| {

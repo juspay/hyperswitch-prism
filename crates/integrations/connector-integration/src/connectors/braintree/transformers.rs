@@ -894,6 +894,7 @@ enum BraintreeAuthorizeStatus {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
     flow: Authorize,
     source: BraintreeAuthorizeStatus,
     mapping: |_status| {
@@ -1203,6 +1204,7 @@ impl<F, T> TryFrom<ResponseRouterData<BraintreeCaptureResponse, Self>>
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
     flow: Capture,
     source: Option<BraintreePaymentStatus>,
     mapping: |status| {
@@ -2296,6 +2298,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
     flow: SetupMandate,
     source: bool,
     mapping: |status| {
@@ -2317,6 +2320,7 @@ domain_types::impl_flow_status_mapping! {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::braintree::Braintree<T>,
+    connector_id: connector_types::ConnectorVariant::Payment(connector_types::ConnectorEnum::Braintree),
     flow: VoidPC,
     source: (),
     mapping: |_status| {

@@ -940,6 +940,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::kgp::Kgp<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Kgp),
     flow: Refund,
     source: KgpRefundStatus,
     mapping: |status| {
@@ -1005,6 +1006,7 @@ impl TryFrom<ResponseRouterData<KgpRefundResponse, Self>>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::kgp::Kgp<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Kgp),
     flow: RSync,
     source: KgpRefundStatus,
     mapping: |status| {

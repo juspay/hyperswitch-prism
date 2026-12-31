@@ -693,6 +693,7 @@ pub(crate) fn payment_request_code_from_feature_data(
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fire::Fire<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fire),
     flow: PSync,
     source: FirePaymentStatus,
     mapping: |_status| {
@@ -1267,6 +1268,7 @@ pub struct FireRefundResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::fire::Fire<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Fire),
     flow: Refund,
     source: Option<FireRefundStatus>,
     mapping: |_status| {

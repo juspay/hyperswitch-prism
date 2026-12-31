@@ -31,6 +31,7 @@ impl<F> TryFrom<ResponseRouterData<RefundSyncResponse, Self>>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::forte::Forte<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Forte),
     flow: RSync,
     source: RefundStatus,
     mapping: |_status| {

@@ -218,6 +218,7 @@ pub struct CalidaPaymentsResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Calida<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Calida),
     flow: Authorize,
     source: CalidaPaymentStatus,
     mapping: |status| {

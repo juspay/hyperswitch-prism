@@ -49,6 +49,7 @@ pub type MolliePSyncResponse = MolliePaymentsResponse;
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Mollie<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Mollie),
     flow: PSync,
     source: MolliePaymentStatus,
     mapping: |_status| {

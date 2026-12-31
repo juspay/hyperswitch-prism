@@ -162,6 +162,7 @@ impl TryFrom<&ConnectorSpecificConfig> for CryptopayAuthType {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Cryptopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Cryptopay),
     flow: Authorize,
     source: CryptopayPaymentStatus,
     mapping: |_status| {

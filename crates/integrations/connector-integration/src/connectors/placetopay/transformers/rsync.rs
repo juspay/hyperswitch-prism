@@ -60,6 +60,7 @@ impl<F> TryFrom<ResponseRouterData<PlacetopayRefundResponse, Self>>
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Placetopay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Placetopay),
     flow: RSync,
     source: PlacetopayRefundStatus,
     mapping: |_status| {

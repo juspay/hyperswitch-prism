@@ -1000,6 +1000,7 @@ pub struct TamaraPaymentsResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: Authorize,
     source: TamaraPaymentStatus,
     mapping: |_status| {
@@ -1071,6 +1072,7 @@ pub struct TamaraPSyncResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: PSync,
     source: TamaraPaymentStatus,
     mapping: |_status| {
@@ -1132,6 +1134,7 @@ pub struct TamaraRSyncResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: RSync,
     source: TamaraRefundStatus,
     mapping: |_status| {
@@ -1251,6 +1254,7 @@ pub struct TamaraCaptureResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: Capture,
     source: TamaraPaymentStatus,
     mapping: |_status| {
@@ -1376,6 +1380,7 @@ pub struct TamaraVoidResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: Void,
     source: TamaraPaymentStatus,
     mapping: |_status| {
@@ -1495,6 +1500,7 @@ pub struct TamaraRefundResponse {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     connector: Tamara<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Tamara),
     flow: Refund,
     source: TamaraRefundStatus,
     mapping: |_status| {

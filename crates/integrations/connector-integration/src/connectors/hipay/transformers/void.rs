@@ -96,6 +96,7 @@ impl TryFrom<ResponseRouterData<HipayVoidResponse, Self>>
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::hipay::Hipay<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Hipay),
     flow: Void,
     source: HipayPaymentStatus,
     mapping: |_status| {

@@ -3,6 +3,7 @@ use super::*;
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Payhound<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Payhound),
     flow: PSync,
     source: PayhoundInvoiceStatus,
     mapping: |_status| {

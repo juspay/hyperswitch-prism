@@ -3,6 +3,7 @@ use super::*;
 domain_types::impl_refund_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: Payload<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Payload),
     flow: RSync,
     source: responses::RefundStatus,
     mapping: |_status| {

@@ -598,6 +598,7 @@ enum JpmorganOrbitalAuthorizeOutcome {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: JpmorganOrbital<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::JpmorganOrbital),
     flow: Authorize,
     source: JpmorganOrbitalAuthorizeOutcome,
     mapping: |status| {

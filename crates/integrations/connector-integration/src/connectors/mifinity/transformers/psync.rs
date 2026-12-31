@@ -35,6 +35,7 @@ pub enum MifinityPaymentStatus {
 domain_types::impl_flow_status_mapping! {
     generics: [T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Serialize],
     connector: crate::connectors::mifinity::Mifinity<T>,
+    connector_id: domain_types::connector_types::ConnectorVariant::Payment(domain_types::connector_types::ConnectorEnum::Mifinity),
     flow: PSync,
     source: Option<MifinityPaymentStatus>,
     mapping: |status| {
