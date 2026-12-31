@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2026.12.31.0
+
+### Features
+
+- **connector:** [rapidconnect] add card, apple pay and google Pay ([#3040](https://github.com/juspay/connector-service/pull/3040)) ([`67dde82`](https://github.com/juspay/connector-service/commit/67dde82ac72047f230f00ce60b1766bfa0f3637c))
+
+### Bug Fixes
+
+- Handle Fiserv Commerce Hub rate-limit responses ([#3129](https://github.com/juspay/connector-service/pull/3129)) ([`dab5409`](https://github.com/juspay/connector-service/commit/dab5409ab302ea98613cb446d44dea3b9eeb35b5))
+
+**Full Changelog:** [`2026.12.30.0...2026.12.31.0`](https://github.com/juspay/connector-service/compare/2026.12.30.0...2026.12.31.0)
+
+- - -
+
 ## 2026.12.30.0
 
 ### Features
