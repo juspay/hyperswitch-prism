@@ -5,17 +5,15 @@ mod test;
 
 use std::fmt::Debug;
 
-use base64::Engine;
 use common_enums::CurrencyUnit;
 use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
 use domain_types::{
     connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
-        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
-        PaymentWebhookReference, PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData,
-        PaymentsSyncData, RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData,
-        RefundsResponseData, RequestDetails, ResponseId, WebhookDetailsResponse,
-        WebhookResourceReference,
+        EventType, PaymentFlowData, PaymentVoidData, PaymentWebhookReference,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
+        RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RequestDetails, WebhookResourceReference,
     },
     errors::{
         ConnectorError, IntegrationError, IntegrationErrorContext,
@@ -182,33 +180,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Travelhub<T>
 {
-    /// TravelHub's optional webhook credentials are independent of its Partner API
-    /// credentials. A raw `username:password` webhook secret is compared against the
-    /// complete Basic Authorization value in constant time. Missing or invalid
-    /// configuration is reported as unverified rather than failing event processing.
-    fn verify_webhook_source(
-        &self,
-        request: RequestDetails,
-        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-    ) -> Result<bool, error_stack::Report<WebhookError>> {
-        let Some(secrets) = connector_webhook_secret.filter(|secret| !secret.secret.is_empty())
-        else {
-            return Ok(false);
-        };
-        let Some(authorization) = request.headers.get("authorization") else {
-            return Ok(false);
-        };
-        let expected = format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(&secrets.secret)
-        );
-        Ok(common_utils::crypto::constant_time_equal(
-            expected.as_bytes(),
-            authorization.trim().as_bytes(),
-        ))
-    }
-
     fn get_event_type(
         &self,
         request: RequestDetails,
@@ -243,49 +214,6 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             | travelhub::TravelhubWebhookResult::Unknown => None,
         };
         Ok(reference)
-    }
-
-    fn process_payment_webhook(
-        &self,
-        request: RequestDetails,
-        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
-        _connector_account_details: Option<ConnectorSpecificConfig>,
-        _event_context: Option<EventContext>,
-    ) -> Result<WebhookDetailsResponse, error_stack::Report<WebhookError>> {
-        let confirmation = parse_travelhub_confirmation(&request)?;
-        let result = confirmation.result()?;
-        let status = common_enums::AttemptStatus::from(result);
-        let raw_connector_status = confirmation.raw_connector_status(result);
-
-        Ok(WebhookDetailsResponse {
-            raw_connector_status: Some(raw_connector_status),
-            amount: confirmation.webhook_amount()?,
-            resource_id: confirmation
-                .transaction_id
-                .clone()
-                .map(ResponseId::ConnectorTransactionId),
-            status,
-            connector_response_reference_id: None,
-            connector_request_reference_id: confirmation.order_id.clone(),
-            mandate_reference: None,
-            error_code: confirmation
-                .messages
-                .as_ref()
-                .and_then(|messages| messages.code.clone()),
-            error_message: confirmation
-                .messages
-                .as_ref()
-                .and_then(|messages| messages.description.clone()),
-            error_reason: confirmation.message_details(),
-            raw_connector_response: Some(String::from_utf8_lossy(&request.body).into_owned()),
-            status_code: 200,
-            response_headers: None,
-            captured_money: None,
-            network_txn_id: None,
-            payment_method_update: None,
-            sender_payment_instrument_id: None,
-            connector_returned_payment_method_details: None,
-        })
     }
 
     fn sample_webhook_body(&self) -> &'static [u8] {

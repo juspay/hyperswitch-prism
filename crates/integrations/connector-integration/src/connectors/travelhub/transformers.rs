@@ -1,10 +1,7 @@
 use crate::types::ResponseRouterData;
 use base64::Engine;
 use common_enums::{AttemptStatus, Currency, RefundStatus};
-use common_utils::{
-    types::{MinorUnitForConnector, Money},
-    MinorUnit,
-};
+use common_utils::MinorUnit;
 use domain_types::{
     connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
@@ -1260,86 +1257,11 @@ impl From<TravelhubWebhookResult> for EventType {
     }
 }
 
-impl From<TravelhubWebhookResult> for AttemptStatus {
-    fn from(result: TravelhubWebhookResult) -> Self {
-        match result {
-            TravelhubWebhookResult::Approved => Self::Authorized,
-            TravelhubWebhookResult::Declined => Self::Failure,
-            TravelhubWebhookResult::Redirected => Self::AuthenticationPending,
-            TravelhubWebhookResult::Cancelled => Self::Voided,
-            // CAPTURED means capture requested; SETTLED confirms payment.
-            TravelhubWebhookResult::Captured => Self::CaptureInitiated,
-            TravelhubWebhookResult::Settled => Self::Charged,
-            TravelhubWebhookResult::Pending => Self::Pending,
-            TravelhubWebhookResult::Refunded
-            | TravelhubWebhookResult::Error
-            | TravelhubWebhookResult::Invalid
-            | TravelhubWebhookResult::Unknown => Self::Unspecified,
-        }
-    }
-}
-
 impl TravelhubConfirmation {
     pub fn result(&self) -> Result<TravelhubWebhookResult, error_stack::Report<WebhookError>> {
         self.result.ok_or_else(|| {
             error_stack::report!(WebhookError::WebhookMissingRequiredField { field: "result" })
         })
-    }
-
-    pub fn webhook_amount(&self) -> Result<Option<Money>, error_stack::Report<WebhookError>> {
-        match (self.amount, self.currency) {
-            (Some(amount), Some(currency)) => {
-                domain_types::utils::convert_back_amount_to_money_for_webhook(
-                    &MinorUnitForConnector,
-                    amount,
-                    currency,
-                )
-                .map(Some)
-            }
-            _ => Ok(None),
-        }
-    }
-
-    pub fn message_details(&self) -> Option<String> {
-        let details: Vec<String> = self
-            .messages
-            .as_ref()
-            .and_then(|messages| messages.message.as_ref())
-            .into_iter()
-            .flatten()
-            .filter_map(|message| {
-                let detail = match (&message.code, &message.description, &message.detail) {
-                    (Some(code), Some(description), _) => Some(format!("{code}: {description}")),
-                    (Some(code), None, _) => Some(code.clone()),
-                    (None, Some(description), _) => Some(description.clone()),
-                    (None, None, detail) => detail.clone(),
-                };
-                detail
-            })
-            .collect();
-        if details.is_empty() {
-            None
-        } else {
-            Some(details.join("; "))
-        }
-    }
-
-    pub fn raw_connector_status(&self, result: TravelhubWebhookResult) -> RawConnectorStatus {
-        RawConnectorStatus {
-            code: Some(
-                self.messages
-                    .as_ref()
-                    .and_then(|messages| messages.code.clone())
-                    .unwrap_or_else(|| result.to_string()),
-            ),
-            message: Some(
-                self.messages
-                    .as_ref()
-                    .and_then(|messages| messages.description.clone())
-                    .unwrap_or_else(|| result.to_string()),
-            ),
-            reason: self.message_details(),
-        }
     }
 }
 

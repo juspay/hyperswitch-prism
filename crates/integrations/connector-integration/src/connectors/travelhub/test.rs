@@ -744,24 +744,15 @@ fn google_pay_approval_and_sync_preserve_capture_intent() {
 // Test assertions intentionally fail with descriptive messages.
 #[allow(clippy::expect_used, clippy::panic)]
 mod webhook_tests {
-    use base64::Engine;
-    use common_enums::{AttemptStatus, CaptureMethod, Currency};
     use domain_types::{
-        connector_types::{
-            ConnectorWebhookSecrets, EventContext, EventType, HttpMethod, RequestDetails,
-            ResponseId, WebhookResourceReference,
-        },
+        connector_types::{EventType, HttpMethod, RequestDetails, WebhookResourceReference},
         errors::WebhookError,
         payment_method_data::DefaultPCIHolder,
-        router_data::ConnectorSpecificConfig,
     };
     use interfaces::webhooks::IncomingWebhook;
     use serde_json::json;
 
-    use crate::connectors::travelhub::{
-        transformers::{TravelhubConfirmation, TRAVELHUB_WEBHOOK_SAMPLE},
-        Travelhub,
-    };
+    use crate::connectors::travelhub::{transformers::TRAVELHUB_WEBHOOK_SAMPLE, Travelhub};
 
     const APPROVED_BODY: &str = r#"{
       "merchantId": "00000000",
@@ -844,102 +835,6 @@ mod webhook_tests {
         body.to_string()
     }
 
-    fn webhook_secret(value: &str) -> Option<ConnectorWebhookSecrets> {
-        Some(ConnectorWebhookSecrets {
-            secret: value.as_bytes().to_vec(),
-            additional_secret: None,
-        })
-    }
-
-    fn basic(credentials: &str) -> String {
-        format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(credentials)
-        )
-    }
-
-    fn verify(
-        authorization: Option<String>,
-        secret: Option<ConnectorWebhookSecrets>,
-        config: Option<ConnectorSpecificConfig>,
-    ) -> bool {
-        connector()
-            .verify_webhook_source(
-                request(APPROVED_BODY, authorization.as_deref()),
-                secret,
-                config,
-            )
-            .expect("Basic verification should return a boolean")
-    }
-
-    #[test]
-    fn supplier_confirmation_samples_parse_with_nested_fields_and_amounts() {
-        for (body, transaction_id, minor_amount, status) in [
-            (
-                APPROVED_BODY,
-                "TESTTXN00000001",
-                10100,
-                AttemptStatus::Authorized,
-            ),
-            (
-                CAPTURED_BODY,
-                "TESTTXN00000002",
-                49200,
-                AttemptStatus::CaptureInitiated,
-            ),
-        ] {
-            let details = connector()
-                .process_payment_webhook(request(body, None), None, None, None)
-                .expect("supplier sample should be processed");
-            assert_eq!(details.status, status);
-            assert_eq!(
-                details.connector_request_reference_id.as_deref(),
-                if minor_amount == 10100 {
-                    Some("test-order-approved")
-                } else {
-                    Some("test-order-captured")
-                }
-            );
-            match details.resource_id.as_ref() {
-                Some(ResponseId::ConnectorTransactionId(id)) => assert_eq!(id, transaction_id),
-                other => panic!("unexpected sample resource ID: {other:?}"),
-            }
-            let money = details.amount.as_ref().expect("sample amount");
-            assert_eq!(money.amount().get_amount_as_i64(), minor_amount);
-            assert_eq!(money.currency(), Currency::EUR);
-            assert_eq!(details.raw_connector_response.as_deref(), Some(body));
-
-            let confirmation: TravelhubConfirmation =
-                serde_json::from_str(body).expect("Confirmation schema");
-            let response3ds = confirmation.response3ds.as_ref().expect("response3DS");
-            let card_info = confirmation.card_info.as_ref().expect("cardInfo");
-            assert!(confirmation.token.is_some() || minor_amount == 49200);
-            if minor_amount == 10100 {
-                assert_eq!(response3ds.eci.as_deref(), Some("5"));
-                assert_eq!(
-                    response3ds
-                        .exemption_output
-                        .as_ref()
-                        .and_then(|output| output.exemption_raised.as_deref()),
-                    Some("none")
-                );
-                assert_eq!(card_info.expiry_date.as_deref(), Some("1230"));
-            } else {
-                assert_eq!(response3ds.eci.as_deref(), Some("05"));
-                let secure_data = response3ds
-                    .three_ds_secure_data
-                    .as_ref()
-                    .expect("threeDSecureData");
-                assert_eq!(secure_data.method.as_deref(), Some("frictionless"));
-                assert_eq!(
-                    secure_data.acs_transaction_id.as_deref(),
-                    Some("00000000-0000-4000-8000-000000000004")
-                );
-                assert_eq!(card_info.card_number.as_deref(), Some("************0000"));
-            }
-        }
-    }
-
     #[test]
     fn every_confirmation_result_maps_to_the_expected_event_type() {
         for (result, expected) in [
@@ -959,84 +854,6 @@ mod webhook_tests {
                 .get_event_type(request(&confirmation_body(result, Some(10100)), None))
                 .expect("event type");
             assert_eq!(actual, expected, "{result}");
-        }
-    }
-
-    #[test]
-    fn payment_statuses_do_not_infer_capture_from_configuration() {
-        for (result, expected) in [
-            ("APPROVED", AttemptStatus::Authorized),
-            ("DECLINED", AttemptStatus::Failure),
-            ("REDIRECTED", AttemptStatus::AuthenticationPending),
-            ("ERROR", AttemptStatus::Unspecified),
-            ("CANCELLED", AttemptStatus::Voided),
-            ("CAPTURED", AttemptStatus::CaptureInitiated),
-            ("REFUNDED", AttemptStatus::Unspecified),
-            ("PENDING", AttemptStatus::Pending),
-            ("INVALID", AttemptStatus::Unspecified),
-            ("SETTLED", AttemptStatus::Charged),
-            ("FUTURE_RESULT", AttemptStatus::Unspecified),
-        ] {
-            let details = connector()
-                .process_payment_webhook(
-                    request(&confirmation_body(result, Some(10100)), None),
-                    None,
-                    None,
-                    None,
-                )
-                .expect("payment-shaped details");
-            assert_eq!(details.status, expected, "{result}");
-        }
-
-        for (capture_method, amount, expected) in [
-            (None, Some(10100), AttemptStatus::Authorized),
-            (
-                Some(CaptureMethod::Automatic),
-                Some(10100),
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::Automatic),
-                Some(0),
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::Automatic),
-                None,
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::SequentialAutomatic),
-                Some(10100),
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::Manual),
-                Some(10100),
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::ManualMultiple),
-                Some(10100),
-                AttemptStatus::Authorized,
-            ),
-            (
-                Some(CaptureMethod::Scheduled),
-                Some(10100),
-                AttemptStatus::Authorized,
-            ),
-        ] {
-            let details = connector()
-                .process_payment_webhook(
-                    request(&confirmation_body("APPROVED", amount), None),
-                    None,
-                    None,
-                    capture_method.map(|capture_method| EventContext {
-                        capture_method: Some(capture_method),
-                    }),
-                )
-                .expect("capture context matrix");
-            assert_eq!(details.status, expected, "{capture_method:?}, {amount:?}");
         }
     }
 
@@ -1087,59 +904,6 @@ mod webhook_tests {
     }
 
     #[test]
-    fn optional_basic_auth_accepts_only_exact_configured_credentials() {
-        let expected = basic("webhook-user:webhook-password");
-        assert!(verify(
-            Some(expected.clone()),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(verify(
-            Some(format!("  {expected}  ")),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(
-            Some(basic("webhook-user:wrong-password")),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(
-            None,
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(
-            Some("Basic not-base64".to_string()),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(
-            Some(format!(
-                "Bearer {}",
-                base64::engine::general_purpose::STANDARD.encode("webhook-user:webhook-password")
-            )),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(
-            Some("not-an-authorization-value".to_string()),
-            webhook_secret("webhook-user:webhook-password"),
-            None
-        ));
-        assert!(!verify(Some(expected.clone()), webhook_secret(""), None));
-        assert!(!verify(Some(expected.clone()), None, None));
-
-        let partner_api_config = ConnectorSpecificConfig::Travelhub {
-            username: hyperswitch_masking::Secret::new("webhook-user".to_string()),
-            password: hyperswitch_masking::Secret::new("webhook-password".to_string()),
-            merchant_id: hyperswitch_masking::Secret::new("00000000".to_string()),
-            base_url: None,
-        };
-        assert!(!verify(Some(expected), None, Some(partner_api_config)));
-    }
-
-    #[test]
     fn malformed_json_and_missing_result_are_rejected() {
         let malformed = connector()
             .get_event_type(request("{not-json", None))
@@ -1159,18 +923,48 @@ mod webhook_tests {
     }
 
     #[test]
-    fn sample_body_is_the_supplier_approved_confirmation() {
+    fn samples_parse_payment_references_without_credentials() {
+        for (body, event, transaction_id, order_id) in [
+            (
+                APPROVED_BODY,
+                EventType::PaymentIntentAuthorizationSuccess,
+                "TESTTXN00000001",
+                "test-order-approved",
+            ),
+            (
+                CAPTURED_BODY,
+                EventType::PaymentIntentProcessing,
+                "TESTTXN00000002",
+                "test-order-captured",
+            ),
+        ] {
+            assert_eq!(
+                connector()
+                    .get_event_type(request(body, None))
+                    .expect("event"),
+                event
+            );
+            match connector()
+                .get_webhook_event_reference(request(body, None))
+                .expect("reference")
+            {
+                Some(WebhookResourceReference::Payment(reference)) => {
+                    assert_eq!(
+                        reference.connector_transaction_id.as_deref(),
+                        Some(transaction_id)
+                    );
+                    assert_eq!(reference.merchant_transaction_id.as_deref(), Some(order_id));
+                }
+                other => panic!("unexpected reference: {other:?}"),
+            }
+        }
         let sample = connector().sample_webhook_body();
         assert_eq!(sample, TRAVELHUB_WEBHOOK_SAMPLE);
-        let body = std::str::from_utf8(sample).expect("sample must be UTF-8 JSON");
-        let details = connector()
-            .process_payment_webhook(request(body, None), None, None, None)
-            .expect("sample must be processable");
-        assert_eq!(details.status, AttemptStatus::Authorized);
         assert_eq!(
-            details.connector_request_reference_id.as_deref(),
-            Some("test-order-approved")
+            connector()
+                .get_event_type(request(std::str::from_utf8(sample).expect("JSON"), None))
+                .expect("sample event"),
+            EventType::PaymentIntentAuthorizationSuccess
         );
-        assert_eq!(details.raw_connector_response.as_deref(), Some(body));
     }
 }
