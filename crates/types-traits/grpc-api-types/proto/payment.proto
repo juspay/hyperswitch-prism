@@ -894,6 +894,7 @@ enum Connector {
   ASIAPAY = 162;
   PINGPONG = 163;
   RAPIDCONNECT = 164;
+  PEACHPAYMENTS_V2 = 165;
 }
 
 // Payment method types
@@ -1058,6 +1059,11 @@ enum PaymentMethodType {
   NAVERPAY_WALLET = 149; // Naver Pay
   TRUEMONEY_WALLET = 150; // TrueMoney Wallet
   RABBIT_LINE_PAY_WALLET = 151; // Rabbit LINE Pay
+  FLOAT_BNPL = 152; // Float BNPL payment method.
+  PAYFLEX_BNPL = 153; // PayFlex BNPL payment method.
+  HAPPY_PAY_BNPL = 154; // HappyPay BNPL payment method.
+  PEACH_EFT = 155; // PeachEFT bank transfer payment method.
+  MASTERPASS_WALLET = 156; // Masterpass wallet redirect payment method.
 }
 
 // Product type enumeration
@@ -6556,6 +6562,24 @@ message PingpongConfig {
   optional string base_url = 50;
 }
 
+// Peach Payments Orchestration API (independent from the BankInt Peachpayments connector).
+message PeachpaymentsV2Config {
+  // Primary profile ID used for 3DS-enabled payments and non-card fallback.
+  SecretString threeds_profile_id = 1;
+  // Publishable key configured for the Peach Payments account.
+  SecretString publishable_key = 2;
+  // Merchant identifier registered with Peach Payments.
+  SecretString merchant_id = 3;
+  // Secret key used to verify HMAC-SHA512 browser redirects and webhook signatures.
+  SecretString payment_response_hash_key = 4;
+  // Secret API key sent in the `api-key` header for Orchestration API requests.
+  SecretString api_key = 5;
+  // Optional profile ID used for non-3DS card payments.
+  optional SecretString no_threeds_profile_id = 6;
+  // Optional host-only override; defaults to the environment config.
+  optional string base_url = 50;
+}
+
 // ConnectorSpecificConfig message with oneof containing all connector
 // configurations. Comment above each field (e.g. "// PAYPAL = 62") is the
 // Connector enum value from this file;
@@ -6934,6 +6958,8 @@ message ConnectorSpecificConfig {
     PingpongConfig pingpong = 175;
     // RAPIDCONNECT = 164
     RapidconnectConfig rapidconnect = 176;
+    // PEACHPAYMENTS_V2 = 165
+    PeachpaymentsV2Config peachpayments_v2 = 177;
   }
 }
 

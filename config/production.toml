@@ -36,6 +36,7 @@ bypass_urls = ["localhost", "local"]
 
 [connectors]
 rapidconnect.base_url = "https://prod.dw.us.fdcnet.biz/rc" # Datawire production host; SRS activation returns the authoritative URL
+peachpayments_v2.base_url = "https://app.next.peachpayments.com/api"
 pingpong.base_url = "https://acquirer-payment.pingpongx.com"
 # fire: base_url = API host, secondary_base_url = Bank Pay hosted payment page host
 fire.base_url = "https://api.fire.com"

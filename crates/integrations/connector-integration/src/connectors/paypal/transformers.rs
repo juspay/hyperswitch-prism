@@ -1929,6 +1929,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 | WalletData::SatispayQr(_)
                 | WalletData::Wero(_)
                 | WalletData::LazyPayRedirect(_)
+                | WalletData::Masterpass {}
                 | WalletData::PhonePeRedirect(_)
                 | WalletData::BillDeskRedirect(_)
                 | WalletData::CashfreeRedirect(_)
@@ -2046,7 +2047,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | PayLaterData::WalleyRedirect {}
             | PayLaterData::AlmaRedirect {}
             | PayLaterData::TamaraRedirect {}
-            | PayLaterData::AtomeRedirect {} => {
+            | PayLaterData::AtomeRedirect {}
+            | PayLaterData::FloatRedirect {}
+            | PayLaterData::PayflexRedirect {}
+            | PayLaterData::HappyPayRedirect {}
+            | PayLaterData::PayjustnowRedirect {} => {
                 Err(error_stack::report!(IntegrationError::NotSupported {
                     message: utils::get_unimplemented_payment_method_error_message("Paypal"),
                     connector: "Paypal",
@@ -2098,6 +2103,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             | BankTransferData::MandiriVaBankTransfer { .. }
             | BankTransferData::Pix { .. }
             | BankTransferData::Pse {}
+            | BankTransferData::PeachEft {}
             | BankTransferData::InstantBankTransfer {}
             | BankTransferData::InstantBankTransferFinland {}
             | BankTransferData::InstantBankTransferPoland {}

@@ -40,6 +40,7 @@ pub fn generate_signature(
         "adyen" => generate_adyen_signature(),
         "authorizedotnet" => generate_authorizedotnet_signature(payload, secret),
         "checkout" => generate_checkout_signature(payload, secret),
+        "peachpayments_v2" => generate_peachpayments_v2_signature(payload, secret),
         "paypal" => generate_paypal_signature(payload, secret),
         "phonepe" => generate_phonepe_signature(payload, secret, ctx),
         "ecommpay" => generate_ecommpay_signature(payload, secret),
@@ -351,6 +352,30 @@ fn generate_checkout_signature(payload: &[u8], secret: &str) -> Result<String, S
     Ok(hex_signature)
 }
 
+/// Generate Peach Payments V2 webhook signature
+///
+/// Peach Payments V2 uses HMAC-SHA512 with lowercase hex encoding on the raw body.
+/// Header: x-webhook-signature-512: <hex>
+fn generate_peachpayments_v2_signature(payload: &[u8], secret: &str) -> Result<String, String> {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha512;
+
+    type HmacSha512 = Hmac<Sha512>;
+
+    let mut mac = HmacSha512::new_from_slice(secret.as_bytes())
+        .map_err(|e| format!("Failed to create HMAC: {}", e))?;
+    mac.update(payload);
+    let signature_bytes = mac.finalize().into_bytes();
+
+    let mut hex_signature = String::with_capacity(signature_bytes.len() * 2);
+    for byte in signature_bytes {
+        write!(&mut hex_signature, "{:02x}", byte)
+            .map_err(|e| format!("Failed to write hex: {}", e))?;
+    }
+
+    Ok(hex_signature)
+}
+
 /// Generate PayPal webhook signature
 ///
 /// PayPal uses HMAC-SHA256 with base64 encoding
@@ -399,5 +424,20 @@ mod tests {
 
         assert!(signature.starts_with("sha512="));
         assert!(signature.len() > 100); // SHA512 is 128 hex chars
+    }
+
+    #[test]
+    fn test_peachpayments_v2_signature_generation() {
+        let payload = br#"{"merchant_id":"merchant_test","event_id":"evt_test"}"#;
+        let secret = "test_peachpayments_v2_secret";
+
+        let signature = generate_peachpayments_v2_signature(payload, secret)
+            .expect("Failed to generate Peach Payments V2 signature");
+
+        // Independently calculated with Python hmac.new(secret, payload, hashlib.sha512).
+        assert_eq!(
+            signature,
+            "233a66f2c42a59b25f2f65764be6cde1a593f4ce278eb1f5d2b58ee29d3de02fb03b924afd2441f5e584a4a88bd75340fd5ce0a72a91c97abac6fe0b313ae7db"
+        );
     }
 }

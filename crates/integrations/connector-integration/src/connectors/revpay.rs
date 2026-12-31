@@ -582,21 +582,16 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         secrets: Option<ConnectorSourceVerificationSecrets>,
     ) -> CustomResult<bool, IntegrationError> {
         let body = parse_revpay_redirect_response(request)?;
-        let secrets = secrets.ok_or_else(|| {
-            error_stack::report!(IntegrationError::MissingRequiredField {
-                field_name: "redirect_response_secrets",
-                context: IntegrationErrorContext {
-                    additional_context: Some(
-                        "revPAY redirect signature verification requires the merchant key"
-                            .to_string(),
-                    ),
-                    ..Default::default()
-                },
-            })
-        })?;
-        let merchant_key = match secrets {
-            ConnectorSourceVerificationSecrets::RedirectResponseSecret(secret) => secret.secret,
-            _ => {
+        let secret = match secrets {
+            Some(ConnectorSourceVerificationSecrets::RedirectResponseSecret(secret)) => {
+                Some(secret)
+            }
+            Some(ConnectorSourceVerificationSecrets::AuthWithRedirectResponseSecret {
+                redirect_response_secret,
+                ..
+            }) => redirect_response_secret,
+            None => None,
+            Some(_) => {
                 return Err(error_stack::report!(IntegrationError::InvalidDataFormat {
                     field_name: "redirect_response_secrets",
                     context: IntegrationErrorContext {
@@ -609,6 +604,20 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 }))
             }
         };
+        let merchant_key = secret
+            .ok_or_else(|| {
+                error_stack::report!(IntegrationError::MissingRequiredField {
+                    field_name: "redirect_response_secrets",
+                    context: IntegrationErrorContext {
+                        additional_context: Some(
+                            "revPAY redirect signature verification requires the merchant key"
+                                .to_string(),
+                        ),
+                        ..Default::default()
+                    },
+                })
+            })?
+            .secret;
         let merchant_key = std::str::from_utf8(&merchant_key).map_err(|_| {
             error_stack::report!(IntegrationError::InvalidDataFormat {
                 field_name: "redirect_response_secrets.secret",

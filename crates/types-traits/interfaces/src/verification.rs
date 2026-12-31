@@ -10,6 +10,10 @@ pub enum ConnectorSourceVerificationSecrets {
     AuthHeaders(ConnectorSpecificConfig),
     WebhookSecret(ConnectorWebhookSecrets),
     RedirectResponseSecret(ConnectorRedirectResponseSecrets),
+    AuthWithRedirectResponseSecret {
+        auth_headers: ConnectorSpecificConfig,
+        redirect_response_secret: Option<ConnectorRedirectResponseSecrets>,
+    },
     AuthWithWebHookSecret {
         auth_headers: ConnectorSpecificConfig,
         webhook_secret: ConnectorWebhookSecrets,

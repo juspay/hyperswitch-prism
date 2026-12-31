@@ -360,6 +360,8 @@ pub mod fire;
 pub use self::fire::Fire;
 pub mod kgp;
 pub use self::kgp::Kgp;
+pub mod peachpayments_v2;
+pub use self::peachpayments_v2::PeachpaymentsV2;
 
 pub mod ipay;
 pub use self::ipay::Ipay;

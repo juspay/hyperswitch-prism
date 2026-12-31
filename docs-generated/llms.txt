@@ -758,6 +758,14 @@ payment_methods: Card
 flows: authorize, capture, get, handle_event, parse_event, proxy_authorize, proxy_setup_recurring, refund, refund_get, setup_recurring, void
 examples_python: examples/peachpayments/peachpayments.py
 
+## Peachpayments V2
+connector_id: peachpayments_v2
+doc: docs/connectors/peachpayments_v2.md
+scenarios: checkout_autocapture, refund, get_payment
+payment_methods: Card
+flows: authorize, get, refund, refund_get
+examples_python: examples/peachpayments_v2/peachpayments_v2.py
+
 ## PhonePe
 connector_id: phonepe
 doc: docs/connectors/phonepe.md

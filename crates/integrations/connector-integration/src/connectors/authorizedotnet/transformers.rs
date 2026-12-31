@@ -513,6 +513,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<&WalletData> for PaymentDetails<T> {
             | WalletData::SatispayQr(_)
             | WalletData::Wero(_)
             | WalletData::LazyPayRedirect(_)
+            | WalletData::Masterpass {}
             | WalletData::PhonePeRedirect(_)
             | WalletData::BillDeskRedirect(_)
             | WalletData::CashfreeRedirect(_)
@@ -637,6 +638,7 @@ fn get_decrypted_wallet_card(
         | WalletData::SatispayQr(_)
         | WalletData::Wero(_)
         | WalletData::LazyPayRedirect(_)
+        | WalletData::Masterpass {}
         | WalletData::PhonePeRedirect(_)
         | WalletData::BillDeskRedirect(_)
         | WalletData::CashfreeRedirect(_)
