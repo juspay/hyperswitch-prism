@@ -360,6 +360,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::FrmPaymentOutcomeV2 for ClearSaleBr<T>
 {
+    fn should_skip_connector_notification(&self, request: &FrmPaymentOutcomeRequest) -> bool {
+        transformers::clearsale_payment_outcome_status(request.payment_status, request.frm_decision)
+            .is_none()
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>

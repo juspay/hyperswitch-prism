@@ -1006,6 +1006,15 @@ pub trait FrmPaymentOutcomeV2:
     FrmPaymentOutcomeResponse,
 >
 {
+    /// Whether to skip an FRM payment outcome notification and acknowledge it
+    /// without calling the connector.
+    ///
+    /// Integrations whose status-update API only accepts terminal outcomes
+    /// override this for intermediate statuses. This is separate from request
+    /// validation, whose errors continue through the normal error path.
+    fn should_skip_connector_notification(&self, _request: &FrmPaymentOutcomeRequest) -> bool {
+        false
+    }
 }
 
 pub trait FrmRefundProcessedV2:

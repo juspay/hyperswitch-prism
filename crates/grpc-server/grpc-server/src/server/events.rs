@@ -718,6 +718,22 @@ impl EventServiceImpl {
         let request_data =
             FrmPaymentOutcomeRequest::foreign_try_from(req.clone()).to_grpc_error()?;
 
+        // Acknowledge notifications the connector does not accept, without
+        // treating an intermediate payment status as a validation failure.
+        if connector_data
+            .connector
+            .should_skip_connector_notification(&request_data)
+        {
+            tracing::info!(
+                "FRM_PAYMENT_OUTCOME_FLOW: skipping notification; returning 200 OK without \
+                 calling the connector"
+            );
+            return Ok(tonic::Response::new(NotifyConnectorResponse {
+                status_code: 200,
+                error: None,
+            }));
+        }
+
         // Resolve effective connector URLs — applies superposition (x-environment) first,
         // then any caller-supplied base_url override from x-connector-config on top.
         let connectors = utils::apply_url_overrides(
