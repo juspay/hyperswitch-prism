@@ -61,7 +61,7 @@
 //!   on `requires_authentication`.
 //!
 //!   `confirm: false` is deliberate: with `confirm: true` Pay.com authorizes on its own and
-//!   reports only via webhooks, which are out of scope here. `false` keeps the settle on
+//!   reports only via webhooks. `false` keeps the settle on
 //!   our side and synchronous.
 //!
 //!   The Authorize leg is chosen from the **request alone**
@@ -85,12 +85,13 @@ pub mod transformers;
 
 use std::fmt::Debug;
 
-use common_enums::CurrencyUnit;
+use common_enums::{AttemptStatus, Currency, CurrencyUnit, DisputeStage};
 use common_utils::{
+    crypto::{HmacSha256, VerifySignature},
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
-    types::{MinorUnit, StringMinorUnit},
+    types::{MinorUnit, MinorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector},
 };
 use domain_types::{
     connector_flow::{
@@ -98,17 +99,23 @@ use domain_types::{
         SetupMandate, Void,
     },
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthenticateData, PaymentsAuthorizeData,
-        PaymentsCaptureData, PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData,
-        SetupMandateRequestData,
+        ConnectorWebhookSecrets, DisputeAdditionalDetails, DisputeNetworkDetails,
+        DisputeWebhookDetailsResponse, DisputeWebhookReference, EventContext, EventType,
+        PaymentFlowData, PaymentVoidData, PaymentWebhookReference, PaymentsAuthenticateData,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsPreAuthenticateData,
+        PaymentsResponseData, PaymentsSyncData, RapidDisputeResolution, RefundFlowData,
+        RefundSyncData, RefundWebhookDetailsResponse, RefundWebhookReference, RefundsData,
+        RefundsResponseData, RepeatPaymentData, RequestDetails, ResponseId,
+        SetupMandateRequestData, WebhookDetailsResponse, WebhookIntegrityCheck,
+        WebhookResourceReference,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse},
     router_data_v2::RouterDataV2,
     router_response_types::Response,
     types::Connectors,
+    utils::{convert_amount_for_webhook, convert_back_amount_to_money_for_webhook},
 };
 use error_stack::ResultExt;
 use hyperswitch_masking::{Mask, Maskable};
@@ -120,10 +127,11 @@ use serde::Serialize;
 use transformers::{
     self as paydotcom, PaydotcomAuthenticateRequest, PaydotcomAuthenticateResponse,
     PaydotcomAuthorizeRequest, PaydotcomAuthorizeResponse, PaydotcomCaptureRequest,
-    PaydotcomCaptureResponse, PaydotcomPSyncResponse, PaydotcomPreAuthenticateRequest,
-    PaydotcomPreAuthenticateResponse, PaydotcomRefundRequest, PaydotcomRefundResponse,
-    PaydotcomRefundSyncResponse, PaydotcomRepeatPaymentRequest, PaydotcomRepeatPaymentResponse,
-    PaydotcomSetupMandateRequest, PaydotcomSetupMandateResponse, PaydotcomVoidResponse,
+    PaydotcomCaptureResponse, PaydotcomDisputeStatus, PaydotcomPSyncResponse,
+    PaydotcomPreAuthenticateRequest, PaydotcomPreAuthenticateResponse, PaydotcomRefundRequest,
+    PaydotcomRefundResponse, PaydotcomRefundSyncResponse, PaydotcomRepeatPaymentRequest,
+    PaydotcomRepeatPaymentResponse, PaydotcomSetupMandateRequest, PaydotcomSetupMandateResponse,
+    PaydotcomVoidResponse, PaydotcomWebhook, WebhookOutcome,
 };
 
 use super::macros;
@@ -835,11 +843,224 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 {
 }
 
-// Pay.com does publish webhooks, but they are out of scope for this card-only,
-// one-time-payment integration.
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Paydotcom<T>
 {
+    fn verify_webhook_source(
+        &self,
+        request: RequestDetails,
+        connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> CustomResult<bool, WebhookError> {
+        let Some(secrets) = connector_webhook_secret else {
+            return Ok(false);
+        };
+        let Some(header) = request.headers.get("pay-signature") else {
+            return Ok(false);
+        };
+        if secrets.secret.trim_ascii().is_empty() {
+            return Ok(false);
+        }
+
+        // Pay.com signs the timestamp and the original bytes, not re-serialized JSON.
+        let fields = header.split(',').map(str::trim);
+        let mut timestamps = fields.clone().filter_map(|field| field.strip_prefix("t="));
+        let Some(timestamp) = timestamps.next() else {
+            return Ok(false);
+        };
+        if timestamps.next().is_some()
+            || timestamp.is_empty()
+            || !timestamp.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Ok(false);
+        }
+        let message = [timestamp.as_bytes(), b".", &request.body].concat();
+        let mut verified = false;
+        for candidate in fields.filter_map(|field| field.strip_prefix("v1=")) {
+            let Ok(signature) = hex::decode(candidate) else {
+                continue;
+            };
+            verified |= HmacSha256
+                .verify_signature(&secrets.secret, &signature, &message)
+                .change_context(WebhookError::WebhookSourceVerificationFailed)?;
+        }
+        Ok(verified)
+    }
+
+    fn get_event_type(&self, request: RequestDetails) -> CustomResult<EventType, WebhookError> {
+        Ok(match PaydotcomWebhook::parse(&request)? {
+            WebhookOutcome::Payment(event, ..)
+            | WebhookOutcome::Refund(event, ..)
+            | WebhookOutcome::Dispute(event, ..) => event,
+            WebhookOutcome::Unsupported => EventType::IncomingWebhookEventUnspecified,
+        })
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> CustomResult<Option<WebhookResourceReference>, WebhookError> {
+        Ok(match PaydotcomWebhook::parse(&request)? {
+            WebhookOutcome::Payment(_, _, data) => {
+                Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: Some(data.id),
+                    merchant_transaction_id: None,
+                    connector_preprocessing_id: None,
+                }))
+            }
+            WebhookOutcome::Refund(_, _, data, charge) => {
+                Some(WebhookResourceReference::Refund(RefundWebhookReference {
+                    connector_refund_id: Some(data.id),
+                    connector_transaction_id: Some(charge),
+                    merchant_refund_id: None,
+                    merchant_transaction_id: None,
+                }))
+            }
+            WebhookOutcome::Dispute(_, _, data) => {
+                Some(WebhookResourceReference::Dispute(DisputeWebhookReference {
+                    connector_dispute_id: Some(data.id),
+                    connector_transaction_id: Some(data.charge),
+                }))
+            }
+            WebhookOutcome::Unsupported => None,
+        })
+    }
+
+    fn get_webhook_integrity_checks(&self) -> Vec<WebhookIntegrityCheck> {
+        vec![
+            WebhookIntegrityCheck::ConnectorTransactionId,
+            WebhookIntegrityCheck::Amount,
+            WebhookIntegrityCheck::Currency,
+        ]
+    }
+
+    fn process_payment_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+        _event_context: Option<EventContext>,
+    ) -> CustomResult<WebhookDetailsResponse, WebhookError> {
+        let WebhookOutcome::Payment(_, status, data) = PaydotcomWebhook::parse(&request)? else {
+            return Err(WebhookError::WebhookEventTypeNotFound.into());
+        };
+        let currency = data
+            .currency
+            .to_ascii_uppercase()
+            .parse::<Currency>()
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        let amount = convert_back_amount_to_money_for_webhook(
+            &MinorUnitForConnector,
+            data.amount,
+            currency,
+        )?;
+        Ok(WebhookDetailsResponse {
+            resource_id: Some(ResponseId::ConnectorTransactionId(data.id)),
+            status,
+            amount: Some(amount.clone()),
+            captured_money: (status == AttemptStatus::Charged).then_some(amount),
+            connector_response_reference_id: data.reference,
+            error_code: data.failure_code,
+            error_reason: data.failure_message.clone(),
+            error_message: data.failure_message,
+            raw_connector_status: None,
+            raw_connector_response: None,
+            connector_request_reference_id: None,
+            mandate_reference: None,
+            status_code: 200,
+            response_headers: None,
+            network_txn_id: None,
+            payment_method_update: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        })
+    }
+
+    fn process_refund_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> CustomResult<RefundWebhookDetailsResponse, WebhookError> {
+        let WebhookOutcome::Refund(_, status, data, _) = PaydotcomWebhook::parse(&request)? else {
+            return Err(WebhookError::WebhookEventTypeNotFound.into());
+        };
+        Ok(RefundWebhookDetailsResponse {
+            connector_refund_id: Some(data.id),
+            merchant_transaction_id: None,
+            status,
+            connector_response_reference_id: data.reference,
+            error_code: data.failure_code,
+            error_message: data.failure_message,
+            raw_connector_status: None,
+            raw_connector_response: None,
+            status_code: 200,
+            response_headers: None,
+        })
+    }
+
+    fn process_dispute_webhook(
+        &self,
+        request: RequestDetails,
+        _connector_webhook_secret: Option<ConnectorWebhookSecrets>,
+        _connector_account_details: Option<ConnectorSpecificConfig>,
+    ) -> CustomResult<DisputeWebhookDetailsResponse, WebhookError> {
+        use PaydotcomDisputeStatus as D;
+        let WebhookOutcome::Dispute(_, status, data) = PaydotcomWebhook::parse(&request)? else {
+            return Err(WebhookError::WebhookEventTypeNotFound.into());
+        };
+        let currency = data
+            .currency
+            .to_ascii_uppercase()
+            .parse::<Currency>()
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        let money = convert_back_amount_to_money_for_webhook(
+            &MinorUnitForConnector,
+            data.amount,
+            currency,
+        )?;
+        let amount = convert_amount_for_webhook(&StringMinorUnitForConnector, &money)?;
+        let stage = match (data.status, data.chargeback_type.as_deref()) {
+            (D::New, _) => DisputeStage::PreDispute,
+            (
+                D::PreArbitration
+                | D::ArbitrationUnderReview
+                | D::ArbitrationWon
+                | D::ArbitrationLost,
+                _,
+            )
+            | (_, Some("second_chargeback" | "second_representment")) => {
+                DisputeStage::PreArbitration
+            }
+            _ => DisputeStage::Dispute,
+        };
+        let additional_details = (data.status == D::ResolvedRapidDisputeResolution).then_some(
+            DisputeAdditionalDetails {
+                network_details: Some(DisputeNetworkDetails::Visa {
+                    rapid_dispute_resolution: Some(RapidDisputeResolution { applied: true }),
+                }),
+            },
+        );
+        // DisputeResponse exposes the message but not connector_reason_code.
+        let message = match &data.reason_code {
+            Some(code) => format!("{} ({code})", data.reason),
+            None => data.reason,
+        };
+        Ok(DisputeWebhookDetailsResponse {
+            amount,
+            currency,
+            dispute_id: data.id,
+            status,
+            stage,
+            connector_response_reference_id: data.charge_reference,
+            dispute_message: Some(message),
+            connector_reason_code: data.reason_code,
+            additional_details,
+            raw_connector_response: None,
+            status_code: 200,
+            response_headers: None,
+        })
+    }
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -867,9 +1088,6 @@ macros::macro_connector_payout_implementation!(
 );
 
 // ===== FLOW STATUS IMPLEMENTATIONS =====
-// Everything outside Authorize / PSync / Capture / Void / Refund / RSync is stubbed:
-// wallets, mandates/MIT, tokenization for reuse, disputes, webhooks and payouts are all
-// out of scope for this integration.
 macros::macro_connector_flow_status_impls!(
     connector: Paydotcom,
     generic_type: T,

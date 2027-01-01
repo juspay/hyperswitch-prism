@@ -14,9 +14,11 @@
 //! * Wallet support is limited to the **pre-decrypted DPAN path** (`source_data.type =
 //!   "network_token"`). Encrypted-blob forwarding (direct Apple Pay / Google Pay SDK) is
 //!   not implemented — use the DPAN path instead.
-use common_enums::{AttemptStatus, RefundStatus};
+use common_enums::{AttemptStatus, DisputeStatus, RefundStatus};
 use common_utils::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
+    errors::CustomResult,
+    ext_traits::ByteSliceExt,
     request::Method,
     types::{MinorUnit, StringMinorUnit},
 };
@@ -26,13 +28,13 @@ use domain_types::{
         SetupMandate, Void,
     },
     connector_types::{
-        MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
+        EventType, MandateReference, MandateReferenceId, PaymentFlowData, PaymentVoidData,
         PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsPreAuthenticateData, PaymentsResponseData, PaymentsSyncData, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId,
-        SetupMandateRequestData,
+        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData, RequestDetails,
+        ResponseId, SetupMandateRequestData,
     },
-    errors::{ConnectorError, IntegrationError, IntegrationErrorContext},
+    errors::{ConnectorError, IntegrationError, IntegrationErrorContext, WebhookError},
     payment_method_data::{
         ApplePayPaymentData, Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes,
         RawCardNumber, WalletData,
@@ -165,7 +167,7 @@ pub struct PaydotcomAuthenticateRequest {
     pub return_url: String,
     /// `false` keeps the authorization on our side: Pay.com redirects straight back and
     /// only authorizes once `/confirm` is sent, so the final status is read synchronously
-    /// instead of arriving on a webhook (webhooks are out of scope here).
+    /// instead of arriving on a webhook.
     pub confirm: bool,
 }
 
@@ -1240,7 +1242,7 @@ pub struct PaydotcomErrorParam {
 const ERROR_TYPE_PAYMENT_METHOD: &str = "payment_method_error";
 
 impl PaydotcomErrorResponse {
-    fn reason(&self) -> Option<String> {
+    fn fallback_reason(&self) -> Option<String> {
         self.error.decline_code.clone().or_else(|| {
             self.error.params.as_ref().map(|params| {
                 params
@@ -1265,7 +1267,11 @@ impl PaydotcomErrorResponse {
                 .message
                 .clone()
                 .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string()),
-            reason: self.reason(),
+            reason: self
+                .error
+                .message
+                .clone()
+                .or_else(|| self.fallback_reason()),
             // Only `payment_method_error` maps to a payment decline; other types leave status untouched.
             attempt_status: (self.error.error_type == ERROR_TYPE_PAYMENT_METHOD)
                 .then_some(FlowStatus::Payment(AttemptStatus::Failure)),
@@ -1554,5 +1560,303 @@ pub fn hold_capture_path(
                 doc_url: None,
             },
         )))
+    }
+}
+
+// Pay.com sends a resource snapshot in `data`. The envelope id identifies the
+// notification, not the payment, refund or dispute.
+#[derive(Deserialize)]
+pub(super) struct PaydotcomWebhook {
+    #[serde(rename = "type")]
+    event: String,
+    data: WebhookResource,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "resource", rename_all = "snake_case")]
+enum WebhookResource {
+    Charge {
+        #[serde(flatten)]
+        payment: PaymentSnapshot,
+        hold: Option<String>,
+    },
+    Hold {
+        #[serde(flatten)]
+        payment: PaymentSnapshot,
+        cancellation_reason: Option<String>,
+        amount_capturable: Option<MinorUnit>,
+        charges: Option<HoldCharges>,
+    },
+    Refund {
+        #[serde(flatten)]
+        refund: PaymentSnapshot,
+        charge: String,
+    },
+    Dispute(DisputeSnapshot),
+    #[serde(other)]
+    Unsupported,
+}
+
+#[derive(Deserialize)]
+struct HoldCharges {
+    data: Vec<CaptureSnapshot>,
+}
+
+#[derive(Deserialize)]
+struct CaptureSnapshot {
+    status: WebhookStatus,
+    amount: MinorUnit,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum WebhookStatus {
+    Succeeded,
+    SucceededPartially,
+    Pending,
+    AwaitingFinalConfirmation,
+    RequiresConfirmation,
+    RequiresAuthentication,
+    RequiresPartialApprovalAction,
+    RequiresCapture,
+    Canceled,
+    Failed,
+    Blocked,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Deserialize)]
+pub(super) struct PaymentSnapshot {
+    pub(super) id: String,
+    status: WebhookStatus,
+    pub(super) amount: MinorUnit,
+    pub(super) currency: String,
+    pub(super) reference: Option<String>,
+    pub(super) failure_code: Option<String>,
+    pub(super) failure_message: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct DisputeSnapshot {
+    pub(super) id: String,
+    pub(super) charge: String,
+    pub(super) status: PaydotcomDisputeStatus,
+    pub(super) amount: MinorUnit,
+    pub(super) currency: String,
+    pub(super) reason: String,
+    pub(super) reason_code: Option<String>,
+    pub(super) charge_reference: Option<String>,
+    pub(super) chargeback_type: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, strum::AsRefStr)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub(super) enum PaydotcomDisputeStatus {
+    New,
+    Open,
+    EvidenceUnderReview,
+    EvidenceUnderReviewAutoDefend,
+    ChargebackAccepted,
+    ChargebackCanceled,
+    Expired,
+    Won,
+    Lost,
+    PreArbitration,
+    ArbitrationUnderReview,
+    ArbitrationWon,
+    ArbitrationLost,
+    ResolvedRapidDisputeResolution,
+    #[serde(other)]
+    Unknown,
+}
+
+pub(super) enum WebhookOutcome {
+    Payment(EventType, AttemptStatus, PaymentSnapshot),
+    Refund(EventType, RefundStatus, PaymentSnapshot, String),
+    Dispute(EventType, DisputeStatus, DisputeSnapshot),
+    Unsupported,
+}
+
+impl PaydotcomWebhook {
+    pub(super) fn parse(request: &RequestDetails) -> CustomResult<WebhookOutcome, WebhookError> {
+        use WebhookStatus as Status;
+
+        let Self { event, data } = request
+            .body
+            .parse_struct("PaydotcomWebhook")
+            .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+        let Some((resource, action)) = event.split_once('.') else {
+            return Ok(WebhookOutcome::Unsupported);
+        };
+        let missing_id = match &data {
+            WebhookResource::Charge { payment, .. } | WebhookResource::Hold { payment, .. } => {
+                payment.id.trim().is_empty()
+            }
+            WebhookResource::Refund { refund, charge } => {
+                refund.id.trim().is_empty() || charge.trim().is_empty()
+            }
+            WebhookResource::Dispute(dispute) => {
+                dispute.id.trim().is_empty() || dispute.charge.trim().is_empty()
+            }
+            WebhookResource::Unsupported => false,
+        };
+        if missing_id {
+            return Err(WebhookError::WebhookReferenceIdNotFound.into());
+        }
+        match (resource, data) {
+            ("charge", WebhookResource::Charge { payment, hold }) => {
+                // A charge against a hold can be one of several captures.
+                // Only the hold reports the amount remaining on the authorization.
+                if hold.is_some() {
+                    return Ok(WebhookOutcome::Unsupported);
+                }
+                let (event, status) = match (action, payment.status) {
+                    ("succeeded" | "updated" | "accepted", Status::Succeeded) => {
+                        (EventType::PaymentIntentSuccess, AttemptStatus::Charged)
+                    }
+                    ("failed" | "updated", Status::Failed | Status::Blocked) => {
+                        (EventType::PaymentIntentFailure, AttemptStatus::Failure)
+                    }
+                    (
+                        "pending" | "updated" | "accepted",
+                        Status::Pending | Status::AwaitingFinalConfirmation,
+                    ) => (EventType::PaymentIntentProcessing, AttemptStatus::Pending),
+                    ("requires_confirmation", Status::RequiresConfirmation)
+                    | ("requires_partial_approval_action", Status::RequiresPartialApprovalAction)
+                    | (
+                        "updated",
+                        Status::RequiresAuthentication
+                        | Status::RequiresConfirmation
+                        | Status::RequiresPartialApprovalAction,
+                    ) => (
+                        EventType::PaymentActionRequired,
+                        AttemptStatus::AuthenticationPending,
+                    ),
+                    ("failed" | "succeeded" | "pending", _) => {
+                        return Err(WebhookError::WebhookBodyDecodingFailed.into())
+                    }
+                    _ => return Ok(WebhookOutcome::Unsupported),
+                };
+                Ok(WebhookOutcome::Payment(event, status, payment))
+            }
+            (
+                "hold",
+                WebhookResource::Hold {
+                    payment,
+                    cancellation_reason,
+                    amount_capturable,
+                    charges,
+                },
+            ) => {
+                let (event, status) = match (action, payment.status) {
+                    ("requires_capture", Status::RequiresCapture) => (
+                        EventType::PaymentIntentAuthorizationSuccess,
+                        AttemptStatus::Authorized,
+                    ),
+                    ("failed", Status::Failed | Status::Blocked) => (
+                        EventType::PaymentIntentAuthorizationFailure,
+                        AttemptStatus::Failure,
+                    ),
+                    ("requires_confirmation", Status::RequiresConfirmation) => (
+                        EventType::PaymentActionRequired,
+                        AttemptStatus::AuthenticationPending,
+                    ),
+                    ("canceled", Status::Canceled)
+                        if cancellation_reason.as_deref() == Some("hold_on_funds_expired") =>
+                    {
+                        (EventType::PaymentIntentExpired, AttemptStatus::Expired)
+                    }
+                    ("canceled", Status::Canceled) => {
+                        (EventType::PaymentIntentCancelled, AttemptStatus::Voided)
+                    }
+                    ("captured" | "succeeded", Status::Succeeded | Status::SucceededPartially) => {
+                        let status = match amount_capturable {
+                            Some(left) if left > MinorUnit::zero() && left < payment.amount => {
+                                AttemptStatus::PartialCharged
+                            }
+                            // Zero remaining can also mean the unused funds were released.
+                            Some(left)
+                                if left == MinorUnit::zero()
+                                    && charges.is_some_and(|list| {
+                                        list.data
+                                            .iter()
+                                            .filter(|c| c.status == Status::Succeeded)
+                                            .try_fold(0_i64, |sum, c| {
+                                                sum.checked_add(c.amount.get_amount_as_i64())
+                                            })
+                                            == Some(payment.amount.get_amount_as_i64())
+                                    }) =>
+                            {
+                                AttemptStatus::Charged
+                            }
+                            _ => return Ok(WebhookOutcome::Unsupported),
+                        };
+                        (EventType::PaymentIntentCaptureSuccess, status)
+                    }
+                    _ => return Ok(WebhookOutcome::Unsupported),
+                };
+                Ok(WebhookOutcome::Payment(event, status, payment))
+            }
+            ("refund", WebhookResource::Refund { refund, charge }) => {
+                let (event, status) = match (action, refund.status) {
+                    ("succeeded" | "updated", Status::Succeeded) => {
+                        (EventType::RefundSuccess, RefundStatus::Success)
+                    }
+                    ("failed" | "updated", Status::Failed | Status::Blocked) => {
+                        (EventType::RefundFailure, RefundStatus::Failure)
+                    }
+                    ("pending" | "updated", Status::Pending) => {
+                        (EventType::RefundProcessing, RefundStatus::Pending)
+                    }
+                    ("succeeded" | "failed" | "pending", _) => {
+                        return Err(WebhookError::WebhookBodyDecodingFailed.into())
+                    }
+                    _ => return Ok(WebhookOutcome::Unsupported),
+                };
+                Ok(WebhookOutcome::Refund(event, status, refund, charge))
+            }
+            ("dispute", WebhookResource::Dispute(dispute)) => {
+                use PaydotcomDisputeStatus as D;
+                // A rejected evidence submission reopens the case, not a loss.
+                if action != dispute.status.as_ref()
+                    && !(action == "evidence_rejected"
+                        && matches!(dispute.status, D::Open | D::PreArbitration))
+                {
+                    return Ok(WebhookOutcome::Unsupported);
+                }
+                let (event, status) = match dispute.status {
+                    D::New | D::Open | D::PreArbitration => {
+                        (EventType::DisputeOpened, DisputeStatus::DisputeOpened)
+                    }
+                    D::EvidenceUnderReview
+                    | D::EvidenceUnderReviewAutoDefend
+                    | D::ArbitrationUnderReview => (
+                        EventType::DisputeChallenged,
+                        DisputeStatus::DisputeChallenged,
+                    ),
+                    D::ChargebackAccepted | D::ResolvedRapidDisputeResolution => {
+                        (EventType::DisputeAccepted, DisputeStatus::DisputeAccepted)
+                    }
+                    D::ChargebackCanceled => {
+                        (EventType::DisputeCancelled, DisputeStatus::DisputeCancelled)
+                    }
+                    D::Expired => (EventType::DisputeExpired, DisputeStatus::DisputeExpired),
+                    D::Won | D::ArbitrationWon => {
+                        (EventType::DisputeWon, DisputeStatus::DisputeWon)
+                    }
+                    D::Lost | D::ArbitrationLost => {
+                        (EventType::DisputeLost, DisputeStatus::DisputeLost)
+                    }
+                    D::Unknown => return Ok(WebhookOutcome::Unsupported),
+                };
+                Ok(WebhookOutcome::Dispute(event, status, dispute))
+            }
+            ("charge" | "hold" | "refund" | "dispute", _) => {
+                Err(WebhookError::WebhookBodyDecodingFailed.into())
+            }
+            _ => Ok(WebhookOutcome::Unsupported),
+        }
     }
 }
