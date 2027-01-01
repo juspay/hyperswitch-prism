@@ -2174,6 +2174,7 @@ impl TryFrom<ResponseRouterData<KountPreRiskCheckResponse, Self>>
             .ok()
             .map(Secret::new);
         let parsed = &item.response.0.parsed_response;
+        log_kount_warnings(parsed.warnings.as_deref());
         let order = parsed.order.as_ref();
         let risk = order.and_then(|order| order.risk_inquiry.as_ref());
         Ok(Self {
@@ -2195,6 +2196,41 @@ impl TryFrom<ResponseRouterData<KountPreRiskCheckResponse, Self>>
             ..item.router_data
         })
     }
+}
+
+/// Prefix Kount uses for a custom-field warning, e.g. `invalid custom field:
+/// cdf <key> is stored as a number but was not sent as a number`.
+const KOUNT_CUSTOM_FIELD_WARNING_PREFIX: &str = "invalid custom field";
+
+/// Number of Evaluate Order warnings that concern custom fields. Kount accepts
+/// the order but ignores such a field (its stored type differs from the value
+/// sent), so these are the signal that a merchant mapping drifted from the
+/// field's type in Kount.
+pub(super) fn kount_custom_field_warning_count(warnings: &[serde_json::Value]) -> usize {
+    warnings
+        .iter()
+        .filter(|warning| {
+            warning
+                .as_str()
+                .is_some_and(|text| text.starts_with(KOUNT_CUSTOM_FIELD_WARNING_PREFIX))
+        })
+        .count()
+}
+
+/// Logs Evaluate Order warnings with a stable event name and counts, for
+/// log-based alerting. Kount warnings name the field and its types, never the
+/// value sent, so they are logged as received.
+fn log_kount_warnings(warnings: Option<&[serde_json::Value]>) {
+    let Some(warnings) = warnings.filter(|warnings| !warnings.is_empty()) else {
+        return;
+    };
+    tracing::warn!(
+        event = "kount_evaluate_order_warnings",
+        warning_count = warnings.len(),
+        custom_field_warning_count = kount_custom_field_warning_count(warnings),
+        warnings = %serde_json::Value::Array(warnings.to_vec()),
+        "Kount Evaluate Order returned warnings"
+    );
 }
 
 /// Kount Update Order disposition tokens. Serialized in uppercase to match the
