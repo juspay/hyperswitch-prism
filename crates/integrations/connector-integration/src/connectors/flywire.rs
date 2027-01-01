@@ -1,10 +1,12 @@
+#[cfg(test)]
+mod test;
 mod transformers;
 use super::macros;
 
 use domain_types::{
-    connector_flow::{Authenticate, Authorize, PSync, RSync, Refund},
+    connector_flow::{Authenticate, Authorize, PSync, RSync, Refund, Void},
     connector_types::{
-        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData,
+        ConnectorWebhookSecrets, EventContext, EventType, PaymentFlowData, PaymentVoidData,
         PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData,
         RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse,
         RefundsData, RefundsResponseData, RequestDetails, WebhookDetailsResponse,
@@ -44,7 +46,7 @@ use transformers as flywire;
 use transformers::{
     FlywireCheckoutSessionRequest, FlywireCheckoutSessionResponse, FlywireConfirmRequest,
     FlywireConfirmResponse, FlywirePayment as FlywirePSyncResponse, FlywireRefundRequest,
-    FlywireRefundResponse, FlywireRefundResponse as FlywireRSyncResponse,
+    FlywireRefundResponse, FlywireRefundResponse as FlywireRSyncResponse, FlywireVoidResponse,
 };
 
 pub(crate) mod headers {
@@ -78,6 +80,11 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     ) -> CustomResult<(), IntegrationError> {
         connector_types::validate_psync_connector_transaction_id(data)
     }
+}
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::PaymentVoidV2 for Flywire<T>
+{
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
@@ -358,19 +365,22 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
         with_error_response_body!(event_builder, response);
 
         let message = response.title.clone().unwrap_or_default();
-        let reason = response.detail.clone();
-
-        // Classify whether this error is a known terminal refund failure.
-        // FLYWIRE refund endpoints return RFC 7807 problem+json with an inner
-        // `errors[*].type` tag. Each of these means the refund will never
-        // succeed; we surface that as FlowStatus::Refund(Failure) so the
-        // framework marks the refund row FAILED rather than leaving it
-        // transient/PENDING.
-        let is_refund_failure = response.errors.iter().flatten().any(|e| {
-            e.detail_type
-                .as_ref()
-                .is_some_and(flywire::FlywireRefundErrorType::is_terminal_refund_failure)
-        });
+        let (reason, is_refund_failure) = match &response.errors {
+            Some(flywire::FlywireErrorDetails::Single(error)) => (
+                error.message.clone().or_else(|| response.detail.clone()),
+                false,
+            ),
+            Some(flywire::FlywireErrorDetails::List(errors)) => (
+                response.detail.clone(),
+                errors.iter().any(|error| {
+                    error
+                        .detail_type
+                        .as_ref()
+                        .is_some_and(flywire::FlywireRefundErrorType::is_terminal_refund_failure)
+                }),
+            ),
+            None => (response.detail.clone(), false),
+        };
 
         let attempt_status: FlowStatus = if is_refund_failure {
             FlowStatus::Refund(RefundStatus::Failure)
@@ -428,6 +438,11 @@ macros::create_all_prerequisites!(
             flow: PSync,
             response_body: FlywirePSyncResponse,
             router_data: RouterDataV2<PSync, PaymentFlowData, PaymentsSyncData, PaymentsResponseData>,
+        ),
+        (
+            flow: Void,
+            response_body: FlywireVoidResponse,
+            router_data: RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
         ),
         (
             flow: Refund,
@@ -627,6 +642,54 @@ macros::macro_connector_implementation!(
 );
 
 macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type],
+    connector: Flywire,
+    curl_response: FlywireVoidResponse,
+    flow_name: Void,
+    resource_common_data: PaymentFlowData,
+    flow_request: PaymentVoidData,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            let payment_id = &req.request.connector_transaction_id;
+            if payment_id.trim().is_empty() {
+                return Err(IntegrationError::MissingConnectorTransactionID {
+                    context: Default::default(),
+                }.into());
+            }
+            let base_url = self.connector_base_url(req);
+            Ok(format!("{base_url}/payments/v1/payments/{payment_id}/cancel"))
+        }
+
+        fn get_error_response_v2(
+            &self,
+            res: Response,
+            event_builder: Option<&mut events::Event>,
+            connector_config: &ConnectorSpecificConfig,
+        ) -> CustomResult<ErrorResponse, ConnectorError> {
+            let mut error = self.build_error_response(res, event_builder, connector_config)?;
+            if matches!(error.status_code, 404 | 422) {
+                error.attempt_status = Some(FlowStatus::Payment(AttemptStatus::VoidFailed));
+            }
+            Ok(error)
+        }
+    }
+);
+
+macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
     connector: Flywire,
     curl_request: Json(FlywireRefundRequest),
@@ -705,7 +768,6 @@ macros::macro_connector_flow_status_impls!(
     [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
     not_implemented: [
         Capture,
-        Void,
         IncrementalAuthorization,
         ServerAuthenticationToken,
         ClientAuthenticationToken,

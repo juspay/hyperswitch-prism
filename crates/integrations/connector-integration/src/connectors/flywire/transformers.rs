@@ -3,12 +3,12 @@ use crate::types::ResponseRouterData;
 use common_enums::{AttemptStatus, RefundStatus};
 use common_utils::{pii::Email, types::MinorUnit};
 use domain_types::{
-    connector_flow::{Authenticate, Authorize, PSync, Refund},
+    connector_flow::{Authenticate, Authorize, PSync, Refund, Void},
     connector_types::{
-        EventType, PaymentFlowData, PaymentsAuthenticateData, PaymentsAuthorizeData,
-        PaymentsResponseData, PaymentsSyncData, RawConnectorStatus, RefundFlowData, RefundSyncData,
-        RefundWebhookDetailsResponse, RefundsData, RefundsResponseData, ResponseId,
-        WebhookDetailsResponse,
+        EventType, PaymentFlowData, PaymentVoidData, PaymentsAuthenticateData,
+        PaymentsAuthorizeData, PaymentsResponseData, PaymentsSyncData, RawConnectorStatus,
+        RefundFlowData, RefundSyncData, RefundWebhookDetailsResponse, RefundsData,
+        RefundsResponseData, ResponseId, SettlementStatus, WebhookDetailsResponse,
     },
     errors::{ConnectorError, IntegrationError},
     payment_method_data::PaymentMethodDataTypes,
@@ -442,6 +442,8 @@ pub struct FlywirePayment {
     pub payment_id: String,
     pub status: FlywirePaymentStatus,
     pub status_detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancellation_reason: Option<String>,
     pub amount_from: Option<MinorUnit>,
     pub currency_from: Option<String>,
     pub amount_to: Option<MinorUnit>,
@@ -469,6 +471,24 @@ pub enum FlywirePaymentStatus {
 }
 
 impl FlywirePaymentStatus {
+    // Flywire allows cancellation only in initiated/failed and refunds only after delivery.
+    // A guaranteed payment is charged but neither operation is available yet.
+    fn settlement_status(&self) -> Option<SettlementStatus> {
+        match self {
+            Self::Initiated | Self::Failed => Some(SettlementStatus::NotSettled),
+            Self::Delivered => Some(SettlementStatus::Settled),
+            Self::Authorized
+            | Self::Adjusted
+            | Self::Processed
+            | Self::Guaranteed
+            | Self::Cancelled
+            | Self::Reversed
+            | Self::Expired
+            | Self::Pending
+            | Self::Unknown => None,
+        }
+    }
+
     pub fn to_attempt_status(&self) -> AttemptStatus {
         match self {
             Self::Guaranteed | Self::Delivered => AttemptStatus::Charged,
@@ -500,7 +520,15 @@ impl TryFrom<ResponseRouterData<FlywirePayment, Self>>
 
     fn try_from(item: ResponseRouterData<FlywirePayment, Self>) -> Result<Self, Self::Error> {
         let response = item.response;
-        let status = response.status.to_attempt_status();
+        // API and payer cancellations share this reason. Flywire also cancels
+        // rejected and duplicate payments, which must keep their failure status.
+        let status = if response.status == FlywirePaymentStatus::Cancelled
+            && response.cancellation_reason.as_deref() == Some("cancelled_by_user")
+        {
+            AttemptStatus::Voided
+        } else {
+            response.status.to_attempt_status()
+        };
         let raw_response = serde_json::to_string(&response).ok().map(Secret::new);
         let raw_connector_status = Some(RawConnectorStatus {
             code: flywire_status_to_wire_string(&response.status),
@@ -524,11 +552,59 @@ impl TryFrom<ResponseRouterData<FlywirePayment, Self>>
             }),
             resource_common_data: PaymentFlowData {
                 status,
+                settlement_status: response.status.settlement_status(),
                 raw_connector_response: raw_response,
                 raw_connector_status,
                 ..item.router_data.resource_common_data
             },
             ..item.router_data
+        })
+    }
+}
+
+// =============================================================================
+// Void — POST /payments/{payment_id}/cancel
+// =============================================================================
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct FlywireVoidResponse {}
+
+impl TryFrom<ResponseRouterData<FlywireVoidResponse, Self>>
+    for RouterDataV2<Void, PaymentFlowData, PaymentVoidData, PaymentsResponseData>
+{
+    type Error = error_stack::Report<ConnectorError>;
+
+    fn try_from(item: ResponseRouterData<FlywireVoidResponse, Self>) -> Result<Self, Self::Error> {
+        // The cancel endpoint confirms success with HTTP 204 and no response body.
+        if item.http_code != 204 {
+            return Err(crate::utils::response_handling_fail(
+                item.http_code,
+                "Flywire cancellation requires HTTP 204 No Content",
+            )
+            .into());
+        }
+        let router_data = item.router_data;
+        Ok(Self {
+            response: Ok(PaymentsResponseData::TransactionResponse {
+                resource_id: ResponseId::ConnectorTransactionId(
+                    router_data.request.connector_transaction_id.clone(),
+                ),
+                redirection_data: None,
+                mandate_reference: None,
+                connector_metadata: None,
+                network_txn_id: None,
+                connector_response_reference_id: None,
+                incremental_authorization_allowed: None,
+                status_code: item.http_code,
+                network_txn_link_id: None,
+                splits: None,
+                payment_account_reference: None,
+            }),
+            resource_common_data: PaymentFlowData {
+                status: AttemptStatus::Voided,
+                ..router_data.resource_common_data
+            },
+            ..router_data
         })
     }
 }
@@ -855,7 +931,16 @@ pub struct FlywireErrorResponse {
     pub status: Option<i32>,
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub errors: Option<Vec<FlywireErrorDetail>>,
+    pub errors: Option<FlywireErrorDetails>,
+}
+
+// Cancellation returns a single error object. Refunds return an array and
+// share some reason codes (such as invalid_status) with cancellation.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(untagged)]
+pub enum FlywireErrorDetails {
+    Single(FlywireErrorDetail),
+    List(Vec<FlywireErrorDetail>),
 }
 
 /// Inner `errors[].type` reason codes on Flywire refund errors. Every listed
