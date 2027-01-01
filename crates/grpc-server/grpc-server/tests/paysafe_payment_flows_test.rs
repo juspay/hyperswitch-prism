@@ -259,6 +259,7 @@ fn create_payment_sync_request(transaction_id: &str) -> PaymentServiceGetRequest
     PaymentServiceGetRequest {
         additional_connector_details: None,
         enable_partial_authorization: None,
+        is_account_funding_transaction: None,
         integrity_specifications: None,
         is_overcapture_enabled: None,
         connector_transaction_id: transaction_id.to_string(),
