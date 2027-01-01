@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 use grpc_server::app;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use ucs_env::configs;
 mod common;
 mod utils;
@@ -226,11 +226,11 @@ async fn test_repeat_everything() {
             .as_ref()
             .unwrap()
             .connector_mandate_id
-            .clone()
+            .as_ref()
             .expect("Connector mandate ID should be present");
 
         // Now perform a repeat payment using the mandate
-        let repeat_request = create_repeat_payment_request(&mandate_id);
+        let repeat_request = create_repeat_payment_request(mandate_id.peek());
 
         let mut repeat_grpc_request = Request::new(repeat_request);
         add_authorizenet_metadata(&mut repeat_grpc_request);
@@ -1027,6 +1027,7 @@ async fn test_register() {
                 "Mandate ID should be present"
             );
             if let Some(mandate_id) = mandate_ref.connector_mandate_id.as_ref() {
+                let mandate_id = mandate_id.peek();
                 assert!(
                     mandate_id.contains('-') || !mandate_id.is_empty(),
                     "Mandate ID should be either a composite ID or a profile ID"

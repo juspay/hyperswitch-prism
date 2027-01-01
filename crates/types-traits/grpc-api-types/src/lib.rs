@@ -6,6 +6,7 @@ pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("connector_service_descriptor");
 
 mod types {
+    include!(concat!(env!("OUT_DIR"), "/secret_fields.rs"));
     tonic::include_proto!("types");
 }
 
