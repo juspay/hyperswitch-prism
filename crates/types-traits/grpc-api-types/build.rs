@@ -53,6 +53,42 @@ fn reorder_serde_helper_attrs(path: &Path) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
+fn register_log_masking(
+    config: &mut prost_build::Config,
+    descriptors: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = prost_reflect::DescriptorPool::decode(descriptors)?;
+    let option = pool
+        .get_extension_by_name("types.mask_in_logs")
+        .ok_or("missing mask_in_logs field option")?;
+
+    for message in pool.all_messages() {
+        for field in message.fields() {
+            let options = field.options();
+            if options.get_extension(&option).as_ref() != &prost_reflect::Value::Bool(true) {
+                continue;
+            }
+
+            if field.is_list() || field.is_map() || field.kind() != prost_reflect::Kind::String {
+                return Err(
+                    format!("unsupported mask_in_logs field: {}", field.full_name()).into(),
+                );
+            }
+            let serializer = if field.supports_presence() {
+                "crate::serialize_optional_secret"
+            } else {
+                "crate::serialize_secret"
+            };
+            config.field_attribute(
+                format!(".{}", field.full_name()),
+                format!("#[serde(serialize_with = \"{serializer}\")]"),
+            );
+        }
+    }
+
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=codegen/auto_populate.rs");
     println!("cargo:rerun-if-changed=proto");
@@ -141,30 +177,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "#[serde(default)]",
     );
 
-    // Use compile_protos_with_config which handles everything internally
-    // including string enum support, serde derives, and descriptor set writing
-    bridge_generator.compile_protos_with_config(
-        config,
-        &[
-            "proto/services.proto",
-            "proto/health_check.proto",
-            "proto/internal/dependency_health.proto",
-            "proto/common_types.proto",
-            "proto/domain.proto",
-            "proto/payment.proto",
-            "proto/dispute.proto",
-            "proto/events.proto",
-            "proto/composite_services.proto",
-            "proto/composite_payment.proto",
-            "proto/composite_frm.proto",
-            "proto/payment_methods.proto",
-            "proto/sdk_config.proto",
-            "proto/payouts.proto",
-            "proto/surcharge.proto",
-            "proto/frm.proto",
-        ],
-        &["proto"],
-    )?;
+    let protos = &[
+        "proto/services.proto",
+        "proto/health_check.proto",
+        "proto/internal/dependency_health.proto",
+        "proto/common_types.proto",
+        "proto/domain.proto",
+        "proto/payment.proto",
+        "proto/dispute.proto",
+        "proto/events.proto",
+        "proto/composite_services.proto",
+        "proto/composite_payment.proto",
+        "proto/composite_frm.proto",
+        "proto/payment_methods.proto",
+        "proto/sdk_config.proto",
+        "proto/payouts.proto",
+        "proto/surcharge.proto",
+        "proto/frm.proto",
+    ];
+    let includes = &["proto"];
+    let descriptor_path = out_dir.join("connector_service_descriptor.bin");
+    config.file_descriptor_set_path(&descriptor_path);
+    config.load_fds(protos, includes)?;
+    register_log_masking(&mut config, &fs::read(descriptor_path)?)?;
+
+    bridge_generator.compile_protos_with_config(config, protos, includes)?;
 
     // Rewrite pass: move item-level `#[serde(...)]` helper attributes behind the
     // `#[derive(...)]` lines that introduce them (see the doc comment above).

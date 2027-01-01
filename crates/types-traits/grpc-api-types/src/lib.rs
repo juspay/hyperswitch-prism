@@ -2,6 +2,23 @@
 #![allow(clippy::uninlined_format_args)]
 #![allow(legacy_derive_helpers)]
 
+fn serialize_secret<T, S>(value: &T, serializer: S) -> Result<S::Ok, S::Error>
+where
+    T: hyperswitch_masking::SerializableSecret + std::fmt::Debug,
+    S: serde::Serializer,
+{
+    serde::Serialize::serialize(&hyperswitch_masking::Secret::<_>::new(value), serializer)
+}
+
+fn serialize_optional_secret<T, S>(value: &Option<T>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    T: hyperswitch_masking::SerializableSecret + std::fmt::Debug,
+    S: serde::Serializer,
+{
+    let secret = value.as_ref().map(hyperswitch_masking::Secret::<_>::new);
+    serde::Serialize::serialize(&secret, serializer)
+}
+
 pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("connector_service_descriptor");
 
