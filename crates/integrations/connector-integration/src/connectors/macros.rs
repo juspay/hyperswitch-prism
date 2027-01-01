@@ -102,7 +102,7 @@ pub(crate) type RouterDataType<T> = RouterDataV2<
     <T as FlowTypes>::Response,
 >;
 
-type ResponseRouterDataType<T, R> = types::ResponseRouterData<
+pub(crate) type ResponseRouterDataType<T, R> = types::ResponseRouterData<
     R,
     RouterDataV2<
         <T as FlowTypes>::Flow,
@@ -111,6 +111,214 @@ type ResponseRouterDataType<T, R> = types::ResponseRouterData<
         <T as FlowTypes>::Response,
     >,
 >;
+
+/// Selects the mapped bridge by connector/flow declaration, independently of
+/// request, response, and common-data bounds. Conversion then checks those bounds.
+pub(crate) struct FlowStatusMappingProbe<Connector, Flow, Request, Response>(
+    PhantomData<(Connector, Flow, Request, Response)>,
+    &'static str,
+);
+
+impl<Connector, Flow, Request, Response>
+    FlowStatusMappingProbe<Connector, Flow, Request, Response>
+{
+    pub(crate) const fn new(connector_name: &'static str) -> Self {
+        Self(PhantomData, connector_name)
+    }
+}
+// Todo: removed once every applicable connector flow uses the framework
+pub(crate) trait SelectFlowStatusBridge {
+    type Bridge;
+
+    fn select_status_bridge(self) -> Self::Bridge;
+}
+
+impl<Connector, Flow, Request, Response> SelectFlowStatusBridge
+    for &FlowStatusMappingProbe<Connector, Flow, Request, Response>
+where
+    Connector: domain_types::flow_status::DeclaredFlowStatusMapping<Flow>,
+{
+    type Bridge = Self;
+
+    fn select_status_bridge(self) -> Self::Bridge {
+        self
+    }
+}
+
+impl<Connector, Flow, Request, Response> SelectFlowStatusBridge
+    for &&FlowStatusMappingProbe<Connector, Flow, Request, Response>
+{
+    type Bridge = Self;
+
+    fn select_status_bridge(self) -> Self::Bridge {
+        self
+    }
+}
+
+/// Provides the flow data while retaining any connector-specific wrapper.
+pub(crate) trait BridgeRouterData<Flow, CommonData, Request, Response> {
+    fn inner_router_data(&self) -> &RouterDataV2<Flow, CommonData, Request, Response>;
+    fn inner_router_data_mut(&mut self) -> &mut RouterDataV2<Flow, CommonData, Request, Response>;
+}
+
+impl<Flow, CommonData, Request, Response> BridgeRouterData<Flow, CommonData, Request, Response>
+    for RouterDataV2<Flow, CommonData, Request, Response>
+{
+    fn inner_router_data(&self) -> &Self {
+        self
+    }
+    fn inner_router_data_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+
+pub(crate) trait ConvertBridgeResponse<
+    Flow,
+    CommonData,
+    Request,
+    Response,
+    RawResponse,
+    Input = RouterDataV2<Flow, CommonData, Request, Response>,
+>
+{
+    fn convert_bridge_response(
+        self,
+        response: types::ResponseRouterData<RawResponse, Input>,
+        status_code: u16,
+    ) -> CustomResult<RouterDataV2<Flow, CommonData, Request, Response>, ConnectorError>;
+}
+
+impl<Connector, Flow, CommonData, Request, Response, RawResponse, Input>
+    ConvertBridgeResponse<Flow, CommonData, Request, Response, RawResponse, Input>
+    for &FlowStatusMappingProbe<Connector, Flow, Request, RawResponse>
+where
+    Input: BridgeRouterData<Flow, CommonData, Request, Response>,
+    Flow: domain_types::flow_status::FlowSpec + Clone,
+    Connector: domain_types::flow_status::ConnectorRuntimeStatusMapping<Flow, Request, RawResponse>,
+    <Flow as domain_types::flow_status::FlowSpec>::Status: std::fmt::Debug + PartialEq + Copy,
+    CommonData: domain_types::flow_status::FlowStatusSetter<
+            Flow,
+            domain_types::flow_status::ConnectorFlowStatus<Flow>,
+        > + domain_types::flow_status::FlowStatusReader<
+            <Flow as domain_types::flow_status::FlowSpec>::Status,
+        >,
+    RouterDataV2<Flow, CommonData, Request, Response>: TryFrom<
+        types::ResponseRouterData<RawResponse, Input>,
+        Error = error_stack::Report<ConnectorError>,
+    >,
+{
+    fn convert_bridge_response(
+        self,
+        mut response: types::ResponseRouterData<RawResponse, Input>,
+        status_code: u16,
+    ) -> CustomResult<RouterDataV2<Flow, CommonData, Request, Response>, ConnectorError> {
+        let is_live = domain_types::flow_status::is_live_status_transformer_connector(
+            &Connector::CONNECTOR_ID,
+        );
+        let mapped_status = Connector::map_runtime_status(
+            &response
+                .router_data
+                .inner_router_data()
+                .resource_common_data,
+            &response.router_data.inner_router_data().request,
+            &response.response,
+            status_code,
+        );
+        let mapped_failure = matches!(
+            &mapped_status,
+            Ok(domain_types::flow_status::ConnectorFlowStatus::Failure(_))
+        );
+        if !is_live {
+            let status = match mapped_status {
+                Ok(ref status) => status,
+                Err(error) => return Err(error_stack::Report::new(error)),
+            };
+            if status.status().is_some() {
+                response
+                    .router_data
+                    .inner_router_data_mut()
+                    .resource_common_data
+                    .set_mapped_flow_status(status.clone())
+                    .map_err(error_stack::Report::new)?;
+            }
+        }
+
+        let mut result = RouterDataV2::<Flow, CommonData, Request, Response>::try_from(response)?;
+
+        if mapped_failure && result.response.is_ok() {
+            tracing::warn!(
+                connector = ?self.1,
+                flow = std::any::type_name::<Flow>(),
+                connector_request_reference_id = ?result
+                    .resource_common_data
+                    .connector_request_reference_id(),
+                "framework mapped a failure but transformer returned a non-error response"
+            );
+        }
+
+        // temporary code block
+        if is_live {
+            match mapped_status {
+                Ok(status) => {
+                    if let Some(framework_status) = status.into_status() {
+                        let transformer_status =
+                            result.resource_common_data.current_mapped_flow_status();
+                        if transformer_status != framework_status {
+                            tracing::warn!(
+                                connector = ?self.1,
+                                flow = std::any::type_name::<Flow>(),
+                                transformer_status = ?transformer_status,
+                                framework_status = ?framework_status,
+                                connector_request_reference_id = ?result
+                                    .resource_common_data
+                                    .connector_request_reference_id(),
+                                "live connector status mismatch between transformer and status framework"
+                            );
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        connector = ?self.1,
+                        flow = std::any::type_name::<Flow>(),
+                        error = ?error,
+                        connector_request_reference_id = ?result
+                            .resource_common_data
+                            .connector_request_reference_id(),
+                        "status mapping failed in comparison mode"
+                    );
+                }
+            }
+        } else {
+            let status = mapped_status.map_err(error_stack::Report::new)?;
+            if status.status().is_some() {
+                result
+                    .resource_common_data
+                    .set_mapped_flow_status(status)
+                    .map_err(error_stack::Report::new)?;
+            }
+        }
+        Ok(result)
+    }
+}
+
+impl<Connector, Flow, CommonData, Request, Response, RawResponse, Input>
+    ConvertBridgeResponse<Flow, CommonData, Request, Response, RawResponse, Input>
+    for &&FlowStatusMappingProbe<Connector, Flow, Request, RawResponse>
+where
+    RouterDataV2<Flow, CommonData, Request, Response>: TryFrom<
+        types::ResponseRouterData<RawResponse, Input>,
+        Error = error_stack::Report<ConnectorError>,
+    >,
+{
+    fn convert_bridge_response(
+        self,
+        response: types::ResponseRouterData<RawResponse, Input>,
+        _status_code: u16,
+    ) -> CustomResult<RouterDataV2<Flow, CommonData, Request, Response>, ConnectorError> {
+        RouterDataV2::<Flow, CommonData, Request, Response>::try_from(response)
+    }
+}
 
 pub trait BridgeRequestResponse: Send + Sync {
     type RequestBody;
@@ -208,7 +416,13 @@ macro_rules! expand_router_data_with_inner_router_data {
 pub(crate) use expand_router_data_with_inner_router_data;
 
 macro_rules! expand_router_data_with_connector_router_data {
-    () => {
+    (
+        connector: $connector:ident,
+        generic_type: $generic_type:tt,
+        flow: $flow:ty,
+        router_data: $router_data:ty,
+        response: $response:ty $(,)?
+    ) => {
         fn router_data_with_connector(
             &self,
             response: $crate::types::ResponseRouterData<
@@ -220,13 +434,19 @@ macro_rules! expand_router_data_with_connector_router_data {
             $crate::connectors::macros::RouterDataType<Self::ConnectorInputData>,
             domain_types::errors::ConnectorError,
         > {
-            $crate::connectors::macros::RouterDataType::<Self::ConnectorInputData>::try_from(
+            use $crate::connectors::macros::SelectFlowStatusBridge as _;
+
+            let probe = $crate::connectors::macros::FlowStatusMappingProbe::<
+                $connector<$generic_type>,
+                $flow,
+                <$router_data as $crate::connectors::macros::FlowTypes>::Request,
+                $response,
+            >::new(stringify!($connector));
+            $crate::connectors::macros::ConvertBridgeResponse::convert_bridge_response(
+                (&probe).select_status_bridge(),
                 response,
-            )
-            .change_context(crate::utils::response_handling_fail_for_connector(
                 status_code,
-                "macros",
-            ))
+            )
         }
     };
 }
@@ -1110,10 +1330,59 @@ macro_rules! macro_connector_implementation {
 }
 pub(crate) use macro_connector_implementation;
 
+macro_rules! expand_bridge_router_data {
+    (
+        connector: $connector:ident,
+        generic_type: $generic_type:tt,
+        flow: $flow:ty,
+        router_data: $router_data:ty,
+        response: $response:ty $(,)?
+    ) => {
+        fn router_data(
+            &self,
+            response: crate::connectors::macros::ResponseRouterDataType<
+                Self::ConnectorInputData,
+                Self::ResponseBody,
+            >,
+            status_code: u16,
+        ) -> common_utils::errors::CustomResult<
+            crate::connectors::macros::RouterDataType<Self::ConnectorInputData>,
+            domain_types::errors::ConnectorError,
+        >
+        where
+            crate::connectors::macros::RouterDataType<Self::ConnectorInputData>: TryFrom<
+                crate::connectors::macros::ResponseRouterDataType<
+                    Self::ConnectorInputData,
+                    Self::ResponseBody,
+                >,
+                Error = error_stack::Report<domain_types::errors::ConnectorError>,
+            >,
+        {
+            use crate::connectors::macros::SelectFlowStatusBridge as _;
+
+            let probe = crate::connectors::macros::FlowStatusMappingProbe::<
+                $connector<$generic_type>,
+                $flow,
+                <$router_data as crate::connectors::macros::FlowTypes>::Request,
+                $response,
+            >::new(stringify!($connector));
+            crate::connectors::macros::ConvertBridgeResponse::convert_bridge_response(
+                (&probe).select_status_bridge(),
+                response,
+                status_code,
+            )
+        }
+
+        crate::connectors::macros::expand_router_data_with_inner_router_data!();
+    };
+}
+pub(crate) use expand_bridge_router_data;
+
 macro_rules! impl_templating {
 
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $curl_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1128,12 +1397,19 @@ macro_rules! impl_templating {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
         generic_type: $generic_type:tt,
@@ -1146,12 +1422,19 @@ macro_rules! impl_templating {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $curl_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1167,12 +1450,19 @@ macro_rules! impl_templating {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
         generic_type: $generic_type:tt,
@@ -1186,7 +1476,13 @@ macro_rules! impl_templating {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
@@ -1197,6 +1493,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for generic request types like AdyenPaymentRequest<T>
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident<$req_generic: ident>,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1211,7 +1508,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
@@ -1219,6 +1522,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for non-generic request types like AdyenRedirectRequest
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1233,12 +1537,19 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident<$req_generic: ident>,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1254,12 +1565,19 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1275,7 +1593,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
             }
         }
     };
@@ -1283,6 +1607,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for generic request with XML response parsing
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident<$req_generic: ident>,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1299,7 +1624,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
 
                 crate::connectors::macros::expand_xml_response_parser!();
             }
@@ -1309,6 +1640,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for generic request with XML response parsing
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident<$req_generic: ident>,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1324,7 +1656,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
 
                 crate::connectors::macros::expand_xml_response_parser!();
             }
@@ -1334,6 +1672,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for non-generic request with XML response parsing
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1350,7 +1689,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_connector_router_data!();
+                crate::connectors::macros::expand_router_data_with_connector_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
 
                 crate::connectors::macros::expand_xml_response_parser!();
             }
@@ -1360,6 +1705,7 @@ macro_rules! impl_templating_mixed {
     // Pattern for non-generic request with XML response parsing
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         curl_request: $base_req: ident,
         curl_response: $curl_res: ident,
         router_data: $router_data: ty,
@@ -1375,7 +1721,13 @@ macro_rules! impl_templating_mixed {
                 type ResponseBody = $curl_res;
                 type ConnectorInputData = [<$connector RouterData>]<$router_data, $generic_type>;
 
-                crate::connectors::macros::expand_router_data_with_inner_router_data!();
+                crate::connectors::macros::expand_bridge_router_data!(
+                    connector: $connector,
+                    generic_type: $generic_type,
+                    flow: $flow,
+                    router_data: $router_data,
+                    response: $curl_res,
+                );
 
                 crate::connectors::macros::expand_xml_response_parser!();
             }
@@ -1415,6 +1767,17 @@ macro_rules! expand_connector_input_data {
                 pub connector: $connector<$generics>,
                 pub router_data: RD
 }
+            impl<F, CommonData, Request, Response, $generics: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + serde::Serialize>
+                $crate::connectors::macros::BridgeRouterData<F, CommonData, Request, Response>
+                for [<$connector RouterData>]<RouterDataV2<F, CommonData, Request, Response>, $generics>
+            {
+                fn inner_router_data(&self) -> &RouterDataV2<F, CommonData, Request, Response> {
+                    &self.router_data
+                }
+                fn inner_router_data_mut(&mut self) -> &mut RouterDataV2<F, CommonData, Request, Response> {
+                    &mut self.router_data
+                }
+            }
             impl<RD: FlowTypes, $generics: PaymentMethodDataTypes + std::fmt::Debug + std::marker::Sync + std::marker::Send + 'static + serde::Serialize> FlowTypes for [<$connector RouterData>]<RD, $generics> { //here too
                 type Flow = RD::Flow;
                 type FlowCommonData = RD::FlowCommonData;
@@ -1454,6 +1817,7 @@ macro_rules! create_all_prerequisites {
         $(
             crate::connectors::macros::create_all_prerequisites_impl_templating!(
                 connector: $connector,
+                flow: $flow_name,
                 $(request_body: $flow_request $(<$generic_param>)?,)?
                 response_body: $flow_response,
                 $(response_format: $response_format,)?
@@ -1517,6 +1881,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern with request body and XML response format
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         request_body: $flow_request: ident $(<$generic_param: ident>)?,
         response_body: $flow_response: ident,
         response_format: xml,
@@ -1526,6 +1891,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     ) => {
         crate::connectors::macros::impl_templating_mixed!(
             connector: $connector,
+            flow: $flow,
             curl_request: $flow_request $(<$generic_param>)?,
             curl_response: $flow_response,
             router_data: $router_data_type,
@@ -1538,6 +1904,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern with request body and XML response format
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         request_body: $flow_request: ident $(<$generic_param: ident>)?,
         response_body: $flow_response: ident,
         response_format: xml,
@@ -1546,6 +1913,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     ) => {
         crate::connectors::macros::impl_templating_mixed!(
             connector: $connector,
+            flow: $flow,
             curl_request: $flow_request $(<$generic_param>)?,
             curl_response: $flow_response,
             router_data: $router_data_type,
@@ -1557,6 +1925,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern with request body and connector-aware response router data
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         request_body: $flow_request: ident $(<$generic_param: ident>)?,
         response_body: $flow_response: ident,
         response_router_data: connector,
@@ -1565,6 +1934,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     ) => {
         crate::connectors::macros::impl_templating_mixed!(
             connector: $connector,
+            flow: $flow,
             curl_request: $flow_request $(<$generic_param>)?,
             curl_response: $flow_response,
             router_data: $router_data_type,
@@ -1576,6 +1946,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern with request body (default JSON response format)
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         request_body: $flow_request: ident $(<$generic_param: ident>)?,
         response_body: $flow_response: ident,
         router_data: $router_data_type: ty,
@@ -1583,6 +1954,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     ) => {
         crate::connectors::macros::impl_templating_mixed!(
             connector: $connector,
+            flow: $flow,
             curl_request: $flow_request $(<$generic_param>)?,
             curl_response: $flow_response,
             router_data: $router_data_type,
@@ -1593,6 +1965,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern without request body and connector-aware response router data
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         response_body: $flow_response: ident,
         response_router_data: connector,
         router_data: $router_data_type: ty,
@@ -1600,6 +1973,7 @@ macro_rules! create_all_prerequisites_impl_templating {
     ) => {
         crate::connectors::macros::impl_templating!(
             connector: $connector,
+            flow: $flow,
             curl_response: $flow_response,
             router_data: $router_data_type,
             generic_type: $generic_type,
@@ -1610,12 +1984,14 @@ macro_rules! create_all_prerequisites_impl_templating {
     // Pattern without request body
     (
         connector: $connector: ident,
+        flow: $flow:ty,
         response_body: $flow_response: ident,
         router_data: $router_data_type: ty,
         generic_type: $generic_type: tt,
     ) => {
         crate::connectors::macros::impl_templating!(
             connector: $connector,
+            flow: $flow,
             curl_response: $flow_response,
             router_data: $router_data_type,
             generic_type: $generic_type,
