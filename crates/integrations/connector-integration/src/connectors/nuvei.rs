@@ -213,66 +213,60 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         connector_webhook_secret: Option<ConnectorWebhookSecrets>,
         connector_account_details: Option<ConnectorSpecificConfig>,
     ) -> Result<bool, Report<WebhookError>> {
-        // Payment DMNs use the same merchant secret as REST requests. Existing
-        // txns calls already supply it through the resolved connector config.
-        let secrets = connector_webhook_secret
-            .or_else(|| match connector_account_details {
-                Some(ConnectorSpecificConfig::Nuvei {
-                    merchant_secret, ..
-                }) => Some(ConnectorWebhookSecrets {
-                    secret: merchant_secret.expose().into_bytes(),
-                    additional_secret: None,
-                }),
-                _ => None,
-            })
-            .ok_or(WebhookError::WebhookVerificationSecretNotFound)?;
-        if secrets.secret.is_empty() {
-            return Err(WebhookError::WebhookVerificationSecretInvalid.into());
-        }
-        let secret = std::str::from_utf8(&secrets.secret)
-            .change_context(WebhookError::WebhookVerificationSecretInvalid)?;
+        // Payment DMNs are verified via `advanceResponseChecksum`, which covers
+        // totalAmount, currency, responseTimeStamp, PPP_TransactionID, Status,
+        // and productId, but omits TransactionID (used for lookup),
+        // transactionType, and ppp_status. Return false so callers treat the
+        // DMN as a hint and fetch authoritative state via PSync/RSync.
+        //
+        // Chargeback/event DMNs sign the entire raw JSON body in the `Checksum`
+        // header (SHA-256), so verify those cryptographically.
+        match transformers::parse_nuvei_webhook(&request.body)? {
+            transformers::NuveiWebhook::PaymentDmn(_) => Ok(false),
+            transformers::NuveiWebhook::Chargeback(_) => {
+                let secrets = connector_webhook_secret
+                    .or_else(|| match connector_account_details {
+                        Some(ConnectorSpecificConfig::Nuvei {
+                            merchant_secret, ..
+                        }) => Some(ConnectorWebhookSecrets {
+                            secret: merchant_secret.expose().into_bytes(),
+                            additional_secret: None,
+                        }),
+                        _ => None,
+                    })
+                    .ok_or(WebhookError::WebhookVerificationSecretNotFound)?;
+                if secrets.secret.is_empty() {
+                    return Err(WebhookError::WebhookVerificationSecretInvalid.into());
+                }
+                let secret = std::str::from_utf8(&secrets.secret)
+                    .change_context(WebhookError::WebhookVerificationSecretInvalid)?;
 
-        let (message_and_signature, payment_dmn) =
-            match transformers::parse_nuvei_webhook(&request.body)? {
-                transformers::NuveiWebhook::PaymentDmn(notification) => (
-                    transformers::payment_dmn_checksum_message(&notification, secret)
-                        .zip(notification.advance_response_checksum.clone()),
-                    true,
-                ),
-                transformers::NuveiWebhook::Chargeback(_) => (
-                    request
-                        .headers
-                        .iter()
-                        .find(|(name, _)| {
-                            name.eq_ignore_ascii_case(NUVEI_CHARGEBACK_CHECKSUM_HEADER)
-                        })
-                        .map(|(_, signature)| {
-                            transformers::chargeback_checksum_message(&request.body, secret)
-                                .map(|message| (message, signature.clone()))
-                        })
-                        .transpose()?,
-                    false,
-                ),
-            };
+                let message_and_signature = request
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(NUVEI_CHARGEBACK_CHECKSUM_HEADER))
+                    .map(|(_, signature)| {
+                        transformers::chargeback_checksum_message(&request.body, secret)
+                            .map(|message| (message, signature.clone()))
+                    })
+                    .transpose()?;
 
-        match message_and_signature {
-            Some((message, signature)) => match hex::decode(signature.trim()) {
-                // Nuvei payment DMNs support SHA-256 or legacy MD5 depending
-                // on site configuration. Event/chargeback DMNs use SHA-256.
-                Ok(signature) if signature.len() == 32 => crypto::Sha256
-                    .verify_signature(&secrets.secret, &signature, message.as_bytes())
-                    .change_context(WebhookError::WebhookSourceVerificationFailed),
-                Ok(signature) if payment_dmn && signature.len() == 16 => crypto::Md5
-                    .verify_signature(&secrets.secret, &signature, message.as_bytes())
-                    .change_context(WebhookError::WebhookSourceVerificationFailed),
-                Ok(_) => Ok(false),
-                Err(_) => Ok(false),
-            },
-            None => Ok(false),
+                match message_and_signature {
+                    Some((message, signature)) => match hex::decode(signature.trim()) {
+                        // Event/chargeback DMNs use SHA-256 over secret || raw body.
+                        Ok(signature) if signature.len() == 32 => crypto::Sha256
+                            .verify_signature(&secrets.secret, &signature, message.as_bytes())
+                            .change_context(WebhookError::WebhookSourceVerificationFailed),
+                        Ok(_) | Err(_) => Ok(false),
+                    },
+                    None => Ok(false),
+                }
+            }
         }
     }
 
-    // The verified DMN and its payment/refund reference drive the status update.
+    // Payment DMNs return `source_verified = false` so callers confirm state via
+    // PSync/RSync; chargeback DMNs are verified against the raw body checksum.
     // Use the default empty tracker-check list: optional money must not block
     // an authenticated event, and refunds do not carry the parent payment ID.
 
