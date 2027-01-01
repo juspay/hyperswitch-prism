@@ -18,11 +18,11 @@ use domain_types::{
         Void, VoidPC, VoidPostRefund,
     },
     connector_types::{
-        AdditionalConnectorDetails, MandateReference, MandateReferenceId, PaymentFlowData,
-        PaymentVoidData, PaymentsAuthorizeData, PaymentsCancelPostCaptureData, PaymentsCaptureData,
-        PaymentsIncrementalAuthorizationData, PaymentsResponseData, PaymentsSyncData,
-        RefundFlowData, RefundVoidPostRefundData, RefundsData, RefundsResponseData,
-        RepeatPaymentData, ResponseId, SetupMandateRequestData,
+        AdditionalConnectorDetails, MandateReference, MandateReferenceId,
+        OriginalAuthorizationData, PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData,
+        PaymentsCancelPostCaptureData, PaymentsCaptureData, PaymentsIncrementalAuthorizationData,
+        PaymentsResponseData, PaymentsSyncData, RefundFlowData, RefundVoidPostRefundData,
+        RefundsData, RefundsResponseData, RepeatPaymentData, ResponseId, SetupMandateRequestData,
     },
     errors,
     payment_method_data::{
@@ -908,9 +908,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let preauthorized_amount = if is_debit {
             None
         } else {
-            metadata
-                .original_authorized_amount
-                .as_ref()
+            let original_amount = initial_authorized_amount(
+                router_data.request.original_authorization_data.as_ref(),
+                metadata.original_authorized_amount.as_ref(),
+            );
+            original_amount
                 .or(router_data.resource_common_data.authorized_money.as_ref())
                 .or(router_data.resource_common_data.money.as_ref())
                 .map(|original_amount| {
@@ -972,7 +974,12 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 // Credit completion rejects SystemTraceNumber in the request body.
                 system_trace_number: is_debit.then(|| sys_trace.to_string()),
                 transaction_link_id: (!is_debit)
-                    .then_some(metadata.transaction_link_id)
+                    .then(|| {
+                        original_transaction_link_id(
+                            router_data.request.original_authorization_data.as_ref(),
+                            metadata.transaction_link_id,
+                        )
+                    })
                     .flatten(),
             },
             world_pay_merchant_id: auth.merchant_id,
@@ -1028,12 +1035,21 @@ impl TryFrom<ResponseRouterData<WorldpayraftCaptureResponse, Self>>
             }
             _ => None,
         };
-        let metadata = WorldpayraftConnectorMetadata::try_from(
+        let mut metadata = WorldpayraftConnectorMetadata::try_from(
             item.router_data.request.connector_feature_data.as_ref(),
         )
         .change_context(errors::ConnectorError::response_handling_failed(
             item.http_code,
         ))?;
+        if !matches!(&item.response, WorldpayraftCaptureResponse::Debit { .. }) {
+            metadata.transaction_link_id = original_transaction_link_id(
+                item.router_data
+                    .request
+                    .original_authorization_data
+                    .as_ref(),
+                metadata.transaction_link_id,
+            );
+        }
         // Serialize the non-sensitive schema instead of echoing legacy metadata.
         let connector_metadata = item
             .router_data
@@ -1909,6 +1925,10 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .ecommerce_data
             .ok_or_else(missing_field_err("connector_feature_data.ecommerce_data"))?;
 
+        let transaction_link_id = original_transaction_link_id(
+            request.original_authorization_data.as_ref(),
+            metadata.transaction_link_id,
+        );
         let mut inner = WorldpayraftVoidPCInner {
             misc_amounts_balances: WorldpayraftCompletionAmounts {
                 transaction_amount,
@@ -1924,12 +1944,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             terminal_data,
             ecommerce_data,
             proc_flags_indicators: None,
-            reference_trace_numbers: metadata.transaction_link_id.clone().map(|link_id| {
-                WorldpayraftVoidPCTraceNumbers {
-                    authorization_number: None,
-                    transaction_link_id: Some(link_id),
-                }
-            }),
+            reference_trace_numbers: None,
             authorization_type: WorldpayraftAuthorizationType::Reversal,
             world_pay_merchant_id: auth.merchant_id,
             api_transaction_id,
@@ -1937,6 +1952,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             stp_data: auth.stp_data,
         };
         if !is_completion {
+            inner.reference_trace_numbers =
+                transaction_link_id.map(|link_id| WorldpayraftVoidPCTraceNumbers {
+                    authorization_number: None,
+                    transaction_link_id: Some(link_id),
+                });
             return Ok(Self::Purchase {
                 creditpurchase: inner,
             });
@@ -1947,19 +1967,19 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 "connector_feature_data.reference_trace_numbers.authorization_number",
             )());
         }
-        let original_amount =
-            metadata
-                .original_authorized_amount
-                .as_ref()
-                .ok_or_else(missing_field_err(
-                    "connector_feature_data.original_authorized_amount",
-                ))?;
+        let original_amount = initial_authorized_amount(
+            request.original_authorization_data.as_ref(),
+            metadata.original_authorized_amount.as_ref(),
+        )
+        .ok_or_else(missing_field_err(
+            "original_authorization_data.initial_authorized_amount",
+        ))?;
         if original_amount.currency() != amount.currency() {
             return Err(errors::IntegrationError::InvalidDataFormat {
                 field_name: "amount.currency",
                 context: errors::IntegrationErrorContext {
                     additional_context: Some(format!(
-                        "Worldpay RAFT completion reversal currency {} must match the original authorized currency {} from connector_feature_data.original_authorized_amount",
+                        "Worldpay RAFT completion reversal currency {} must match the original authorized currency {}",
                         amount.currency(), original_amount.currency()
                     )),
                     ..Default::default()
@@ -1982,7 +2002,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         inner.misc_amounts_balances.preauthorized_amount = Some(preauthorized_amount);
         inner.reference_trace_numbers = Some(WorldpayraftVoidPCTraceNumbers {
             authorization_number: Some(authorization_number.to_string()),
-            transaction_link_id: metadata.transaction_link_id,
+            transaction_link_id,
         });
         inner.proc_flags_indicators = Some(
             metadata
