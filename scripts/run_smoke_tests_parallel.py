@@ -354,9 +354,16 @@ def parse_json_result(sdk: str, connector: str, data: List[Dict]) -> SDKResult:
     if not data or not isinstance(data, list):
         return SDKResult(sdk, connector, "error", error="invalid JSON structure")
 
+    connector_failed = False
+    error = None
     for conn_result in data:
         if not isinstance(conn_result, dict):
             continue
+
+        # Import, manifest and coverage checks can fail before any scenario runs.
+        if conn_result.get("status") == "failed":
+            connector_failed = True
+            error = conn_result.get("error")
 
         scenarios = conn_result.get("scenarios", {})
         if not isinstance(scenarios, dict):
@@ -378,14 +385,14 @@ def parse_json_result(sdk: str, connector: str, data: List[Dict]) -> SDKResult:
             elif status == "not_implemented":
                 flows.append(FlowResult(flow_name, "not_implemented"))
 
-    if any(f.status == "failed" for f in flows):
+    if connector_failed or any(f.status == "failed" for f in flows):
         status = "failed"
     elif any(f.status == "passed" for f in flows):
         status = "passed"
     else:
         status = "skipped"
 
-    return SDKResult(sdk, connector, status, flows)
+    return SDKResult(sdk, connector, status, flows, error=error)
 
 
 def parse_text_output(sdk: str, connector: str, output: str) -> SDKResult:
