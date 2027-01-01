@@ -59,3 +59,87 @@ fn parser_rejects_malformed_and_overflowing_amounts() {
         );
     }
 }
+
+#[test]
+#[allow(clippy::expect_used)]
+fn amount_conversion_in_connector_decimals() {
+    /// Keeps every default
+    struct DefaultDecimals;
+    impl ConnectorCurrencyDecimals for DefaultDecimals {}
+
+    /// Writes UGX with two decimals and accepts only whole units of UGX and ISK
+    struct OverriddenDecimals;
+    impl ConnectorCurrencyDecimals for OverriddenDecimals {
+        fn number_of_digits_after_decimal_point(
+            &self,
+            currency: enums::Currency,
+        ) -> Result<u8, enums::CurrencyError> {
+            match currency {
+                enums::Currency::UGX => Ok(2),
+                _ => currency.number_of_digits_after_decimal_point(),
+            }
+        }
+        fn is_whole_units_only(&self, currency: enums::Currency) -> bool {
+            matches!(currency, enums::Currency::UGX | enums::Currency::ISK)
+        }
+    }
+
+    let money = |amount: i64, currency: enums::Currency| {
+        Money::from_minor_unit(MinorUnit::new(amount), currency)
+    };
+    let overridden = MinorUnitInConnectorDecimals::new(OverriddenDecimals);
+
+    // UGX is rescaled from zero to two decimals and back
+    let ugx = overridden
+        .convert(&money(5, enums::Currency::UGX))
+        .expect("UGX conversion");
+    assert_eq!(ugx, MinorUnit::new(500));
+    assert_eq!(
+        overridden
+            .convert_back(ugx, enums::Currency::UGX)
+            .expect("UGX conversion back"),
+        money(5, enums::Currency::UGX)
+    );
+    assert!(overridden
+        .convert_back(MinorUnit::new(550), enums::Currency::UGX)
+        .is_err());
+
+    // ISK keeps its digits but rejects fractional amounts
+    assert_eq!(
+        overridden
+            .convert(&money(1000, enums::Currency::ISK))
+            .expect("whole ISK conversion"),
+        MinorUnit::new(1000)
+    );
+    assert!(overridden
+        .convert(&money(1045, enums::Currency::ISK))
+        .is_err());
+
+    // Currencies that are not overridden are unchanged
+    assert_eq!(
+        overridden
+            .convert(&money(1045, enums::Currency::USD))
+            .expect("USD conversion"),
+        MinorUnit::new(1045)
+    );
+
+    // The defaults leave every amount unchanged
+    let default = MinorUnitInConnectorDecimals::new(DefaultDecimals);
+    for (amount, currency) in [
+        (1045, enums::Currency::USD),
+        (5, enums::Currency::JPY),
+        (5, enums::Currency::UGX),
+        (1045, enums::Currency::ISK),
+    ] {
+        let converted = default
+            .convert(&money(amount, currency))
+            .expect("default conversion");
+        assert_eq!(converted, MinorUnit::new(amount));
+        assert_eq!(
+            default
+                .convert_back(converted, currency)
+                .expect("default conversion back"),
+            money(amount, currency)
+        );
+    }
+}
