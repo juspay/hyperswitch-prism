@@ -19,6 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - - -
 
+## 2027.01.01.0
+
+### Features
+
+- **connector:** [PeachpaymentsS2s] add payment and refund flows ([#2969](https://github.com/juspay/connector-service/pull/2969)) ([`b35ed4c`](https://github.com/juspay/connector-service/commit/b35ed4ce5804fb451005f35ef5fdb50c11457487))
+
+### Bug Fixes
+
+- **framework:** Route vault responses by connector status ([#3138](https://github.com/juspay/connector-service/pull/3138)) ([`9e2a1d2`](https://github.com/juspay/connector-service/commit/9e2a1d20b71d773420f8225b9300b5de31c77780))
+
+**Full Changelog:** [`2026.12.31.0...2027.01.01.0`](https://github.com/juspay/connector-service/compare/2026.12.31.0...2027.01.01.0)
+
+- - -
+
 ## 2026.12.31.0
 
 ### Features
