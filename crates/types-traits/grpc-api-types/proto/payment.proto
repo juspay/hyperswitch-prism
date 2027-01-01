@@ -50,6 +50,7 @@ package types;
 import "google/protobuf/empty.proto";
 import "common_types.proto";
 import "domain.proto";
+import "masking.proto";
 import "payment_methods.proto";
 
 option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
@@ -1386,10 +1387,11 @@ message BrowserInformation {
 }
 
 message MandateReferenceDetails {
-  optional string connector_mandate_id = 1;
+  optional string legacy_connector_mandate_id = 1 [deprecated = true, (mask_in_logs) = true];
   optional string payment_method_id = 2;
   optional string connector_mandate_request_reference_id = 3;
   optional SecretString mandate_metadata = 4;
+  optional SecretString connector_mandate_id = 5;
 }
 
 message MandateReference {
