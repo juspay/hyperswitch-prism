@@ -62,6 +62,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create the bridge generator with string enums
     let bridge_generator = g2h::BridgeGenerator::with_tonic_build()
         .with_string_enums()
+        .with_string_adapter(
+            "types.secret",
+            g2h::StringAdapter::new(
+                "::hyperswitch_masking::Secret<String>",
+                "::hyperswitch_masking::Secret::<String>::new",
+                "::hyperswitch_masking::ExposeInterface::expose",
+            ),
+        )
         .file_descriptor_set_path(out_dir.join("connector_service_descriptor.bin"));
 
     // Create a basic prost config and add your extern_path configuration
