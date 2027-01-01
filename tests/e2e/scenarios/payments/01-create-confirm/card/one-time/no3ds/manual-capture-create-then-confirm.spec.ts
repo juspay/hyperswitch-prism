@@ -38,6 +38,8 @@ test.use({ scenario });
 test(
   scenario.title,
   async ({ connector, merchant, payments, databaseEvidence, report, expected }) => {
+    const baseAmount = connector.baseAmount ?? 6000;
+    const baseCurrency = connector.currency ?? "USD";
     const billingAddress = createAddress();
     const shippingAddress = createAddress({ line1: "2" });
     const customer = createCustomer();
@@ -55,8 +57,8 @@ test(
       async () => {
         const response = await payments.createPayment("initial-payment", request("payments/card-payment.json", {
           profile_id: merchant.profileId,
-          amount: 6000,
-          currency: "USD",
+          amount: baseAmount,
+          currency: baseCurrency,
           confirm: false,
           authentication_type: "no_three_ds",
           capture_method: "manual",
@@ -89,8 +91,8 @@ test(
             },
             expected: {
               status: "requires_confirmation",
-              amount: 6000,
-              currency: "USD",
+              amount: baseAmount,
+              currency: baseCurrency,
               paymentMethod: "card",
             },
           },
@@ -128,10 +130,10 @@ test(
           payment_method: "card",
           payment_method_type: "credit",
           authentication_type: "no_three_ds",
-          amount: 6000,
-          net_amount: 6000,
-          amount_capturable: 6000,
-          currency: "USD",
+          amount: baseAmount,
+          net_amount: baseAmount,
+          amount_capturable: baseAmount,
+          currency: baseCurrency,
           amount_received: null,
           setup_future_usage: null,
           next_action: null,
@@ -247,10 +249,10 @@ test(
 
     const expectedCapture = expected("capture-fields", {
       status: "succeeded",
-      amount: 6000,
-      currency: "USD",
+      amount: baseAmount,
+      currency: baseCurrency,
       amount_capturable: 0,
-      amount_received: 6000,
+      amount_received: baseAmount,
       error_code: null,
       error_message: null,
       connector: connector.id,
@@ -261,7 +263,7 @@ test(
         "full-capture",
         payment.payment_id,
         request("payments/capture.json", {
-          amount_to_capture: 6000,
+          amount_to_capture: baseAmount,
           statement_descriptor_prefix: "SYNTHETIC",
           statement_descriptor_suffix: "E2E",
         }),
