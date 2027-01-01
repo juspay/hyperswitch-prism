@@ -118,6 +118,14 @@ pub struct SurchargePaymentSucceeded;
 #[derive(Debug, Clone)]
 pub struct SurchargeRefundSucceeded;
 
+/// Close the connector's open batch and send it for settlement.
+#[derive(Debug, Clone)]
+pub struct SettleBatch;
+
+/// Read the connector's open batch without closing it.
+#[derive(Debug, Clone)]
+pub struct GetBatch;
+
 #[derive(Debug, Clone)]
 pub struct Recharge;
 
@@ -196,6 +204,8 @@ pub enum FlowName {
     SurchargeRefundComplete,
     SurchargePaymentSucceeded,
     SurchargeRefundSucceeded,
+    SettleBatch,
+    GetBatch,
     Recharge,
     CreatePaymentMethod,
     GetPaymentMethod,

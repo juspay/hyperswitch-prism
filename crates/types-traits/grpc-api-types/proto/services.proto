@@ -56,6 +56,9 @@
 //   ├──────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
 //   │ FraudAndRiskManagementService        │ Evaluate fraud risk before and after payment processing. Analyze            │
 //   │                                      │ transaction details to approve, reject, or flag payments for review.        │
+//   ├──────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+//   │ SettlementService                    │ Read and close a processor's transaction batch. Preview open-batch totals   │
+//   │                                      │ and send the batch for settlement (sent, not yet funded).                   │
 //   └──────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────┘
 //
 //
@@ -73,6 +76,7 @@ import "dispute.proto";
 import "events.proto";
 import "payouts.proto";
 import "surcharge.proto";
+import "settlement.proto";
 import "frm.proto";
 
 option go_package = "github.com/juspay/connector-service/crates/types-traits/grpc-api-types/proto;proto";
@@ -375,6 +379,18 @@ service SurchargeService {
   rpc SurchargeRefundInit(SurchargeServiceSurchargeRefundInitRequest) returns (SurchargeServiceSurchargeRefundInitResponse);
   // Complete a previously initiated surcharge refund.
   rpc SurchargeRefundComplete(SurchargeServiceSurchargeRefundCompleteRequest) returns (SurchargeServiceSurchargeRefundCompleteResponse);
+}
+
+// ============================================================================
+// SETTLEMENT SERVICE — Reads and closes a processor's transaction batch
+// ============================================================================
+
+service SettlementService {
+  // Close the connector's open batch and send it for settlement.
+  // A closed batch is sent for settlement; it is not yet funded.
+  rpc SettleBatch(SettlementServiceSettleBatchRequest) returns (SettlementServiceSettleBatchResponse);
+  // Read the details and totals of the connector's open batch without closing it.
+  rpc GetBatch(SettlementServiceGetBatchRequest) returns (SettlementServiceGetBatchResponse);
 }
 
 // ============================================================================
