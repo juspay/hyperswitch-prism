@@ -698,6 +698,7 @@ macro_rules! handle_3ds2_response {
             &response_body,
             "connector_response",
         );
+        let typed_response = masked.clone().and_then(|msv| common_utils::events::TypedConnectorResponse::from_masked(msv, &response_body, "typed_connector_response"));
         if let Some(ref msv) = masked {
             if let Some(evt) = $event_builder {
                 evt.response_data = Some(msv.clone());
@@ -713,7 +714,7 @@ macro_rules! handle_3ds2_response {
         let mut result = bridge.router_data(response_router_data, $res.status_code)?;
         result
             .resource_common_data
-            .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            .set_typed_connector_response(typed_response);
         Ok(result)
     }};
 }

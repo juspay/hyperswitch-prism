@@ -391,11 +391,18 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
                 match upi_response_result {
                     Ok(upi_response) => {
-                        // Serialize once for both event logging and typed_connector_response
+                        // Masked value for event logging; typed_connector_response also carries the unmasked form
                         let masked = events::MaskedSerdeValue::from_masked_optional(
                             &upi_response,
                             "connector_response",
                         );
+                        let typed_response = masked.clone().and_then(|msv| {
+                            events::TypedConnectorResponse::from_masked(
+                                msv,
+                                &upi_response,
+                                "typed_connector_response",
+                            )
+                        });
                         if let Some(ref msv) = masked {
                             if let Some(evt) = event_builder {
                                 evt.response_data = Some(msv.clone());
@@ -415,9 +422,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                                 "razorpay",
                             ),
                         )?;
-                        result.resource_common_data.set_typed_connector_response(
-                            masked.as_ref().map(|m| m.inner().to_string()),
-                        );
+                        result
+                            .resource_common_data
+                            .set_typed_connector_response(typed_response);
                         Ok(result)
                     }
                     Err(_) => {
@@ -549,9 +556,16 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 "razorpay: response body did not match the expected format; confirm API version and connector documentation."),
             )?;
 
-        // Serialize once for both event logging and typed_connector_response
+        // Masked value for event logging; typed_connector_response also carries the unmasked form
         let masked =
             events::MaskedSerdeValue::from_masked_optional(&sync_response, "connector_response");
+        let typed_response = masked.clone().and_then(|msv| {
+            events::TypedConnectorResponse::from_masked(
+                msv,
+                &sync_response,
+                "typed_connector_response",
+            )
+        });
         if let Some(ref msv) = masked {
             if let Some(evt) = event_builder {
                 evt.response_data = Some(msv.clone());
@@ -571,7 +585,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         ))?;
         result
             .resource_common_data
-            .set_typed_connector_response(masked.as_ref().map(|m| m.inner().to_string()));
+            .set_typed_connector_response(typed_response);
         Ok(result)
     }
 

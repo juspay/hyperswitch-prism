@@ -8426,7 +8426,7 @@ pub fn generate_create_order_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -8564,7 +8564,7 @@ pub fn generate_payment_method_eligibility_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -8859,7 +8859,7 @@ pub fn generate_payment_authorize_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -10180,7 +10180,7 @@ pub fn generate_payment_void_response(
                     typed_connector_response: router_data_v2
                         .resource_common_data
                         .get_typed_connector_response()
-                        .map(Secret::new),
+                        .map(|typed| typed.for_api_response()),
                     state,
                     mandate_reference: mandate_reference_grpc,
                     mandate_reference_details,
@@ -10233,7 +10233,7 @@ pub fn generate_payment_void_response(
                 typed_connector_response: router_data_v2
                     .resource_common_data
                     .get_typed_connector_response()
-                    .map(Secret::new),
+                    .map(|typed| typed.for_api_response()),
                 error: Some(grpc_api_types::payments::ErrorInfo {
                     unified_details: None,
                     connector_details: Some(grpc_api_types::payments::ConnectorErrorDetails {
@@ -10304,7 +10304,7 @@ pub fn generate_payment_void_post_capture_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     let raw_connector_status = router_data_v2
         .resource_common_data
@@ -10525,7 +10525,7 @@ pub fn generate_payment_sync_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     // Create state if either access token or connector customer is available
     let state = if router_data_v2.resource_common_data.access_token.is_some()
@@ -11521,7 +11521,7 @@ pub fn generate_accept_dispute_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
     let connector_dispute_id = router_data_v2
         .resource_common_data
@@ -11667,7 +11667,7 @@ pub fn generate_submit_evidence_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
     let connector_dispute_id = router_data_v2
         .resource_common_data
@@ -11816,7 +11816,7 @@ pub fn generate_refund_sync_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     let raw_connector_request = router_data_v2
         .resource_common_data
@@ -12325,7 +12325,7 @@ pub fn generate_void_post_refund_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -13752,7 +13752,7 @@ pub fn generate_refund_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     // RefundFlowData doesn't have access_token field, so no state to return
     let state = None;
@@ -14267,7 +14267,7 @@ pub fn generate_payment_incremental_authorization_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     match router_data_v2.response {
         Ok(response) => match response {
@@ -14381,7 +14381,7 @@ pub fn generate_payment_capture_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     let connector_response = router_data_v2
         .resource_common_data
@@ -15580,7 +15580,7 @@ pub fn generate_setup_mandate_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     let connector_response = router_data_v2
         .resource_common_data
@@ -15823,7 +15823,7 @@ pub fn generate_defend_dispute_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let merchant_dispute_id = router_data_v2.resource_common_data.dispute_id.clone();
     let connector_dispute_id = router_data_v2
         .resource_common_data
@@ -18567,7 +18567,7 @@ pub fn generate_repeat_payment_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     let raw_connector_request = router_data_v2
         .resource_common_data
@@ -19152,7 +19152,7 @@ pub fn generate_payment_sdk_session_token_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
 
     match transaction_response {
         Ok(response) => match response {
@@ -22524,7 +22524,7 @@ pub fn generate_payment_pre_authenticate_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let response_headers = router_data_v2
         .resource_common_data
         .get_connector_response_headers_as_map();
@@ -22788,7 +22788,7 @@ pub fn generate_payment_authenticate_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let response_headers = router_data_v2
         .resource_common_data
         .get_connector_response_headers_as_map();
@@ -23022,7 +23022,7 @@ pub fn generate_payment_post_authenticate_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let response_headers = router_data_v2
         .resource_common_data
         .get_connector_response_headers_as_map();
@@ -23647,7 +23647,7 @@ pub fn generate_mandate_revoke_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -23900,7 +23900,7 @@ pub fn generate_recharge_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -23983,7 +23983,7 @@ pub fn generate_create_payment_method_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -24063,7 +24063,7 @@ pub fn generate_refresh_payment_method_response<T: PaymentMethodDataTypes>(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -24130,7 +24130,7 @@ pub fn generate_get_payment_method_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();
@@ -24204,7 +24204,7 @@ pub fn generate_get_payment_method_account_details_response(
     let typed_connector_response = router_data_v2
         .resource_common_data
         .get_typed_connector_response()
-        .map(Secret::new);
+        .map(|typed| typed.for_api_response());
     let raw_connector_request = router_data_v2
         .resource_common_data
         .get_raw_connector_request();

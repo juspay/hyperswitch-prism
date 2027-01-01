@@ -568,7 +568,11 @@ impl ErrorSwitch<grpc_api_types::payments::ConnectorError> for ConnectorError {
                     error_info,
                     raw_connector_response: error_response.raw_connector_response.clone(),
                     raw_connector_request: error_response.raw_connector_request.clone(),
-                    typed_connector_response: error_response.typed_connector_response.clone(),
+                    // Unmasked JSON for the caller, kept in `Secret` so it never reaches logs.
+                    typed_connector_response: error_response
+                        .typed_connector_response
+                        .as_ref()
+                        .map(|typed| typed.for_api_response()),
                     typed_connector_request: error_response.typed_connector_request.clone(),
                 }
             }
