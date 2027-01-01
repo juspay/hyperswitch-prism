@@ -8,11 +8,11 @@ use std::fmt::Debug;
 use common_enums::CurrencyUnit;
 use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
 use domain_types::{
-    connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
+    connector_flow::{Authorize, Capture, PSync, RSync, Refund, RepeatPayment, Void},
     connector_types::{
         PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
         PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RequestDetails,
+        RefundSyncData, RefundsData, RefundsResponseData, RepeatPaymentData, RequestDetails,
     },
     errors::{
         ConnectorError, IntegrationError, IntegrationErrorContext,
@@ -46,7 +46,8 @@ pub(crate) mod headers {
 use transformers::{
     TravelhubAuthorizeResponse, TravelhubCaptureRequest, TravelhubCaptureResponse,
     TravelhubPSyncRequest, TravelhubPSyncResponse, TravelhubPaymentsRequest, TravelhubRSyncRequest,
-    TravelhubRSyncResponse, TravelhubRefundRequest, TravelhubRefundResponse, TravelhubVoidRequest,
+    TravelhubRSyncResponse, TravelhubRefundRequest, TravelhubRefundResponse,
+    TravelhubRepeatPaymentRequest, TravelhubRepeatPaymentResponse, TravelhubVoidRequest,
     TravelhubVoidResponse,
 };
 
@@ -59,6 +60,12 @@ macros::create_all_prerequisites!(
             request_body: TravelhubPaymentsRequest<T>,
             response_body: TravelhubAuthorizeResponse,
             router_data: RouterDataV2<Authorize, PaymentFlowData, PaymentsAuthorizeData<T>, PaymentsResponseData>,
+        ),
+        (
+            flow: RepeatPayment,
+            request_body: TravelhubRepeatPaymentRequest,
+            response_body: TravelhubRepeatPaymentResponse,
+            router_data: RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
         ),
         (
             flow: Capture,
@@ -341,6 +348,36 @@ macros::macro_connector_implementation!(
     }
 );
 
+// Repeat payment flow
+macros::macro_connector_implementation!(
+    connector_default_implementations: [get_content_type, get_error_response_v2],
+    connector: Travelhub,
+    curl_request: Json(TravelhubRepeatPaymentRequest),
+    curl_response: TravelhubRepeatPaymentResponse,
+    flow_name: RepeatPayment,
+    resource_common_data: PaymentFlowData,
+    flow_request: RepeatPaymentData<T>,
+    flow_response: PaymentsResponseData,
+    http_method: Post,
+    generic_type: T,
+    [PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize],
+    other_functions: {
+        fn get_headers(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
+            self.build_headers(req)
+        }
+
+        fn get_url(
+            &self,
+            req: &RouterDataV2<RepeatPayment, PaymentFlowData, RepeatPaymentData<T>, PaymentsResponseData>,
+        ) -> CustomResult<String, IntegrationError> {
+            Ok(format!("{}/tpa/api/v1/authorize", self.connector_base_url_payments(req)))
+        }
+    }
+);
+
 // Capture Flow
 macros::macro_connector_implementation!(
     connector_default_implementations: [get_content_type, get_error_response_v2],
@@ -511,7 +548,6 @@ macros::macro_connector_flow_status_impls!(
         PreAuthenticate,
         PaymentMethodToken,
         VoidPC,
-        RepeatPayment,
         ServerAuthenticationToken,
         ServerSessionAuthenticationToken,
         SetupMandate,
@@ -521,3 +557,8 @@ macros::macro_connector_flow_status_impls!(
         VoidPostRefund,
     ],
 );
+
+impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
+    connector_types::RepeatPaymentV2<T> for Travelhub<T>
+{
+}
