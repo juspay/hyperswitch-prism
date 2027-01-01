@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Generate GitHub app token
         id: generate_app_token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
           private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
@@ -36,7 +36,7 @@ jobs:
           token: ${{ steps.generate_app_token.outputs.token }}
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.91.2
+        uses: taiki-e/install-action@v2.91.7
         with:
           tool: git-cliff
           checksum: true
