@@ -1,0 +1,11 @@
+{
+  "payment_method": "wallet",
+  "payment_method_type": "apple_pay",
+  "return_url": "https://example.com",
+  "setup_future_usage": "off_session",
+  "description": "Synthetic E2E Apple Pay mandate setup",
+  "metadata": {
+    "test_suite": "ucs_e2e",
+    "payment_journey": "apple_pay_mandate_setup"
+  }
+}

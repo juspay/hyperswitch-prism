@@ -3,6 +3,7 @@ import {
   connectorFromFile,
 } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
+import { walletExclusions } from "../../scenarios/wallet/wallet-exclusions.js";
 
 const mandateCard = { card_number: "4000000000001091" };
 
@@ -16,6 +17,7 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     card_cvc: "123",
   },
   exclude: {
+    ...walletExclusions,
     "payments/01-create-confirm/card/one-time/external-three-ds/automatic-capture-create-confirm": {
       reason: "Commerce Hub certification approved the shared synthetic payload. Acceptance of authentication from an external provider remains unverified.",
     },

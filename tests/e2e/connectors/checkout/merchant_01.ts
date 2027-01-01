@@ -1,5 +1,6 @@
 import { cardCreditConnectorAccount, connectorFromFile } from "../../framework/connector.js";
 import type { ScenarioId } from "../../scenarios/catalog.js";
+import { walletExclusions } from "../../scenarios/wallet/wallet-exclusions.js";
 
 // Checkout.com sandbox capture and void are asynchronous: the API accepts the
 // request but the terminal status arrives only after a webhook or polling delay.
@@ -38,7 +39,15 @@ const pendingRefundSubmission = {
 } as const;
 
 export default connectorFromFile<ScenarioId>(import.meta.url, {
-  baseConnectorAccount: cardCreditConnectorAccount,
+  baseConnectorAccount: {
+    paymentMethodsEnabled: [
+      ...cardCreditConnectorAccount.paymentMethodsEnabled,
+      {
+        payment_method: "wallet",
+        payment_method_types: [{ payment_method_type: "google_pay" }],
+      },
+    ],
+  },
   card: { card_number: "4242424242424242" },
   // https://www.checkout.com/docs/testing/test-cards — 3DS challenge card
   threeDsChallenge: {
@@ -214,5 +223,6 @@ export default connectorFromFile<ScenarioId>(import.meta.url, {
     "webhooks/payments/payment-status-update": {
       reason: "Checkout.com webhook signing configuration is not set up in this sandbox.",
     },
+    ...walletExclusions,
   },
 });

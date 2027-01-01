@@ -1,0 +1,5 @@
+{
+  "payment_method": "wallet",
+  "payment_method_type": "apple_pay",
+  "return_url": "https://example.com"
+}
