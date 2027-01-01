@@ -10630,7 +10630,14 @@ pub fn generate_payment_sync_response(
                     ),
                     connector_reference_id: connector_response_reference_id.clone(),
                     // Populated for backward compatibility; will be removed once Hyperswitch migrates to connector_reference_id
-                    merchant_transaction_id: connector_response_reference_id,
+                    merchant_transaction_id: connector_response_reference_id.or_else(|| {
+                        Some(
+                            router_data_v2
+                                .resource_common_data
+                                .connector_request_reference_id
+                                .clone(),
+                        )
+                    }),
                     redirection_data: redirection_data
                         .map(|form| grpc_api_types::payments::RedirectForm::foreign_try_from(*form))
                         .transpose()?,
