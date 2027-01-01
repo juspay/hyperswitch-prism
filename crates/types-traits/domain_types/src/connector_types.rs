@@ -3962,6 +3962,13 @@ impl Default for RefundsData {
 }
 
 impl RefundsData {
+    /// Connectors that rescale refund amounts need the original payment currency.
+    pub fn get_refund_money_with_currency(&self) -> Result<&Money, Error> {
+        (self.refund_money.currency() != Currency::Unspecified)
+            .then_some(&self.refund_money)
+            .ok_or_else(missing_field_err("refund_amount.currency"))
+    }
+
     #[track_caller]
     pub fn get_connector_refund_id(&self) -> Result<String, Error> {
         self.connector_refund_id

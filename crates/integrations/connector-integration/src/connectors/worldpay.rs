@@ -137,6 +137,23 @@ pub(crate) mod headers {
     pub(crate) const AUTHORIZATION: &str = "Authorization";
 }
 
+// https://docs.worldpay.com/access/products/reference/supported-countries-currencies
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithExponentOverrides =
+    common_utils::types::MinorUnitForConnectorWithExponentOverrides::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),
+            Currency::HUF | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
+
+macros::create_amount_converter_wrapper!(
+    connector_name: Worldpay,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
+
 macros::create_all_prerequisites!(
     connector_name: Worldpay,
     generic_type: T,

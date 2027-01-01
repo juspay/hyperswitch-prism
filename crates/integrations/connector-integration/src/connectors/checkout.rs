@@ -201,7 +201,22 @@ fn get_checkout_client_id(connector_config: &ConnectorSpecificConfig) -> Option<
 
 // Type alias for non-generic trait implementations
 
-macros::create_amount_converter_wrapper!(connector_name: Checkout, amount_type: MinorUnit);
+// https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithExponentOverrides =
+    common_utils::types::MinorUnitForConnectorWithExponentOverrides::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::ISK => Some(0),
+            _ => None,
+        }
+    });
+
+macros::create_amount_converter_wrapper!(
+    connector_name: Checkout,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
 
 macros::macro_connector_payout_implementation!(
     connector: Checkout,
@@ -629,7 +644,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = convert_amount_for_webhook(
             &StringMinorUnitForConnector,
             &domain_types::utils::convert_back_amount_to_money_for_webhook(
-                &common_utils::types::MinorUnitForConnector,
+                &AMOUNT_CONVERTER,
                 dispute_amount,
                 currency,
             )?,

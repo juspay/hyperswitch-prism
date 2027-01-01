@@ -790,6 +790,41 @@ pub struct CheckoutLineItem {
     pub unit_price: Option<MinorUnit>,
 }
 
+fn convert_order_amounts(
+    processing: &mut Option<CheckoutProcessing>,
+    items: &mut Option<Vec<CheckoutLineItem>>,
+    currency: common_enums::Currency,
+) -> Result<(), error_stack::Report<IntegrationError>> {
+    let convert = |amount: &mut Option<MinorUnit>| {
+        *amount = amount
+            .map(|value| {
+                super::AMOUNT_CONVERTER
+                    .convert_minor_unit(value, currency)
+                    .change_context(IntegrationError::AmountConversionFailed {
+                        context: Default::default(),
+                    })
+            })
+            .transpose()?;
+        Ok::<_, error_stack::Report<IntegrationError>>(())
+    };
+    if let Some(order) = processing {
+        convert(&mut order.tax_amount)?;
+        convert(&mut order.discount_amount)?;
+        convert(&mut order.duty_amount)?;
+        convert(&mut order.shipping_amount)?;
+        convert(&mut order.shipping_tax_amount)?;
+    }
+    if let Some(items) = items {
+        for item in items {
+            convert(&mut item.discount_amount)?;
+            convert(&mut item.tax_amount)?;
+            convert(&mut item.total_amount)?;
+            convert(&mut item.unit_price)?;
+        }
+    }
+    Ok(())
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Default, Serialize)]
 pub struct CheckoutBillingDescriptor {
@@ -1968,7 +2003,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             item.router_data.request.email.clone(),
         );
         let shipping = build_shipping(&item.router_data.resource_common_data);
-        let (mut processing, items) = if let Some(l2l3_data) = l2l3_data {
+        let (mut processing, mut items) = if let Some(l2l3_data) = l2l3_data {
             (
                 l2l3_data.order_info.as_ref().map(|_| CheckoutProcessing {
                     order_id: l2l3_data.get_merchant_order_reference_id(),
@@ -2001,6 +2036,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         } else {
             (None, None)
         };
+        convert_order_amounts(
+            &mut processing,
+            &mut items,
+            item.router_data.request.currency,
+        )?;
 
         if let Some(link_id) = item.router_data.request.mandate_id.as_ref().and_then(|m| {
             match m.mandate_reference_id.as_ref() {
@@ -2102,7 +2142,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let request = Self {
             source: source_var,
-            amount: item.router_data.request.money.amount(),
+            amount: super::CheckoutAmountConvertor::convert(&item.router_data.request.money)?,
             currency: item.router_data.request.currency.to_string(),
             processing_channel_id,
             three_ds,
@@ -2419,7 +2459,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             item.router_data.request.email.clone(),
         );
         let shipping = build_shipping(&item.router_data.resource_common_data);
-        let (mut processing, items) = if let Some(l2l3_data) = l2l3_data {
+        let (mut processing, mut items) = if let Some(l2l3_data) = l2l3_data {
             (
                 l2l3_data.order_info.as_ref().map(|_| CheckoutProcessing {
                     order_id: l2l3_data.get_merchant_order_reference_id(),
@@ -2452,6 +2492,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         } else {
             (None, None)
         };
+        convert_order_amounts(
+            &mut processing,
+            &mut items,
+            item.router_data.request.currency,
+        )?;
 
         if let Some(link_id) = match &item.router_data.request.mandate_reference {
             MandateReferenceId::NetworkMandateId(ref_data) => ref_data.transaction_link_id.clone(),
@@ -2549,7 +2594,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
 
         let request = Self {
             source: source_var,
-            amount: item.router_data.request.money.amount(),
+            amount: super::CheckoutAmountConvertor::convert(&item.router_data.request.money)?,
             currency: item.router_data.request.currency.to_string(),
             processing_channel_id,
             three_ds,
@@ -2804,7 +2849,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             item.router_data.request.email.clone(),
         );
         let shipping = build_shipping(&item.router_data.resource_common_data);
-        let (mut processing, items) = if let Some(l2l3_data) = l2l3_data {
+        let (mut processing, mut items) = if let Some(l2l3_data) = l2l3_data {
             (
                 l2l3_data.order_info.as_ref().map(|_| CheckoutProcessing {
                     order_id: l2l3_data.get_merchant_order_reference_id(),
@@ -2837,6 +2882,11 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         } else {
             (None, None)
         };
+        convert_order_amounts(
+            &mut processing,
+            &mut items,
+            item.router_data.request.currency,
+        )?;
 
         let is_account_funding_transaction = item
             .router_data
@@ -3284,7 +3334,6 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
     fn try_from(
         item: ResponseRouterData<PaymentsResponse, CheckoutRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let connector = item.router_data.connector;
         let item = ResponseRouterData {
             response: item.response,
             router_data: item.router_data.router_data,
@@ -3370,7 +3419,7 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
         let currency = item.router_data.request.currency;
         let to_money = |amount| {
             crate::utils::response_amount_to_money(
-                &connector,
+                &super::AMOUNT_CONVERTER,
                 amount,
                 currency,
                 item.http_code,
@@ -3418,7 +3467,6 @@ impl<
     fn try_from(
         item: ResponseRouterData<PaymentsResponse, CheckoutRouterData<Self, T>>,
     ) -> Result<Self, Self::Error> {
-        let connector = item.router_data.connector;
         let item = ResponseRouterData {
             response: item.response,
             router_data: item.router_data.router_data,
@@ -3502,7 +3550,7 @@ impl<
                 let currency = item.router_data.request.currency;
                 let to_money = |amount| {
                     crate::utils::response_amount_to_money(
-                        &connector,
+                        &super::AMOUNT_CONVERTER,
                         amount,
                         currency,
                         item.http_code,
@@ -3745,7 +3793,7 @@ impl<F> TryFrom<ResponseRouterData<PaymentsResponseEnum, Self>>
 {
     type Error = error_stack::Report<ConnectorError>;
     fn try_from(item: ResponseRouterData<PaymentsResponseEnum, Self>) -> Result<Self, Self::Error> {
-        let capture_sync_response_list = match item.response {
+        let mut capture_sync_response_list = match item.response {
             // GET /payments/{id}: the single-payment sync mapping (status, mandate, errors).
             PaymentsResponseEnum::PaymentResponse(payments_response) => {
                 return Self::try_from(ResponseRouterData {
@@ -3759,6 +3807,26 @@ impl<F> TryFrom<ResponseRouterData<PaymentsResponseEnum, Self>>
                 construct_captures_response_hashmap(action_list)?
             }
         };
+        for capture in capture_sync_response_list.values_mut() {
+            let amount = match capture {
+                domain_types::connector_types::CaptureSyncResponse::Success { amount, .. }
+                | domain_types::connector_types::CaptureSyncResponse::Error { amount, .. } => {
+                    amount
+                }
+            };
+            *amount = amount
+                .map(|value| {
+                    crate::utils::response_amount_to_money(
+                        &super::AMOUNT_CONVERTER,
+                        value,
+                        item.router_data.request.money.currency(),
+                        item.http_code,
+                        domain_types::connector_types::ConnectorEnum::Checkout,
+                    )
+                    .map(|money| money.amount())
+                })
+                .transpose()?;
+        }
         Ok(Self {
             response: Ok(PaymentsResponseData::MultipleCaptureResponse {
                 capture_sync_response_list,
@@ -4447,7 +4515,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_ref()
             .map(|multiple_capture_data| multiple_capture_data.capture_reference.clone());
         Ok(Self {
-            amount: Some(item.router_data.request.capture_money.amount().to_owned()),
+            amount: Some(super::CheckoutAmountConvertor::convert(
+                &item.router_data.request.capture_money,
+            )?),
             capture_type: Some(capture_type),
             processing_channel_id,
             reference, // hyperswitch's reference for this capture
@@ -4545,7 +4615,9 @@ impl<F, T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Se
     ) -> Result<Self, Self::Error> {
         let reference = item.router_data.request.refund_id.clone();
         Ok(Self {
-            amount: Some(item.router_data.request.refund_money.amount().to_owned()),
+            amount: Some(super::CheckoutAmountConvertor::convert(
+                item.router_data.request.get_refund_money_with_currency()?,
+            )?),
             reference,
         })
     }

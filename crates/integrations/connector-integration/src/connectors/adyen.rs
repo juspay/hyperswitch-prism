@@ -80,9 +80,22 @@ pub(crate) mod headers {
     pub(crate) const X_API_KEY: &str = "X-Api-Key";
 }
 
-// Type alias for non-generic trait implementations
+// https://docs.adyen.com/development-resources/currency-codes/
+pub(super) const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithExponentOverrides =
+    common_utils::types::MinorUnitForConnectorWithExponentOverrides::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::CVE | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
 
-macros::create_amount_converter_wrapper!(connector_name: Adyen, amount_type: MinorUnit);
+macros::create_amount_converter_wrapper!(
+    connector_name: Adyen,
+    amount_type: MinorUnit,
+    amount_converter: AMOUNT_CONVERTER
+);
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Adyen<T>
@@ -1104,7 +1117,7 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let amount = utils::convert_amount_for_webhook(
             self.amount_converter_webhooks,
             &utils::convert_back_amount_to_money_for_webhook(
-                &common_utils::types::MinorUnitForConnector,
+                &AMOUNT_CONVERTER,
                 notif.amount.value,
                 notif.amount.currency,
             )?,

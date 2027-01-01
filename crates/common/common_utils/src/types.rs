@@ -13,7 +13,8 @@ use crate::errors::ParsingError;
 
 pub use crate::money::{
     AmountConvertor, ConnectorMinorUnit, ConnectorMinorUnitForConnector, FloatMajorUnit,
-    FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector, Money, StringMajorUnit,
+    FloatMajorUnitForConnector, MinorUnit, MinorUnitForConnector,
+    MinorUnitForConnectorWithExponentOverrides, Money, StringMajorUnit,
     StringMajorUnitForConnector, StringMajorUnitForCore, StringMajorUnitWithTwoDecimals,
     StringMajorUnitWithTwoDecimalsForConnector, StringMinorUnit, StringMinorUnitForConnector,
     StringTwoDecimalUnit, StringTwoDecimalUnitForConnector,
