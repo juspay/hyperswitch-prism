@@ -2846,6 +2846,15 @@ message PaymentServiceAuthorizeRequest {
   // Payment-request expiry, in Unix epoch seconds. Connectors that support an
   // expiry on the payment request (e.g. Fire) send it to the connector.
   optional uint64 payment_expiry = 65;
+
+  // First authorization for a customer paying with a stored card token.
+  optional StoredCardReference stored_card_reference = 67;
+}
+
+message StoredCardReference {
+  optional string network_transaction_id = 1;
+  optional Money original_payment_authorized_amount = 2;
+  optional AdditionalCardInfo card_info = 3;
 }
 
 // Customer risk-assessment signals supplied by the merchant, used by

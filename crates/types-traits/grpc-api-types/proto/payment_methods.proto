@@ -293,6 +293,7 @@ message TokenPaymentMethodType {
     APPLE_PAY = 1;
     GOOGLE_PAY = 2;
     KLARNA = 3;
+    CARD = 4;
   }
   optional TokenPaymentMethod token_payment_method_type = 2;
 }

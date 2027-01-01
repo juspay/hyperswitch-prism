@@ -20,7 +20,7 @@ use domain_types::{
     merchant_authentication_flow_data::MerchantAuthenticationFlowData,
     payment_method_data::{
         Card, GpayTokenizationData, PaymentMethodData, PaymentMethodDataTypes, RawCardNumber,
-        WalletData,
+        TokenPaymentMethod, WalletData,
     },
     router_data::{
         AdditionalPaymentMethodConnectorResponse, ConnectorResponseData, ConnectorSpecificConfig,
@@ -1419,7 +1419,10 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
         let use_card_authentication = match &item.router_data.request.payment_method_data {
             PaymentMethodData::Card(_) => true,
             PaymentMethodData::PaymentMethodToken(token) => {
-                token.token_payment_method_type.is_none()
+                matches!(
+                    token.token_payment_method_type,
+                    Some(TokenPaymentMethod::Card) | None
+                )
             }
             // Google Pay PAN_ONLY has no wallet cryptogram and can require separate 3DS.
             PaymentMethodData::Wallet(WalletData::GooglePay(wallet)) => {
@@ -1820,6 +1823,9 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
                 }))
             }
             PaymentMethodData::PaymentMethodToken(ref token_data) => {
+                if item.router_data.request.is_saved_card_token_cit() {
+                    initiation_type = Some(RapydInitiationType::CustomerPresent);
+                }
                 RapydPaymentMethodData::Token(token_data.token.clone())
             }
             _ => {

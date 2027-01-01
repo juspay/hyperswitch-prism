@@ -183,6 +183,9 @@ message CompositeAuthorizeRequest {
   // Authorize-only payment-request expiry, in Unix epoch seconds; forwarded to
   // PaymentServiceAuthorizeRequest.
   optional uint64 payment_expiry = 73;
+
+  // Original authorization details for a stored card.
+  optional StoredCardReference stored_card_reference = 75;
 }
 
 // Status of the composite authorize flow — indicates whether the flow is complete or needs a redirect.
@@ -962,6 +965,9 @@ message CompositeVerifyRedirectResponseRequest {
 
   // The platform the customer paid on (web, iOS or Android app), from the client's X-Client-Platform header.
   optional ClientPlatform client_platform = 69;
+
+  // Original authorization details for a stored card.
+  optional StoredCardReference stored_card_reference = 70;
 }
 
 // Response message for composite verify redirect response flow.
