@@ -136,15 +136,14 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize> Conn
             }
             Err(_) => {
                 tracing::error!(
-                    "Failed to parse error response from Itaubank. Status: {}, Raw: {:?}",
-                    res.status_code,
-                    res.response
+                    status_code = res.status_code,
+                    "Failed to parse error response from Itaubank"
                 );
                 Ok(ErrorResponse {
                     status_code: res.status_code,
                     code: res.status_code.to_string(),
                     message: "Failed to parse error response from connector".to_string(),
-                    reason: Some(format!("Raw response: {:?}", res.response)),
+                    reason: None,
                     attempt_status: None,
                     connector_transaction_id: None,
                     network_decline_code: None,
@@ -318,9 +317,8 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
             }
             Err(_) => {
                 tracing::error!(
-                    "Failed to parse access token response from Itaubank. Status: {}, Raw: {:?}",
-                    res.status_code,
-                    res.response
+                    status_code = res.status_code,
+                    "Failed to parse access token response from Itaubank"
                 );
                 Err(errors::ConnectorError::ResponseDeserializationFailed {
                     context: Default::default(),

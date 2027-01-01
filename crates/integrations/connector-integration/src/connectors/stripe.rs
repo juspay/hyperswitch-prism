@@ -11,6 +11,7 @@ use common_utils::{
     errors::CustomResult,
     events,
     ext_traits::ByteSliceExt,
+    fp_utils::generate_uuid_v4,
 };
 use domain_types::{
     connector_flow::{
@@ -64,9 +65,24 @@ use crate::{types::ResponseRouterData, with_error_response_body};
 pub(crate) mod headers {
     pub(crate) const CONTENT_TYPE: &str = "Content-Type";
     pub(crate) const AUTHORIZATION: &str = "Authorization";
+    pub(crate) const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
     pub(crate) const STRIPE_COMPATIBLE_CONNECT_ACCOUNT: &str = "Stripe-Account";
 }
 use stripe::auth_headers;
+
+fn append_idempotency_header(
+    headers: &mut Vec<(String, Maskable<String>)>,
+    scope: &str,
+    merchant_request_id: Option<&str>,
+) {
+    let idempotency_key = merchant_request_id
+        .and_then(|request_id| crate::utils::stable_idempotency_key(scope, request_id, 64))
+        .unwrap_or_else(generate_uuid_v4);
+    headers.push((
+        headers::IDEMPOTENCY_KEY.to_string(),
+        idempotency_key.into_masked(),
+    ));
+}
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     connector_types::ClientAuthentication for Stripe<T>
@@ -566,6 +582,8 @@ macros::create_all_prerequisites!(
         pub fn build_headers<F, FCD, Req, Res>(
             &self,
             req: &RouterDataV2<F, FCD, Req, Res>,
+            idempotency_scope: &str,
+            merchant_request_id: Option<&str>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
             let mut header = vec![(
                 headers::CONTENT_TYPE.to_string(),
@@ -573,6 +591,11 @@ macros::create_all_prerequisites!(
             )];
             let mut api_key = self.get_auth_header(&req.connector_config)?;
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                idempotency_scope,
+                merchant_request_id,
+            );
             Ok(header)
         }
 
@@ -788,6 +811,11 @@ macros::macro_connector_implementation!(
                 )];
                 header.append(&mut customer_account_header);
             }
+            append_idempotency_header(
+                &mut header,
+                "authorize",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
 
@@ -859,6 +887,11 @@ macros::macro_connector_implementation!(
                 )];
                 header.append(&mut customer_account_header);
             };
+            append_idempotency_header(
+                &mut header,
+                "repeat_payment",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
 
@@ -924,6 +957,11 @@ macros::macro_connector_implementation!(
 
             let mut api_key = self.get_auth_header(&req.connector_config)?;
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                "payment_method_token",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -997,6 +1035,11 @@ macros::macro_connector_implementation!(
 
             let mut api_key = self.get_auth_header(&req.connector_config)?;
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                "setup_mandate",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -1063,6 +1106,11 @@ macros::macro_connector_implementation!(
 
             let mut api_key = self.get_auth_header(&req.connector_config)?;
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                "create_connector_customer",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -1168,6 +1216,11 @@ macros::macro_connector_implementation!(
                 );
             }
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                "capture",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -1219,6 +1272,11 @@ macros::macro_connector_implementation!(
                 );
             }
             header.append(&mut api_key);
+            append_idempotency_header(
+                &mut header,
+                "void",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -1252,7 +1310,11 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<IncrementalAuthorization, PaymentFlowData, PaymentsIncrementalAuthorizationData, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            self.build_headers(
+                req,
+                "incremental_authorization",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            )
         }
         fn get_url(
             &self,
@@ -1311,6 +1373,11 @@ macros::macro_connector_implementation!(
                     }
                 }
             }
+            append_idempotency_header(
+                &mut header,
+                "refund",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            );
             Ok(header)
         }
         fn get_url(
@@ -1383,7 +1450,11 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<ClientAuthenticationToken, MerchantAuthenticationFlowData, ClientAuthenticationTokenRequestData, PaymentsResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            self.build_headers(
+                req,
+                "client_authentication_token",
+                req.resource_common_data.merchant_request_id.as_deref(),
+            )
         }
         fn get_url(
             &self,
@@ -1415,7 +1486,11 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<SubmitEvidence, DisputeFlowData, SubmitEvidenceData, DisputeResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            self.build_headers(
+                req,
+                "submit_evidence",
+                None,
+            )
         }
         fn get_url(
             &self,
@@ -1448,7 +1523,11 @@ macros::macro_connector_implementation!(
             &self,
             req: &RouterDataV2<Accept, DisputeFlowData, AcceptDisputeData, DisputeResponseData>,
         ) -> CustomResult<Vec<(String, Maskable<String>)>, IntegrationError> {
-            self.build_headers(req)
+            self.build_headers(
+                req,
+                "accept_dispute",
+                None,
+            )
         }
         fn get_url(
             &self,
