@@ -5,7 +5,16 @@
 pub const FILE_DESCRIPTOR_SET: &[u8] =
     tonic::include_file_descriptor_set!("connector_service_descriptor");
 
+fn secret_string_is_empty(secret: &hyperswitch_masking::Secret<String>) -> bool {
+    hyperswitch_masking::PeekInterface::peek(secret).is_empty()
+}
+
+mod secret_fields {
+    include!(concat!(env!("OUT_DIR"), "/secret_fields.rs"));
+}
+
 mod types {
+    pub use crate::secret_fields::*;
     tonic::include_proto!("types");
 }
 

@@ -798,7 +798,7 @@ fn recurring_requests_forward_optional_payment_details() -> TestResult {
             connector_recurring_payment_id: Some(grpc::MandateReference {
                 mandate_id_type: Some(grpc::mandate_reference::MandateIdType::ConnectorMandateId(
                     grpc::ConnectorMandateReferenceId {
-                        connector_mandate_id: Some("card_test".to_string()),
+                        connector_mandate_id: Some(Secret::new("card_test".to_string())),
                         ..Default::default()
                     },
                 )),

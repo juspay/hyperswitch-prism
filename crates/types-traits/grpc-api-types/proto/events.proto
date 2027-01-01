@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package types;
 
+import "secret_fields.proto";
+
 // Messages for EventService (incoming webhooks) and CompositeEventService.
 //
 // These live in their own file so that `EventContent` can reference the Get
@@ -54,7 +56,7 @@ message DisputeEventReference {
 
 // IDs extracted from a mandate webhook.
 message MandateEventReference {
-  optional string connector_mandate_id = 1;
+  optional string connector_mandate_id = 1 [(secret) = true];
   optional string merchant_transaction_id = 2;
 }
 
