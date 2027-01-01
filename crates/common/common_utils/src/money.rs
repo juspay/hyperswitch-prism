@@ -630,6 +630,19 @@ impl Money {
     pub fn currency(&self) -> enums::Currency {
         self.currency
     }
+
+    /// Subtracts money in the same currency, returning `None` on a currency
+    /// mismatch or integer overflow.
+    pub fn checked_sub(&self, other: &Self) -> Option<Self> {
+        if self.currency != other.currency {
+            return None;
+        }
+        let amount = self.amount.0.checked_sub(other.amount.0)?;
+        Some(Self {
+            amount: MinorUnit::new(amount),
+            currency: self.currency,
+        })
+    }
 }
 
 /// A major-unit amount with exactly two decimal places and a literal decimal point,
