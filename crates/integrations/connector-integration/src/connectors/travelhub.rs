@@ -10,13 +10,14 @@ use common_utils::{errors::CustomResult, events, ext_traits::ByteSliceExt};
 use domain_types::{
     connector_flow::{Authorize, Capture, PSync, RSync, Refund, Void},
     connector_types::{
-        PaymentFlowData, PaymentVoidData, PaymentsAuthorizeData, PaymentsCaptureData,
-        PaymentsResponseData, PaymentsSyncData, RedirectDetailsResponse, RefundFlowData,
-        RefundSyncData, RefundsData, RefundsResponseData, RequestDetails,
+        EventType, PaymentFlowData, PaymentVoidData, PaymentWebhookReference,
+        PaymentsAuthorizeData, PaymentsCaptureData, PaymentsResponseData, PaymentsSyncData,
+        RedirectDetailsResponse, RefundFlowData, RefundSyncData, RefundsData, RefundsResponseData,
+        RequestDetails, WebhookResourceReference,
     },
     errors::{
         ConnectorError, IntegrationError, IntegrationErrorContext,
-        ResponseTransformationErrorContext,
+        ResponseTransformationErrorContext, WebhookError,
     },
     payment_method_data::PaymentMethodDataTypes,
     router_data::{ConnectorSpecificConfig, ErrorResponse},
@@ -179,6 +180,56 @@ impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>
     interfaces::webhooks::IncomingWebhook for Travelhub<T>
 {
+    fn get_event_type(
+        &self,
+        request: RequestDetails,
+    ) -> Result<EventType, error_stack::Report<WebhookError>> {
+        let confirmation = parse_travelhub_confirmation(&request)?;
+        Ok(EventType::from(confirmation.result()?))
+    }
+
+    fn get_webhook_event_reference(
+        &self,
+        request: RequestDetails,
+    ) -> Result<Option<WebhookResourceReference>, error_stack::Report<WebhookError>> {
+        let confirmation = parse_travelhub_confirmation(&request)?;
+        let reference = match confirmation.result()? {
+            travelhub::TravelhubWebhookResult::Approved
+            | travelhub::TravelhubWebhookResult::Declined
+            | travelhub::TravelhubWebhookResult::Redirected
+            | travelhub::TravelhubWebhookResult::Error
+            | travelhub::TravelhubWebhookResult::Cancelled
+            | travelhub::TravelhubWebhookResult::Captured
+            | travelhub::TravelhubWebhookResult::Pending
+            | travelhub::TravelhubWebhookResult::Invalid
+            | travelhub::TravelhubWebhookResult::Settled => {
+                Some(WebhookResourceReference::Payment(PaymentWebhookReference {
+                    connector_transaction_id: confirmation.transaction_id.clone(),
+                    merchant_transaction_id: confirmation.order_id.clone(),
+                    connector_preprocessing_id: None,
+                }))
+            }
+            // Payment identifiers cannot uniquely identify a partial refund.
+            travelhub::TravelhubWebhookResult::Refunded
+            | travelhub::TravelhubWebhookResult::Unknown => None,
+        };
+        Ok(reference)
+    }
+
+    fn sample_webhook_body(&self) -> &'static [u8] {
+        travelhub::TRAVELHUB_WEBHOOK_SAMPLE
+    }
+}
+
+fn parse_travelhub_confirmation(
+    request: &RequestDetails,
+) -> Result<travelhub::TravelhubConfirmation, error_stack::Report<WebhookError>> {
+    let confirmation: travelhub::TravelhubConfirmation = request
+        .body
+        .parse_struct("TravelhubConfirmation")
+        .change_context(WebhookError::WebhookBodyDecodingFailed)?;
+    confirmation.result()?;
+    Ok(confirmation)
 }
 
 impl<T: PaymentMethodDataTypes + Debug + Sync + Send + 'static + Serialize>

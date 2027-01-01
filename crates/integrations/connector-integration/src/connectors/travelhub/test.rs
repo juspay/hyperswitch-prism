@@ -741,3 +741,231 @@ fn google_pay_approval_and_sync_preserve_capture_intent() {
         }
     }
 }
+
+// Test assertions intentionally fail with descriptive messages.
+#[allow(clippy::expect_used, clippy::panic)]
+mod webhook_tests {
+    use domain_types::{
+        connector_types::{EventType, HttpMethod, RequestDetails, WebhookResourceReference},
+        errors::WebhookError,
+        payment_method_data::DefaultPCIHolder,
+    };
+    use interfaces::webhooks::IncomingWebhook;
+    use serde_json::json;
+
+    use crate::connectors::travelhub::{transformers::TRAVELHUB_WEBHOOK_SAMPLE, Travelhub};
+
+    const APPROVED_BODY: &str = r#"{
+      "merchantId": "00000000",
+      "orderId": "test-order-approved",
+      "transactionId": "TESTTXN00000001",
+      "authorizationCode": "000001",
+      "result": "APPROVED",
+      "amount": 10100,
+      "currency": "EUR",
+      "paymentMethodCode": "108",
+      "timestamp": "20260101000000",
+      "token": "TE:A:gcconnect:T:00000000-0000-4000-8000-000000000001:P:108",
+      "response3DS": {
+        "cavv": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "eci": "5",
+        "xid": "00000000000000000000",
+        "exemptionOutput": { "exemptionRaised": "none", "exemptionRequest": "none" }
+      },
+      "cardInfo": { "cardNumber": "************0000", "expiryDate": "1230" }
+    }"#;
+
+    const CAPTURED_BODY: &str = r#"{
+      "merchantId": "00000000",
+      "orderId": "test-order-captured",
+      "transactionId": "TESTTXN00000002",
+      "authorizationCode": "000002",
+      "result": "CAPTURED",
+      "amount": 49200,
+      "currency": "EUR",
+      "paymentMethodCode": "108",
+      "timestamp": "20260101000100",
+      "response3DS": {
+        "cavv": "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "eci": "05",
+        "threeDSecureVersion": "2.2.0",
+        "directoryServerTransactionId": "00000000-0000-4000-8000-000000000002",
+        "threeDServerTransactionId": "00000000-0000-4000-8000-000000000003",
+        "exemptionOutput": { "exemptionRaised": "none", "exemptionRequest": "none" },
+        "threeDSecureData": {
+          "acsTransactionId": "00000000-0000-4000-8000-000000000004",
+          "method": "frictionless",
+          "utcTimestamp": "202601010000"
+        }
+      },
+      "cardInfo": { "cardNumber": "************0000", "expiryDate": "1230" }
+    }"#;
+
+    fn connector() -> &'static Travelhub<DefaultPCIHolder> {
+        Travelhub::new()
+    }
+
+    fn request(body: &str, authorization: Option<&str>) -> RequestDetails {
+        RequestDetails {
+            method: HttpMethod::Post,
+            uri: Some("/webhooks/travelhub".to_string()),
+            headers: authorization
+                .map(|value| ("authorization".to_string(), value.to_string()))
+                .into_iter()
+                .collect(),
+            body: body.as_bytes().to_vec(),
+            query_params: None,
+        }
+    }
+
+    fn confirmation_body(result: &str, amount: Option<i64>) -> String {
+        let mut body = json!({
+            "merchantId": "00000000",
+            "orderId": "order-123",
+            "transactionId": "transaction-456",
+            "result": result,
+            "currency": "EUR",
+            "paymentMethodCode": "108",
+            "timestamp": "20260101000100"
+        });
+        if let Some(amount) = amount {
+            body.as_object_mut()
+                .expect("confirmation fixture must be an object")
+                .insert("amount".to_string(), json!(amount));
+        }
+        body.to_string()
+    }
+
+    #[test]
+    fn every_confirmation_result_maps_to_the_expected_event_type() {
+        for (result, expected) in [
+            ("APPROVED", EventType::PaymentIntentAuthorizationSuccess),
+            ("DECLINED", EventType::PaymentIntentFailure),
+            ("REDIRECTED", EventType::PaymentActionRequired),
+            ("ERROR", EventType::IncomingWebhookEventUnspecified),
+            ("CANCELLED", EventType::PaymentIntentCancelled),
+            ("CAPTURED", EventType::PaymentIntentProcessing),
+            ("REFUNDED", EventType::IncomingWebhookEventUnspecified),
+            ("PENDING", EventType::PaymentIntentProcessing),
+            ("INVALID", EventType::IncomingWebhookEventUnspecified),
+            ("SETTLED", EventType::PaymentIntentSuccess),
+            ("FUTURE_RESULT", EventType::IncomingWebhookEventUnspecified),
+        ] {
+            let actual = connector()
+                .get_event_type(request(&confirmation_body(result, Some(10100)), None))
+                .expect("event type");
+            assert_eq!(actual, expected, "{result}");
+        }
+    }
+
+    #[test]
+    fn event_references_distinguish_parent_payment_and_refund_ids() {
+        for result in ["APPROVED", "ERROR", "INVALID"] {
+            match connector()
+                .get_webhook_event_reference(request(&confirmation_body(result, Some(10100)), None))
+                .expect("payment reference")
+            {
+                Some(WebhookResourceReference::Payment(reference)) => {
+                    assert_eq!(
+                        reference.connector_transaction_id.as_deref(),
+                        Some("transaction-456")
+                    );
+                    assert_eq!(
+                        reference.merchant_transaction_id.as_deref(),
+                        Some("order-123")
+                    );
+                    assert!(reference.connector_preprocessing_id.is_none());
+                }
+                other => panic!("unexpected payment reference for {result}: {other:?}"),
+            }
+        }
+
+        assert!(connector()
+            .get_webhook_event_reference(request(&confirmation_body("REFUNDED", Some(10100)), None))
+            .expect("unsupported refund reference")
+            .is_none());
+        assert!(connector()
+            .get_webhook_event_reference(request(
+                &confirmation_body("FUTURE_RESULT", Some(10100)),
+                None,
+            ))
+            .expect("unknown reference")
+            .is_none());
+    }
+
+    #[test]
+    fn refund_processing_is_unsupported_without_a_unique_refund_reference() {
+        assert!(connector()
+            .process_refund_webhook(
+                request(&confirmation_body("REFUNDED", Some(10100)), None),
+                None,
+                None
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn malformed_json_and_missing_result_are_rejected() {
+        let malformed = connector()
+            .get_event_type(request("{not-json", None))
+            .expect_err("malformed JSON must fail");
+        assert_eq!(
+            malformed.current_context(),
+            &WebhookError::WebhookBodyDecodingFailed
+        );
+
+        let missing_result = connector()
+            .get_event_type(request(r#"{"orderId":"order-123"}"#, None))
+            .expect_err("missing result must fail");
+        assert_eq!(
+            missing_result.current_context(),
+            &WebhookError::WebhookMissingRequiredField { field: "result" }
+        );
+    }
+
+    #[test]
+    fn samples_parse_payment_references_without_credentials() {
+        for (body, event, transaction_id, order_id) in [
+            (
+                APPROVED_BODY,
+                EventType::PaymentIntentAuthorizationSuccess,
+                "TESTTXN00000001",
+                "test-order-approved",
+            ),
+            (
+                CAPTURED_BODY,
+                EventType::PaymentIntentProcessing,
+                "TESTTXN00000002",
+                "test-order-captured",
+            ),
+        ] {
+            assert_eq!(
+                connector()
+                    .get_event_type(request(body, None))
+                    .expect("event"),
+                event
+            );
+            match connector()
+                .get_webhook_event_reference(request(body, None))
+                .expect("reference")
+            {
+                Some(WebhookResourceReference::Payment(reference)) => {
+                    assert_eq!(
+                        reference.connector_transaction_id.as_deref(),
+                        Some(transaction_id)
+                    );
+                    assert_eq!(reference.merchant_transaction_id.as_deref(), Some(order_id));
+                }
+                other => panic!("unexpected reference: {other:?}"),
+            }
+        }
+        let sample = connector().sample_webhook_body();
+        assert_eq!(sample, TRAVELHUB_WEBHOOK_SAMPLE);
+        assert_eq!(
+            connector()
+                .get_event_type(request(std::str::from_utf8(sample).expect("JSON"), None))
+                .expect("sample event"),
+            EventType::PaymentIntentAuthorizationSuccess
+        );
+    }
+}
