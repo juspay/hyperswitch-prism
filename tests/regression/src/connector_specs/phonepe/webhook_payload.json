@@ -2,7 +2,7 @@
   "_webhook_config": {
     "signature_header": "x-verify",
     "signature_algorithm": "phonepe_sha256_checksum",
-    "signature_format": "sha256(base64Body + apiPath + saltKey)###keyIndex",
+    "signature_format": "sha256(base64Response + saltKey)###keyIndex",
     "webhook_secret_key": "webhook_secret"
   },
   "payment_success": {
@@ -11,7 +11,7 @@
         "uri": "/webhooks/phonepe",
         "headers": {},
         "body": {
-          "response": "eyJtZXJjaGFudElkIjogIk1FUkNIQU5UVUFUIiwgIm1lcmNoYW50VHJhbnNhY3Rpb25JZCI6ICJNVDc4NTA1OTAwNjgxODgxMDQiLCAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NSIsICJhbW91bnQiOiAxMDAsICJzdGF0ZSI6ICJQQVlNRU5UX1NVQ0NFU1MiLCAicmVzcG9uc2VDb2RlIjogIlNVQ0NFU1MiLCAicGF5bWVudEluc3RydW1lbnQiOiB7InR5cGUiOiAiVVBJIiwgInV0ciI6ICIyMDYyMTMxMjQwMjUifX0="
+          "response": "ewogICJzdWNjZXNzIjogdHJ1ZSwKICAiY29kZSI6ICJQQVlNRU5UX1NVQ0NFU1MiLAogICJtZXNzYWdlIjogIllvdXIgcGF5bWVudCBpcyBzdWNjZXNzZnVsLiIsCiAgImRhdGEiOiB7CiAgICAibWVyY2hhbnRJZCI6ICJNMjMwNjE2MDQ4MzIyMDY3NTU3OTE0MCIsCiAgICAibWVyY2hhbnRUcmFuc2FjdGlvbklkIjogIk1UNzg1MDU5MDA2ODE4ODEwNCIsCiAgICAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NSIsCiAgICAiYW1vdW50IjogMTAwLAogICAgInN0YXRlIjogIkNPTVBMRVRFRCIsCiAgICAicmVzcG9uc2VDb2RlIjogIlNVQ0NFU1MiLAogICAgInBheW1lbnRJbnN0cnVtZW50IjogewogICAgICAidHlwZSI6ICJVUEkiLAogICAgICAidXRyIjogIjIwNjIxMzEyNDAyNSIKICAgIH0KICB9Cn0="
         }
       },
       "merchant_event_id": "phonepe_webhook_payment_success"
@@ -23,7 +23,7 @@
         "uri": "/webhooks/phonepe",
         "headers": {},
         "body": {
-          "response": "eyJtZXJjaGFudElkIjogIk1FUkNIQU5UVUFUIiwgIm1lcmNoYW50VHJhbnNhY3Rpb25JZCI6ICJNVDc4NTA1OTAwNjgxODgxMDUiLCAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NiIsICJhbW91bnQiOiAxMDAsICJzdGF0ZSI6ICJQQVlNRU5UX0VSUk9SIiwgInJlc3BvbnNlQ29kZSI6ICJQQVlNRU5UX0RFQ0xJTkVEIiwgInBheW1lbnRJbnN0cnVtZW50IjogbnVsbH0="
+          "response": "ewogICJzdWNjZXNzIjogZmFsc2UsCiAgImNvZGUiOiAiUEFZTUVOVF9FUlJPUiIsCiAgIm1lc3NhZ2UiOiAiUGF5bWVudCBmYWlsZWQiLAogICJkYXRhIjogewogICAgIm1lcmNoYW50SWQiOiAiTTIzMDYxNjA0ODMyMjA2NzU1NzkxNDAiLAogICAgIm1lcmNoYW50VHJhbnNhY3Rpb25JZCI6ICJNVDc4NTA1OTAwNjgxODgxMDUiLAogICAgInRyYW5zYWN0aW9uSWQiOiAiVDIxMTEyMjE0MzczNDg0ODM3NDkzNDYiLAogICAgImFtb3VudCI6IDEwMCwKICAgICJzdGF0ZSI6ICJGQUlMRUQiLAogICAgInJlc3BvbnNlQ29kZSI6ICJQQVlNRU5UX0RFQ0xJTkVEIiwKICAgICJwYXltZW50SW5zdHJ1bWVudCI6IG51bGwKICB9Cn0="
         }
       },
       "merchant_event_id": "phonepe_webhook_payment_failed"
@@ -35,7 +35,7 @@
         "uri": "/webhooks/phonepe",
         "headers": {},
         "body": {
-          "response": "eyJtZXJjaGFudElkIjogIk1FUkNIQU5UVUFUIiwgIm1lcmNoYW50VHJhbnNhY3Rpb25JZCI6ICJNVDc4NTA1OTAwNjgxODgxMDYiLCAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NyIsICJhbW91bnQiOiAxMDAsICJzdGF0ZSI6ICJQQVlNRU5UX1BFTkRJTkciLCAicmVzcG9uc2VDb2RlIjogbnVsbCwgInBheW1lbnRJbnN0cnVtZW50IjogbnVsbH0="
+          "response": "ewogICJzdWNjZXNzIjogdHJ1ZSwKICAiY29kZSI6ICJQQVlNRU5UX1BFTkRJTkciLAogICJtZXNzYWdlIjogIlBheW1lbnQgaXMgcGVuZGluZyIsCiAgImRhdGEiOiB7CiAgICAibWVyY2hhbnRJZCI6ICJNMjMwNjE2MDQ4MzIyMDY3NTU3OTE0MCIsCiAgICAibWVyY2hhbnRUcmFuc2FjdGlvbklkIjogIk1UNzg1MDU5MDA2ODE4ODEwNiIsCiAgICAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NyIsCiAgICAiYW1vdW50IjogMTAwLAogICAgInN0YXRlIjogIlBFTkRJTkciLAogICAgInJlc3BvbnNlQ29kZSI6IG51bGwsCiAgICAicGF5bWVudEluc3RydW1lbnQiOiBudWxsCiAgfQp9"
         }
       },
       "merchant_event_id": "phonepe_webhook_payment_pending"
@@ -48,7 +48,7 @@
           "x-verify": "0000000000000000000000000000000000000000000000000000000000000000###1"
         },
         "body": {
-          "response": "eyJtZXJjaGFudElkIjogIk1FUkNIQU5UVUFUIiwgIm1lcmNoYW50VHJhbnNhY3Rpb25JZCI6ICJNVDc4NTA1OTAwNjgxODgxMDQiLCAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NSIsICJhbW91bnQiOiAxMDAsICJzdGF0ZSI6ICJQQVlNRU5UX1NVQ0NFU1MiLCAicmVzcG9uc2VDb2RlIjogIlNVQ0NFU1MiLCAicGF5bWVudEluc3RydW1lbnQiOiB7InR5cGUiOiAiVVBJIiwgInV0ciI6ICIyMDYyMTMxMjQwMjUifX0="
+          "response": "ewogICJzdWNjZXNzIjogdHJ1ZSwKICAiY29kZSI6ICJQQVlNRU5UX1NVQ0NFU1MiLAogICJtZXNzYWdlIjogIllvdXIgcGF5bWVudCBpcyBzdWNjZXNzZnVsLiIsCiAgImRhdGEiOiB7CiAgICAibWVyY2hhbnRJZCI6ICJNMjMwNjE2MDQ4MzIyMDY3NTU3OTE0MCIsCiAgICAibWVyY2hhbnRUcmFuc2FjdGlvbklkIjogIk1UNzg1MDU5MDA2ODE4ODEwNCIsCiAgICAidHJhbnNhY3Rpb25JZCI6ICJUMjExMTIyMTQzNzM0ODQ4Mzc0OTM0NSIsCiAgICAiYW1vdW50IjogMTAwLAogICAgInN0YXRlIjogIkNPTVBMRVRFRCIsCiAgICAicmVzcG9uc2VDb2RlIjogIlNVQ0NFU1MiLAogICAgInBheW1lbnRJbnN0cnVtZW50IjogewogICAgICAidHlwZSI6ICJVUEkiLAogICAgICAidXRyIjogIjIwNjIxMzEyNDAyNSIKICAgIH0KICB9Cn0="
         }
       },
       "merchant_event_id": "phonepe_webhook_invalid_sig"
