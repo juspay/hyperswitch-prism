@@ -170,7 +170,7 @@ pub(super) fn get_saved_card_mandate(response: &PaymentResponse) -> Option<Manda
         ssl_approval_code: response.ssl_approval_code.clone(),
     };
     get_saved_card_token(response).map(|token| MandateReference {
-        connector_mandate_id: Some(token),
+        connector_mandate_id: Some(token.into()),
         payment_method_id: None,
         connector_mandate_request_reference_id: None,
         mandate_metadata: (metadata.ssl_ps2000_data.is_some() || metadata.ssl_oar_data.is_some())

@@ -369,7 +369,7 @@ impl responses::Card {
             .find(|number| !number.peek().trim().is_empty())
             .map(|number| {
                 Box::new(MandateReference {
-                    connector_mandate_id: Some(number.peek().clone()),
+                    connector_mandate_id: Some(number.peek().clone().into()),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,

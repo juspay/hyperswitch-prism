@@ -1322,9 +1322,9 @@ fn build_mandate_reference(
             }))
         });
         MandateReference {
-            connector_mandate_id: Some(connector_mandate_id),
+            connector_mandate_id: Some(connector_mandate_id.into()),
             payment_method_id: None,
-            connector_mandate_request_reference_id: payment_id,
+            connector_mandate_request_reference_id: payment_id.map(Into::into),
             mandate_metadata,
         }
     })
@@ -1602,8 +1602,9 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<TesouroRepeatPaymentR
                 }),
             ) = (&item.router_data.request.mandate_reference, &mut response)
             {
-                mandate.connector_mandate_request_reference_id =
-                    reference.get_connector_mandate_request_reference_id();
+                mandate.connector_mandate_request_reference_id = reference
+                    .get_connector_mandate_request_reference_id()
+                    .map(Secret::new);
                 mandate.mandate_metadata = reference.get_mandate_metadata();
             }
         }

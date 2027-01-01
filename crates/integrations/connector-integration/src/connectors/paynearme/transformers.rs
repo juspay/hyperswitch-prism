@@ -1066,7 +1066,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeAuthorizeRes
                 &item.router_data,
             ) {
                 Ok(connector_mandate_id) => Some(Box::new(MandateReference {
-                    connector_mandate_id: Some(connector_mandate_id),
+                    connector_mandate_id: Some(connector_mandate_id.into()),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,
@@ -1288,7 +1288,7 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PaynearmeSetupMandate
                     resource_id: ResponseId::NoResponseId,
                     redirection_data: None,
                     mandate_reference: Some(Box::new(MandateReference {
-                        connector_mandate_id: Some(connector_mandate_id),
+                        connector_mandate_id: Some(connector_mandate_id.into()),
                         payment_method_id: None,
                         connector_mandate_request_reference_id: None,
                         mandate_metadata: None,

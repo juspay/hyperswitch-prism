@@ -32,7 +32,7 @@ use domain_types::{
     types::PaymentMethodDataType,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::{PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
 use crate::{types::ResponseRouterData, utils};

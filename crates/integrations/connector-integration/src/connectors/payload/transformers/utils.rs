@@ -143,7 +143,7 @@ pub(super) fn handle_payment_response<F, T>(
                     .clone()
                     .expose_option();
                 connector_payment_method_id.map(|id| MandateReference {
-                    connector_mandate_id: Some(id),
+                    connector_mandate_id: Some(id.into()),
                     payment_method_id: None,
                     connector_mandate_request_reference_id: None,
                     mandate_metadata: None,

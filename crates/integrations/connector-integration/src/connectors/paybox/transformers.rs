@@ -606,13 +606,14 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PayboxSetupMandateRes
                 None => None,
             };
             let mandate_reference = Some(Box::new(MandateReference {
-                connector_mandate_id: carrier_with_expiry,
+                connector_mandate_id: carrier_with_expiry.map(Into::into),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: item
                     .response
                     .customer_id
                     .as_ref()
-                    .map(|id| id.peek().to_string()),
+                    .map(|id| id.peek().to_string())
+                    .map(Into::into),
                 mandate_metadata: None,
             }));
 
@@ -865,13 +866,14 @@ impl<T: PaymentMethodDataTypes> TryFrom<ResponseRouterData<PayboxRepeatPaymentRe
                     .connector_mandate_id()
                     .map(|packed_mandate_id| {
                         Box::new(MandateReference {
-                            connector_mandate_id: Some(packed_mandate_id),
+                            connector_mandate_id: Some(packed_mandate_id.into()),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: item
                                 .response
                                 .customer_id
                                 .as_ref()
-                                .map(|id| id.peek().to_string()),
+                                .map(|id| id.peek().to_string())
+                                .map(Into::into),
                             mandate_metadata: None,
                         })
                     });

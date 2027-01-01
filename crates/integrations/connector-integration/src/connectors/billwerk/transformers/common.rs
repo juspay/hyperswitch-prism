@@ -91,7 +91,7 @@ impl<F, T> TryFrom<ResponseRouterData<BillwerkPaymentsResponse, Self>>
         };
         let mandate_reference = response.recurring_payment_method.as_ref().map(|rpm| {
             Box::new(MandateReference {
-                connector_mandate_id: Some(rpm.clone()),
+                connector_mandate_id: Some(rpm.clone().into()),
                 payment_method_id: None,
                 connector_mandate_request_reference_id: None,
                 mandate_metadata: None,

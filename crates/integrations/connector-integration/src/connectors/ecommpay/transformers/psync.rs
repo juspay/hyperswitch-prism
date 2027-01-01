@@ -348,7 +348,7 @@ impl TryFrom<ResponseRouterData<EcommpayRawStatusResponse, Self>>
                     .filter(|_| registers_credential)
                     .map(|recurring| {
                         Box::new(MandateReference {
-                            connector_mandate_id: Some(recurring.id.to_string()),
+                            connector_mandate_id: Some(recurring.id.to_string().into()),
                             payment_method_id: None,
                             connector_mandate_request_reference_id: None,
                             mandate_metadata: None,

@@ -3326,9 +3326,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
                 .as_ref()
                 .and_then(|src| src.id.clone())
                 .map(|id| MandateReference {
-                    connector_mandate_id: Some(id),
+                    connector_mandate_id: Some(id.into()),
                     payment_method_id: None,
-                    connector_mandate_request_reference_id: Some(item.response.id.clone()),
+                    connector_mandate_request_reference_id: Some(item.response.id.clone().into()),
                     mandate_metadata: None,
                 })
         } else {
@@ -3460,9 +3460,11 @@ impl<
                     .as_ref()
                     .and_then(|src| src.id.clone())
                     .map(|id| MandateReference {
-                        connector_mandate_id: Some(id),
+                        connector_mandate_id: Some(id.into()),
                         payment_method_id: None,
-                        connector_mandate_request_reference_id: Some(item.response.id.clone()),
+                        connector_mandate_request_reference_id: Some(
+                            item.response.id.clone().into(),
+                        ),
                         mandate_metadata: None,
                     });
 
@@ -3579,9 +3581,9 @@ impl<T: PaymentMethodDataTypes + std::fmt::Debug + Sync + Send + 'static + Seria
             .as_ref()
             .and_then(|src| src.id.clone())
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id),
+                connector_mandate_id: Some(id.into()),
                 payment_method_id: None,
-                connector_mandate_request_reference_id: Some(item.response.id.clone()),
+                connector_mandate_request_reference_id: Some(item.response.id.clone().into()),
                 mandate_metadata: None,
             });
 
@@ -3689,9 +3691,9 @@ impl<F> TryFrom<ResponseRouterData<PaymentsResponse, Self>>
                 .as_ref()
                 .and_then(|src| src.id.clone())
                 .map(|id| MandateReference {
-                    connector_mandate_id: Some(id),
+                    connector_mandate_id: Some(id.into()),
                     payment_method_id: None,
-                    connector_mandate_request_reference_id: Some(item.response.id.clone()),
+                    connector_mandate_request_reference_id: Some(item.response.id.clone().into()),
                     mandate_metadata: None,
                 })
         } else {
