@@ -129,6 +129,10 @@ export function createDispatcher(config: types.IHttpConfig): Dispatcher {
   }
 }
 
+function isResponseTimeout(code: unknown): boolean {
+  return code === "UND_ERR_BODY_TIMEOUT" || code === "UND_ERR_HEADERS_TIMEOUT";
+}
+
 /**
  * Standardized network execution engine for Unified Connector Service.
  */
@@ -175,6 +179,11 @@ export async function execute(
     try {
       responseBody = new Uint8Array(await response.arrayBuffer());
     } catch (e: any) {
+      // Fetch resolves once headers arrive; timeouts can still occur while reading the body.
+      // Let the outer handler classify those errors instead of masking them as decoding failures.
+      if (e?.name === "AbortError" || isResponseTimeout(e?.cause?.code)) {
+        throw e;
+      }
       throw new NetworkError(`Failed to read response body: ${e?.message || e}`, types.NetworkErrorCode.RESPONSE_DECODING_FAILED, response.status);
     }
 
@@ -203,7 +212,7 @@ export async function execute(
           504
         );
       }
-      if (cause.code === 'UND_ERR_BODY_TIMEOUT' || cause.code === 'UND_ERR_HEADERS_TIMEOUT') {
+      if (isResponseTimeout(cause.code)) {
         throw new NetworkError(
           `Response Timeout: Gateway ${url} accepted connection but failed to respond`,
           types.NetworkErrorCode.RESPONSE_TIMEOUT_EXCEEDED,

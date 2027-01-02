@@ -11,6 +11,7 @@ on:
     paths:
       - "sdk/javascript/src/http_client.ts"
       - "sdk/javascript/tests/client_sanity_runner.ts"
+      - "sdk/javascript/tests/http_client_timeout.test.ts"
       - "sdk/python/src/payments/http_client.py"
       - "sdk/python/tests/client_sanity_runner.py"
       - "sdk/rust/src/http_client.rs"
@@ -26,6 +27,7 @@ on:
     paths:
       - "sdk/javascript/src/http_client.ts"
       - "sdk/javascript/tests/client_sanity_runner.ts"
+      - "sdk/javascript/tests/http_client_timeout.test.ts"
       - "sdk/python/src/payments/http_client.py"
       - "sdk/python/tests/client_sanity_runner.py"
       - "sdk/rust/src/http_client.rs"
