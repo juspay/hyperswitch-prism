@@ -293,6 +293,8 @@ certify-client-sanity:
 	@echo "Cleaning previous client sanity artifacts..."
 	@rm -rf sdk/tests/client_sanity/artifacts || true
 	@mkdir -p sdk/tests/client_sanity/artifacts
+	@echo "[CERTIFICATION]: Running JavaScript HTTP client regression tests..."
+	@cd sdk/javascript && node --require ts-node/register --test tests/http_client_timeout.test.ts
 	@echo "Starting Client Sanity Certification..."
 	@pkill -f "[/]echo_server\\.js" || true
 	@pkill -f "[/]simple_proxy\\.js" || true
